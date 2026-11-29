@@ -11513,11 +11513,19 @@ app.post(
 
     try {
       const [applicants] = await db.promise().query(
-        `SELECT id, status
-         FROM job_applicants
-         WHERE id = ?`,
-        [applicantId]
-      );
+  `SELECT
+      ja.id,
+      ja.full_name,
+      ja.email,
+      ja.status,
+      jp.title AS job_title
+   FROM job_applicants ja
+   LEFT JOIN job_postings jp
+     ON jp.id = ja.job_id
+   WHERE ja.id = ?
+   LIMIT 1`,
+  [applicantId]
+);
 
       if (!applicants.length) {
         return res.status(404).json({
@@ -11549,11 +11557,103 @@ app.post(
         req
       );
 
-      return res.status(201).json({
-        success: true,
-        id: result.insertId,
-        message: 'Interview scheduled successfully.'
-      });
+      const applicant = applicants[0];
+
+let emailSent = false;
+let emailError = null;
+
+try {
+  if (!process.env.RESEND_API_KEY) {
+    throw new Error('RESEND_API_KEY is not configured.');
+  }
+
+  if (!applicant.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicant.email)) {
+    throw new Error('Applicant email address is invalid.');
+  }
+
+  const interviewDate = new Date(
+    `${date}T${time}:00+08:00`
+  );
+
+  const formattedDate = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long'
+  }).format(interviewDate);
+
+  const formattedTime = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(interviewDate);
+
+  const emailBody = [
+    `Dear ${applicant.full_name},`,
+    '',
+    'Greetings from HCT Academy!',
+    '',
+    'Thank you for your interest in joining our organization.',
+    'We are pleased to invite you to an interview for the following position:',
+    '',
+    `Position: ${applicant.job_title || 'Applied Position'}`,
+    `Date: ${formattedDate}`,
+    `Time: ${formattedTime} (Philippine Standard Time)`,
+    '',
+    notes ? `Interview Details / Meeting Link: ${notes}` : '',
+    '',
+    'Please confirm your availability by replying to this email or contacting our recruitment team through the official communication channel.',
+    '',
+    'We look forward to meeting you.',
+    '',
+    'Best regards,',
+    'Human Resources Department',
+    'HCT Academy',
+    'UniVITA Recruitment System'
+  ].filter(line => line !== null).join('\n');
+
+  const { data, error } = await resend.emails.send({
+    from: 'HCT Academy Recruitment <no-reply@univitahct.tech>',
+    to: [applicant.email.trim().toLowerCase()],
+    subject: `Interview Invitation - ${applicant.job_title || 'HCT Academy'}`,
+    text: emailBody
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Email service rejected the request.');
+  }
+
+  if (!data?.id) {
+    throw new Error('Email service did not return a message ID.');
+  }
+
+  emailSent = true;
+
+  console.info('[RECRUITMENT] Interview email accepted:', {
+    interviewId: result.insertId,
+    emailId: data.id
+  });
+
+} catch (mailError) {
+  emailError = mailError.message;
+
+  console.error('[RECRUITMENT] Interview email failed:', {
+    interviewId: result.insertId,
+    error: emailError
+  });
+}
+
+return res.status(201).json({
+  success: true,
+  id: result.insertId,
+  emailSent,
+  message: emailSent
+    ? 'Interview scheduled. Email invitation accepted by the email provider.'
+    : 'Interview scheduled, but the email invitation could not be sent.',
+  ...(emailSent ? {} : { emailStatus: 'failed' })
+});
     } catch (err) {
       if (err.code === 'ER_DUP_ENTRY') {
         return res.status(409).json({

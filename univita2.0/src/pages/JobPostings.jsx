@@ -347,13 +347,26 @@ const JobPostings = () => {
     }
     setSaving(true);
     try {
-      await axios.post(`${API_BASE}/recruitment/interviews`, {
-        applicant_id: interviewApplicant.id,
-        date: interviewForm.date,
-        time: interviewForm.time,
-        notes: interviewForm.notes.trim()
-      }, getAuthHeaders());
-      toast.success('Interview scheduled and saved.');
+      const response = await axios.post(
+  `${API_BASE}/recruitment/interviews`,
+  {
+    applicant_id: interviewApplicant.id,
+    date: interviewForm.date,
+    time: interviewForm.time,
+    notes: interviewForm.notes.trim()
+  },
+  getAuthHeaders()
+);
+
+if (response.data.emailSent) {
+  toast.success(
+    'Interview scheduled. Invitation email submitted successfully.'
+  );
+} else {
+  toast.warning(
+    'Interview saved, but the email invitation was not sent. Please contact the applicant.'
+  );
+}
       setShowInterviewModal(false);
       await loadApplicantInterview(interviewApplicant.id);
     } catch (err) {
@@ -936,7 +949,11 @@ const JobPostings = () => {
             <input type="text" className="jp-input" value={interviewForm.notes} onChange={e => setInterviewForm({ ...interviewForm, notes: e.target.value })} placeholder="e.g. Zoom link or meeting room" />
           </div>
           <div className="jp-alert info">
-            <span>Scheduling records the interview in Recruitment. Confirm the invitation with the applicant through your approved communication channel.</span>
+            <span>
+    Scheduling an interview will save the appointment and
+    automatically attempt to email the invitation to the
+    applicant's registered email address.
+  </span>
           </div>
         </div>
       </FormalModal>
