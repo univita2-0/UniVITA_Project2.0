@@ -15374,63 +15374,156 @@ app.put('/api/visitor-requests/:id/no-show', authenticateToken, allowRoles('secu
   }
 });
 
-app.put('/api/visitor-requests/:id/destination', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'security') {
-    return res.status(403).json({
-      success: false,
-      message: 'Only Admin or Security can re-route a visitor destination.'
-    });
-  }
 
-  const { id } = req.params;
-  const { destination, ble_id } = req.body;
-
-  if (!destination || !destination.trim()) {
-    return res.status(400).json({ success: false, message: "Destination room is required." });
-  }
-
-  const cleanRoom = destination.trim();
-
-  const allKnownRooms = new Set([
-    ...(ALLOWED_ROOMS['3'] || []),
-    ...(ALLOWED_ROOMS['5'] || []),
-  ]);
-
-  if (!allKnownRooms.has(cleanRoom)) {
-    return res.status(400).json({
-      success: false,
-      message: `Unknown destination room: "${cleanRoom}". Please pick one of the registered rooms.`
-    });
-  }
-
-  try {
-    const [rows] = await db.promise().query(
-      "SELECT id, ble_id FROM visitor_requests WHERE id = ? OR ble_id = ?",
-      [id, id]
-    );
-    if (rows.length === 0) return res.status(404).json({ success: false, message: "Visitor not found." });
-    const vis = rows[0];
-    const targetBle = ble_id || vis.ble_id;
-
-    await db.promise().query(
-      "UPDATE visitor_requests SET destination = ? WHERE id = ?",
-      [cleanRoom, vis.id]
-    );
-
-    
-    if (targetBle) {
-      visitorDestinations[targetBle] = cleanRoom;
-      if (liveVisitors[targetBle]) {
-        liveVisitors[targetBle].destination = cleanRoom;
-      }
+app.put(
+  '/api/visitor-requests/:id/destination',
+  authenticateToken,
+  async (req, res) => {
+    if (!['admin', 'security'].includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message:
+          'Only Admin or Security can change visitor destinations.'
+      });
     }
 
-    logAction(req.user.id, 'UPDATE_VISITOR_DESTINATION', 'visitor_request', vis.id, req);
-    res.json({ success: true, message: "Visitor destination re-routed successfully." });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    const requestId = Number(req.params.id);
+    const destination = req.body?.destination;
+
+    if (!Number.isSafeInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid visitor request ID.'
+      });
+    }
+
+    if (
+      typeof destination !== 'string' ||
+      !destination.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Destination room is required.'
+      });
+    }
+
+    const cleanRoom = destination.trim();
+
+    const registeredRooms = new Set([
+  ...Object.keys(ROOM_COORDINATES['3'] || {}),
+  ...Object.keys(ROOM_COORDINATES['5'] || {})
+]);
+
+if (!registeredRooms.has(cleanRoom)) {
+  return res.status(400).json({
+    success: false,
+    message: 'Select a valid destination room.'
+  });
+}
+
+    try {
+      const [rows] = await db.promise().query(
+        `SELECT id, ble_id, arrived, returned, no_show
+         FROM visitor_requests
+         WHERE id = ?
+         LIMIT 1`,
+        [requestId]
+      );
+
+      if (!rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Visitor request not found.'
+        });
+      }
+
+      const visitor = rows[0];
+
+      if (
+        Number(visitor.arrived) !== 1 ||
+        Number(visitor.returned) !== 0 ||
+        Number(visitor.no_show) !== 0 ||
+        !visitor.ble_id
+      ) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Only currently checked-in visitors with assigned BLE tags can be rerouted.'
+        });
+      }
+
+      const bleId = String(visitor.ble_id).trim();
+
+      const [result] = await db.promise().query(
+        `UPDATE visitor_requests
+         SET destination = ?
+         WHERE id = ?
+           AND arrived = 1
+           AND returned = 0
+           AND no_show = 0
+           AND ble_id = ?`,
+        [cleanRoom, requestId, bleId]
+      );
+
+      if (result.affectedRows !== 1) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Visitor state changed. Refresh tracking and try again.'
+        });
+      }
+
+      visitorDestinations[bleId] = cleanRoom;
+
+      const currentLive = liveVisitors[bleId];
+
+      if (
+        currentLive &&
+        Number(currentLive.visitorRequestId) === requestId
+      ) {
+        liveVisitors[bleId] = {
+          ...currentLive,
+          destination: cleanRoom
+        };
+
+        broadcastToTrackingClients({
+          type: 'location_update',
+          visitor: liveVisitors[bleId]
+        });
+      }
+
+      logAction(
+        req.user.id,
+        'UPDATE_VISITOR_DESTINATION',
+        'visitor_request',
+        requestId,
+        req
+      );
+
+      return res.json({
+        success: true,
+        visitorRequestId: requestId,
+        bleId,
+        destination: cleanRoom,
+        message:
+          'Visitor destination updated successfully.'
+      });
+
+    } catch (error) {
+      console.error(
+        'Update visitor destination error:',
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          'Unable to update visitor destination.'
+      });
+    }
   }
-});
+);
+
 
 const GPS_STALE_SECONDS = 180;  
 const GPS_ALERT_COOLDOWN_SECONDS = 300; 

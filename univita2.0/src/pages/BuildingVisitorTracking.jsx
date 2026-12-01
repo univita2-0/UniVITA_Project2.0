@@ -84,6 +84,7 @@ const BuildingVisitorTracking = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyHasLoaded, setHistoryHasLoaded] = useState(false);
   const [showDestinationModal, setShowDestinationModal] = useState(false);
+  const [savingDestination, setSavingDestination] = useState(false);
   const [editingVisitor, setEditingVisitor] = useState(null);
   const [newDestination, setNewDestination] = useState('');
   const [isMapExpanded, setIsMapExpanded] = useState(false);
@@ -218,12 +219,41 @@ const BuildingVisitorTracking = () => {
     setShowDestinationModal(true);
   };
 
-  const saveDestination = () => {
-    if (!editingVisitor) return;
-    setVisitorDestination(editingVisitor.id, newDestination);
+ 
+
+const saveDestination = async () => {
+  if (!editingVisitor || savingDestination) return;
+
+  if (!editingVisitor.visitorRequestId) {
+    toast.error('Visitor request ID is unavailable.');
+    return;
+  }
+
+  if (!newDestination?.trim()) {
+    toast.warning('Please select a destination.');
+    return;
+  }
+
+  setSavingDestination(true);
+
+  try {
+    const success = await setVisitorDestination(
+      editingVisitor.visitorRequestId,
+      editingVisitor.bleId,
+      newDestination.trim()
+    );
+
+    if (!success) {
+      return;
+    }
+
+    toast.success('Visitor destination updated successfully.');
     setShowDestinationModal(false);
     setEditingVisitor(null);
-  };
+  } finally {
+    setSavingDestination(false);
+  }
+};
 
   const fetchVisitorHistory = async () => {
     setHistoryLoading(true);
@@ -514,7 +544,13 @@ const BuildingVisitorTracking = () => {
         footer={
           <>
             <button className="btn-modal-cancel" onClick={() => setShowDestinationModal(false)}>Cancel</button>
-            <button className="btn-modal-submit" onClick={saveDestination}>Save Destination</button>
+            <button
+  className="btn-modal-submit"
+  onClick={saveDestination}
+  disabled={savingDestination}
+>
+  {savingDestination ? 'Saving...' : 'Save Destination'}
+</button>
           </>
         }
       >

@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { API_BASE } from '../api';
+import { toast } from 'react-toastify';
 
 const getAuthHeaders = () => {
   const token = localStorage.getItem('auth_token');
@@ -201,23 +202,63 @@ const wsUrl = `${wsProtocol}//${apiUrl.host}/ws?token=${encodeURIComponent(token
     };
   }, [fetchInitialPositions]);
 
-  const setVisitorDestination = useCallback(async (visitorId, newDest) => {
+  const setVisitorDestination = useCallback(
+  async (visitorRequestId, bleId, newDest) => {
     try {
-      await axios.put(
-        `${API_BASE}/visitor-requests/${visitorId}/destination`,
-        { destination: newDest, ble_id: visitorId },
+      const response = await axios.put(
+        `${API_BASE}/visitor-requests/${visitorRequestId}/destination`,
+        {
+          destination: newDest
+        },
         getAuthHeaders()
       );
+
+      if (!response.data?.success) {
+        throw new Error('Destination update was not confirmed.');
+      }
+
+      const targetId = String(bleId);
+
       setVisitorMeta(prev => {
-        if (!prev[visitorId]) return prev;
-        return { ...prev, [visitorId]: { ...prev[visitorId], destination: newDest } };
+        const visitor = prev[targetId];
+
+        if (
+          !visitor ||
+          String(visitor.visitorRequestId) !==
+            String(visitorRequestId)
+        ) {
+          return prev;
+        }
+
+        return {
+          ...prev,
+          [targetId]: {
+            ...visitor,
+            destination: newDest
+          }
+        };
       });
+
       return true;
+
     } catch (err) {
-      console.error('Failed to update visitor destination:', err);
+      console.error(
+        'Failed to update visitor destination:',
+        err
+      );
+
+      const message =
+        err.response?.data?.message ||
+        err.message ||
+        'Unable to update destination.';
+
+      toast.error(message);
+
       return false;
     }
-  }, []);
+  },
+  []
+);
 
   
 const visitors = useMemo(() => {
