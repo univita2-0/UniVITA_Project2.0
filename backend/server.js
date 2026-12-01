@@ -11426,6 +11426,206 @@ app.get('/api/jobs/:id', authenticateToken, allowRoles('admin','hr_admin'), (req
 });
 
 
+function formatInterviewInvitation(applicant, date, time, notes = '') {
+  const appointmentTime = new Date(
+    `${date}T${time.slice(0, 5)}:00+08:00`
+  );
+
+  if (!Number.isFinite(appointmentTime.getTime())) {
+    throw new Error('Invalid interview schedule.');
+  }
+
+  const formattedDate = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long'
+  }).format(appointmentTime);
+
+  const formattedTime = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(appointmentTime);
+
+  const position = applicant.job_title || 'Applied Position';
+
+  return {
+    to: String(applicant.email || '').trim().toLowerCase(),
+
+    subject: `Interview Invitation - ${position} - HCT Academy`,
+
+    text: [
+      `Dear ${applicant.full_name || 'Applicant'},`,
+      '',
+      'Greetings from HCT Academy!',
+      '',
+      'We are pleased to invite you to an interview for your application.',
+      '',
+      `Position: ${position}`,
+      `Date: ${formattedDate}`,
+      `Time: ${formattedTime} (Philippine Standard Time)`,
+      ...(notes
+        ? [`Interview Location / Meeting Details: ${notes}`]
+        : []),
+      '',
+      'For any questions or scheduling concerns, please contact the HCT Academy recruitment team.',
+      '',
+      'Best regards,',
+      'Human Resources Department',
+      'HCT Academy'
+    ].join('\n')
+  };
+}
+
+/**
+ * Send interview invitation using Gmail SMTP.
+ * Fall back to Resend if SMTP is unavailable or fails.
+ */
+async function sendRecruitmentInterviewInvitation({
+  applicant,
+  interviewId,
+  date,
+  time,
+  notes
+}) {
+  const mail = formatInterviewInvitation(
+    applicant,
+    date,
+    time,
+    notes
+  );
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.to)) {
+    console.error('[RECRUITMENT] Interview email failed:', {
+      interviewId,
+      reason: 'Invalid applicant email address'
+    });
+
+    return {
+      emailSent: false,
+      error: 'Invalid applicant email address'
+    };
+  }
+
+  const failures = [];
+
+  // PRIMARY: Gmail SMTP
+  if (process.env.MAIL_USER && process.env.MAIL_PASS) {
+    try {
+      const info = await transporter.sendMail({
+        from: process.env.MAIL_USER,
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text
+      });
+
+      const accepted = (info.accepted || []).some(
+        address =>
+          String(address).toLowerCase() === mail.to
+      );
+
+      if (!accepted) {
+        throw new Error('SMTP did not accept the recipient.');
+      }
+
+      console.info(
+        '[RECRUITMENT] Interview email accepted:',
+        {
+          interviewId,
+          provider: 'smtp',
+          emailId: info.messageId || null
+        }
+      );
+
+      return {
+        emailSent: true,
+        provider: 'smtp'
+      };
+
+    } catch (error) {
+      failures.push(`SMTP: ${error.message}`);
+
+      console.error(
+        '[RECRUITMENT] Interview SMTP failed:',
+        {
+          interviewId,
+          error: error.message
+        }
+      );
+    }
+  } else {
+    failures.push(
+      'SMTP: MAIL_USER or MAIL_PASS is not configured'
+    );
+  }
+
+  // FALLBACK: Resend API
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const { data, error } = await resend.emails.send({
+        from:
+          'HCT Academy Recruitment <no-reply@univitahct.tech>',
+        to: [mail.to],
+        subject: mail.subject,
+        text: mail.text
+      });
+
+      if (error || !data?.id) {
+        throw new Error(
+          error?.message ||
+          'Resend did not return a message ID.'
+        );
+      }
+
+      console.info(
+        '[RECRUITMENT] Interview email accepted:',
+        {
+          interviewId,
+          provider: 'resend',
+          emailId: data.id
+        }
+      );
+
+      return {
+        emailSent: true,
+        provider: 'resend'
+      };
+
+    } catch (error) {
+      failures.push(`Resend: ${error.message}`);
+
+      console.error(
+        '[RECRUITMENT] Interview Resend failed:',
+        {
+          interviewId,
+          error: error.message
+        }
+      );
+    }
+  } else {
+    failures.push(
+      'Resend: RESEND_API_KEY is not configured'
+    );
+  }
+
+  console.error(
+    '[RECRUITMENT] Interview email failed:',
+    {
+      interviewId,
+      error: failures.join('; ')
+    }
+  );
+
+  return {
+    emailSent: false,
+    error: 'Email providers could not accept the invitation.'
+  };
+}
+
+
 app.get(
   '/api/recruitment/interviews/applicant/:id',
   authenticateToken,
@@ -11469,6 +11669,133 @@ app.get(
   }
 );
 
+
+app.post(
+  '/api/recruitment/interviews/:id/resend-invitation',
+  authenticateToken,
+  requireAction('applicants:update'),
+  async (req, res) => {
+    const interviewId = Number(req.params.id);
+
+    if (
+      !Number.isSafeInteger(interviewId) ||
+      interviewId <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid interview ID.'
+      });
+    }
+
+    try {
+      const [rows] = await db.promise().query(
+        `SELECT
+           ri.id,
+           ri.applicant_id,
+           ri.status,
+           DATE_FORMAT(
+             ri.interview_date,
+             '%Y-%m-%d'
+           ) AS interview_date,
+           TIME_FORMAT(
+             ri.interview_time,
+             '%H:%i'
+           ) AS interview_time,
+           ri.notes,
+           ja.full_name,
+           ja.email,
+           ja.status AS applicant_status,
+           jp.title AS job_title
+         FROM recruitment_interviews ri
+         JOIN job_applicants ja
+           ON ja.id = ri.applicant_id
+         LEFT JOIN job_postings jp
+           ON jp.id = ja.job_id
+         WHERE ri.id = ?
+         LIMIT 1`,
+        [interviewId]
+      );
+
+      if (!rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Interview not found.'
+        });
+      }
+
+      const interview = rows[0];
+
+      if (
+        interview.status !== 'scheduled' ||
+        interview.applicant_status !== 'shortlisted'
+      ) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Only scheduled interviews for shortlisted applicants can be resent.'
+        });
+      }
+
+      const startsAt = new Date(
+        `${interview.interview_date}T${interview.interview_time}:00+08:00`
+      );
+
+      if (
+        !Number.isFinite(startsAt.getTime()) ||
+        startsAt.getTime() <= Date.now()
+      ) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Cannot resend an invitation for a past interview.'
+        });
+      }
+
+      const emailResult =
+        await sendRecruitmentInterviewInvitation({
+          applicant: interview,
+          interviewId,
+          date: interview.interview_date,
+          time: interview.interview_time,
+          notes: String(interview.notes || '')
+        });
+
+      if (emailResult.emailSent) {
+        logAction(
+          req.user.id,
+          'RESEND_RECRUITMENT_INTERVIEW_INVITATION',
+          'recruitment_interview',
+          interviewId,
+          req
+        );
+      }
+
+      return res.json({
+        success: true,
+        emailSent: emailResult.emailSent,
+        emailProvider: emailResult.provider || null,
+        message: emailResult.emailSent
+          ? 'Interview invitation accepted by the email provider.'
+          : 'Interview invitation could not be sent. Check backend email logs.'
+      });
+
+    } catch (error) {
+      console.error(
+        '[RECRUITMENT] Resend invitation error:',
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          'Unable to resend interview invitation.'
+      });
+    }
+  }
+);
+
+
+
 app.post(
   '/api/recruitment/interviews',
   authenticateToken,
@@ -11488,11 +11815,14 @@ app.post(
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Valid applicant, date, and time are required.'
+        message:
+          'Valid applicant, date, and time are required.'
       });
     }
 
-    const scheduledAt = new Date(`${date}T${time}:00+08:00`);
+    const scheduledAt = new Date(
+      `${date}T${time}:00+08:00`
+    );
 
     if (
       !Number.isFinite(scheduledAt.getTime()) ||
@@ -11500,32 +11830,35 @@ app.post(
     ) {
       return res.status(400).json({
         success: false,
-        message: 'Choose a valid future interview schedule.'
+        message:
+          'Choose a valid future interview schedule.'
       });
     }
 
     if (notes.length > 500) {
       return res.status(400).json({
         success: false,
-        message: 'Interview notes must not exceed 500 characters.'
+        message:
+          'Interview notes must not exceed 500 characters.'
       });
     }
 
     try {
+      // Retrieve applicant email and applied position.
       const [applicants] = await db.promise().query(
-  `SELECT
-      ja.id,
-      ja.full_name,
-      ja.email,
-      ja.status,
-      jp.title AS job_title
-   FROM job_applicants ja
-   LEFT JOIN job_postings jp
-     ON jp.id = ja.job_id
-   WHERE ja.id = ?
-   LIMIT 1`,
-  [applicantId]
-);
+        `SELECT
+           ja.id,
+           ja.full_name,
+           ja.email,
+           ja.status,
+           jp.title AS job_title
+         FROM job_applicants ja
+         LEFT JOIN job_postings jp
+           ON jp.id = ja.job_id
+         WHERE ja.id = ?
+         LIMIT 1`,
+        [applicantId]
+      );
 
       if (!applicants.length) {
         return res.status(404).json({
@@ -11537,16 +11870,29 @@ app.post(
       if (applicants[0].status !== 'shortlisted') {
         return res.status(409).json({
           success: false,
-          message: 'Only shortlisted applicants may be scheduled.'
+          message:
+            'Only shortlisted applicants may be scheduled.'
         });
       }
 
+      // Save the interview first.
       const [result] = await db.promise().query(
         `INSERT INTO recruitment_interviews
-           (applicant_id, interview_date,
-            interview_time, notes, created_by)
+           (
+             applicant_id,
+             interview_date,
+             interview_time,
+             notes,
+             created_by
+           )
          VALUES (?, ?, ?, ?, ?)`,
-        [applicantId, date, time, notes || null, req.user.id]
+        [
+          applicantId,
+          date,
+          time,
+          notes || null,
+          req.user.id
+        ]
       );
 
       logAction(
@@ -11557,112 +11903,41 @@ app.post(
         req
       );
 
-      const applicant = applicants[0];
+      // Automatically send the invitation.
+      const emailResult =
+        await sendRecruitmentInterviewInvitation({
+          applicant: applicants[0],
+          interviewId: result.insertId,
+          date,
+          time,
+          notes
+        });
 
-let emailSent = false;
-let emailError = null;
+      // Keep the interview saved even if email sending fails.
+      return res.status(201).json({
+        success: true,
+        id: result.insertId,
+        emailSent: emailResult.emailSent,
+        emailProvider: emailResult.provider || null,
+        message: emailResult.emailSent
+          ? 'Interview scheduled. Invitation accepted by the email provider.'
+          : 'Interview scheduled, but the invitation email could not be sent.'
+      });
 
-try {
-  if (!process.env.RESEND_API_KEY) {
-    throw new Error('RESEND_API_KEY is not configured.');
-  }
-
-  if (!applicant.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicant.email)) {
-    throw new Error('Applicant email address is invalid.');
-  }
-
-  const interviewDate = new Date(
-    `${date}T${time}:00+08:00`
-  );
-
-  const formattedDate = new Intl.DateTimeFormat('en-PH', {
-    timeZone: 'Asia/Manila',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long'
-  }).format(interviewDate);
-
-  const formattedTime = new Intl.DateTimeFormat('en-PH', {
-    timeZone: 'Asia/Manila',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true
-  }).format(interviewDate);
-
-  const emailBody = [
-    `Dear ${applicant.full_name},`,
-    '',
-    'Greetings from HCT Academy!',
-    '',
-    'Thank you for your interest in joining our organization.',
-    'We are pleased to invite you to an interview for the following position:',
-    '',
-    `Position: ${applicant.job_title || 'Applied Position'}`,
-    `Date: ${formattedDate}`,
-    `Time: ${formattedTime} (Philippine Standard Time)`,
-    '',
-    notes ? `Interview Details / Meeting Link: ${notes}` : '',
-    '',
-    'Please confirm your availability by replying to this email or contacting our recruitment team through the official communication channel.',
-    '',
-    'We look forward to meeting you.',
-    '',
-    'Best regards,',
-    'Human Resources Department',
-    'HCT Academy',
-    'UniVITA Recruitment System'
-  ].filter(line => line !== null).join('\n');
-
-  const { data, error } = await resend.emails.send({
-    from: 'HCT Academy Recruitment <no-reply@univitahct.tech>',
-    to: [applicant.email.trim().toLowerCase()],
-    subject: `Interview Invitation - ${applicant.job_title || 'HCT Academy'}`,
-    text: emailBody
-  });
-
-  if (error) {
-    throw new Error(error.message || 'Email service rejected the request.');
-  }
-
-  if (!data?.id) {
-    throw new Error('Email service did not return a message ID.');
-  }
-
-  emailSent = true;
-
-  console.info('[RECRUITMENT] Interview email accepted:', {
-    interviewId: result.insertId,
-    emailId: data.id
-  });
-
-} catch (mailError) {
-  emailError = mailError.message;
-
-  console.error('[RECRUITMENT] Interview email failed:', {
-    interviewId: result.insertId,
-    error: emailError
-  });
-}
-
-return res.status(201).json({
-  success: true,
-  id: result.insertId,
-  emailSent,
-  message: emailSent
-    ? 'Interview scheduled. Email invitation accepted by the email provider.'
-    : 'Interview scheduled, but the email invitation could not be sent.',
-  ...(emailSent ? {} : { emailStatus: 'failed' })
-});
     } catch (err) {
       if (err.code === 'ER_DUP_ENTRY') {
         return res.status(409).json({
           success: false,
-          message: 'An interview already exists for this applicant.'
+          message:
+            'An interview already exists for this applicant.'
         });
       }
 
-      console.error('Schedule interview error:', err);
+      console.error(
+        'Schedule interview error:',
+        err
+      );
+
       return res.status(500).json({
         success: false,
         message: 'Unable to schedule interview.'
@@ -11670,6 +11945,7 @@ return res.status(201).json({
     }
   }
 );
+
 
 app.put(
   '/api/recruitment/interviews/:id/outcome',

@@ -360,7 +360,7 @@ const JobPostings = () => {
 
 if (response.data.emailSent) {
   toast.success(
-    'Interview scheduled. Invitation email submitted successfully.'
+    'Interview scheduled. Invitation accepted by the email provider.'
   );
 } else {
   toast.warning(
@@ -371,6 +371,26 @@ if (response.data.emailSent) {
       await loadApplicantInterview(interviewApplicant.id);
     } catch (err) {
       toast.error(getRecruitmentError(err, 'Unable to schedule interview.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resendInterviewInvitation = async () => {
+    if (!can('applicants:update') || !interviewRecord?.id || saving) return;
+    setSaving(true);
+    try {
+      const response = await axios.post(
+        `${API_BASE}/recruitment/interviews/${interviewRecord.id}/resend-invitation`,
+        {}, getAuthHeaders()
+      );
+      if (response.data?.emailSent) {
+        toast.success('Interview invitation submitted to the email provider.');
+      } else {
+        toast.warning('Invitation could not be sent. Check the backend email logs.');
+      }
+    } catch (error) {
+      toast.error(getRecruitmentError(error, 'Unable to resend interview invitation.'));
     } finally {
       setSaving(false);
     }
@@ -840,6 +860,23 @@ if (response.data.emailSent) {
                   <div className="cf-label">Schedule</div>
                   <div className="cf-value">{interviewRecord.interview_date} · {String(interviewRecord.interview_time).slice(0,5)}</div>
                 </div>
+                {can('applicants:update') &&
+                  selectedApplicant.status === 'shortlisted' &&
+                  interviewRecord.status === 'scheduled' && (
+                  <div className="cf-row">
+                    <div className="cf-label">Invitation Email</div>
+                    <div className="cf-value">
+                      <button
+                        type="button"
+                        className="jp-btn-cancel"
+                        disabled={saving}
+                        onClick={resendInterviewInvitation}
+                      >
+                        {saving ? 'Sending...' : 'Resend Invitation'}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {interviewRecord.assessment_notes && <div className="cf-row vertical"><div className="cf-label">Interview Assessment</div><div className="cf-value">{interviewRecord.assessment_notes}</div></div>}
                 {can('applicants:update') && selectedApplicant.status === 'shortlisted' && interviewRecord.status === 'scheduled' && (
                   <div className="cf-row">
