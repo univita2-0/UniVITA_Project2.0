@@ -890,14 +890,14 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-hero-grid">
                 <div className="ap-hero-text">
                   <span className="ap-hero-badge">
-                    <Sparkles size={16} /> {contactInfo.hero_eyebrow || DEFAULT_CONTACT.hero_eyebrow}
+                    <Sparkles size={16} /> {DEFAULT_CONTACT.hero_eyebrow}
                   </span>
                   <h1 className="ap-hero-title">
-                    <span className="text-white">{contactInfo.hero_line1 || DEFAULT_CONTACT.hero_line1}</span><br />
-                    <span className="text-accent">{contactInfo.hero_line2 || DEFAULT_CONTACT.hero_line2}</span>
+                    <span className="text-white">{DEFAULT_CONTACT.hero_line1}</span><br />
+                    <span className="text-accent">{DEFAULT_CONTACT.hero_line2}</span>
                   </h1>
                   <p className="ap-hero-subtitle">
-                    {contactInfo.hero_description || DEFAULT_CONTACT.hero_description}
+                    {DEFAULT_CONTACT.hero_description}
                   </p>
                   <div className="ap-hero-actions">
                     
@@ -940,8 +940,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-container">
                 <div className="ap-section-header">
                   <span className="ap-tag">Why HCT Academy</span>
-                  <h2>{contactInfo.about_title || DEFAULT_CONTACT.about_title}</h2>
-                  <p>{contactInfo.about_description || DEFAULT_CONTACT.about_description}</p>
+                  <h2>{DEFAULT_CONTACT.about_title}</h2>
+                  <p>{DEFAULT_CONTACT.about_description}</p>
                 </div>
                 <div className="ap-features-grid">
                   <div className="ap-feature-card stagger-1">
@@ -1227,8 +1227,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-container ap-careers-banner-grid">
                 <div className="ap-careers-banner-copy">
                   <span className="ap-careers-kicker"><Briefcase size={15}/> CAREERS AT HCT ACADEMY</span>
-                  <h1>{contactInfo.careers_title || 'Find Your Place in Healthcare Education'}</h1>
-                  <p>{contactInfo.careers_description || 'Explore career opportunities across our clinical, instructional, administrative, and support teams.'}</p>
+                  <h1>{'Find Your Place in Healthcare Education'}</h1>
+                  <p>{'Explore career opportunities across our clinical, instructional, administrative, and support teams.'}</p>
                   <button type="button" className="ap-careers-explore" onClick={() => document.getElementById('ap-open-positions')?.scrollIntoView({behavior:'smooth',block:'start'})}>
                     Explore openings <ArrowRight size={17}/>
                   </button>

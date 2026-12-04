@@ -45,11 +45,11 @@ const menuConfig = [
   },
   {
     id: 'employees',
-    label: 'Employees',
+    label: 'Personnel Management',
     icon: Users,
     submenu: [
-      { id: 'employee-information', label: 'Employee Information', path: 'employee-management' },
-      { id: 'account-access', label: 'Account Access', path: 'account-management' },
+      { id: 'employee-information', label: 'Employee Records', path: 'employee-management' },
+      { id: 'account-access', label: 'Account Management', path: 'account-management' },
       { id: 'role-management', label: 'Role Management', path: 'role-management' }
     ]
   },
@@ -64,7 +64,7 @@ const menuConfig = [
   },
   {
     id: 'requests-management',
-    label: 'Requests Management',
+    label: 'Employee Requests',
     icon: ClipboardCheck,
     submenu: [
       { id: 'attendance-correction', label: 'Attendance Corrections', path: 'attendance-correction' },
@@ -99,23 +99,18 @@ const menuConfig = [
       { id: 'completed-visits', label: 'Completed Visits', path: 'completed-visits' },
       { id: 'track-visitor', label: 'Visitor Tracking', path: 'track-visitor' },
       { id: 'manage-reasons', label: 'Visit Reasons', path: 'manage-reasons' },
-      { id: 'manage-ble', label: 'BLE Tags', path: 'manage-ble' },
-      { id: 'manage-scanners', label: 'BLE Scanners', path: 'manage-scanners' }
+      { id: 'manage-ble', label: 'Hardware Management', path: 'manage-ble' }
     ]
   },
   {
-    id: 'facilities',
-    label: 'Facilities',
+    id: 'academic-resources',
+    label: 'Academic Resources',
     icon: Building2,
-    submenu: [
-      { id: 'locations', label: 'Locations', path: 'locations' },
-      { id: 'programs', label: 'Programs', path: 'programs' },
-      { id: 'courses', label: 'Courses', path: 'courses' }
-    ]
+    path: 'locations'
   },
   {
     id: 'emergency',
-    label: 'Emergency Alerts',
+    label: 'Announcement & Alerts',
     icon: Bell,
     path: 'emergency-alerts'
   },
@@ -409,12 +404,8 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
             </button>
             <div className="lay-header-info">
               <div className="lay-header-heading-row">
-                {showBack && typeof onBack === 'function' && (
-                  <button type="button" className="lay-back-btn" onClick={onBack} aria-label="Go back" title="Back">
-                    <ArrowLeft size={18} />
-                  </button>
-                )}
-                <h1>{title || 'Overview'}</h1>
+                
+                <h1>{['manage-ble', 'manage-scanners'].includes(currentView) ? 'Hardware Management' : (title || 'Overview')}</h1>
               </div>
             </div>
           </div>

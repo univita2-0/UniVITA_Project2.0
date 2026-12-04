@@ -713,3 +713,74 @@
   .uv-admin-roles .rm-search-group,
   .uv-admin-roles .rm-filter-group { flex: 1 1 100%; width: 100%; max-width: none; min-width: 0; }
 }
+
+
+/* =============================================================
+   UniVITA Role Management — compact Account Access table sizing
+   Presentation-only changes; existing RBAC and handlers unchanged.
+   ============================================================= */
+.uv-admin-roles .expert-table thead th {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 10px 14px;
+  line-height: 1.35;
+}
+
+.uv-admin-roles .expert-table tbody td {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 10px 14px;
+}
+
+.uv-admin-roles .expert-table .font-mono {
+  font-size: 11px;
+}
+
+.uv-admin-roles .expert-table .rm-emp-name {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  margin-bottom: 3px;
+}
+
+.uv-admin-roles .expert-table .rm-emp-email {
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.uv-admin-roles .expert-table .rm-badge {
+  padding: 4px 8px;
+  font-size: 10px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: 0.015em;
+  border-radius: 5px;
+}
+
+.uv-admin-roles .expert-table .rm-select-wrapper {
+  min-width: 0;
+}
+
+.uv-admin-roles .expert-table .rm-select {
+  min-width: 125px;
+  min-height: 32px;
+  padding: 5px 26px 5px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  border-radius: 5px;
+  background-position: right 7px center;
+}
+
+.uv-admin-roles .expert-table .rm-role-suggestion {
+  font-size: 10px;
+  margin-top: 4px;
+}
+
+@media (max-width: 680px) {
+  .uv-admin-roles .expert-table thead th,
+  .uv-admin-roles .expert-table tbody td {
+    padding: 9px 10px;
+  }
+}

@@ -1,0 +1,61 @@
+/* One UniVITA visitor-hardware page, with separate existing device panels. */
+.uv-hardware-root {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 10px 10px;
+  background: #f8fafc;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+.uv-hardware-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  width: max-content;
+  max-width: 100%;
+}
+.uv-hardware-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  font: 600 12px 'Inter', system-ui, sans-serif;
+  color: #64748b;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease;
+}
+.uv-hardware-tab:hover:not(.is-active) {
+  background: #f1f5f9;
+  color: #334155;
+}
+.uv-hardware-tab.is-active {
+  color: #0f766e;
+  background: #ecfdf5;
+  border-color: #ccfbf1;
+}
+.uv-hardware-tab:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 2px;
+}
+/* The parent already supplies the standard 5px 10px 10px page spacing. */
+.uv-hardware-root > [role='tabpanel'] > .expert-container {
+  padding: 0 !important;
+  background: transparent;
+  min-height: 0;
+}
+.uv-hardware-root > [role='tabpanel'] > .expert-container .expert-header {
+  margin-top: 0;
+}
+@media (max-width: 480px) {
+  .uv-hardware-tabs { width: 100%; }
+  .uv-hardware-tab { flex: 1; min-width: 0; padding: 9px 6px; }
+}

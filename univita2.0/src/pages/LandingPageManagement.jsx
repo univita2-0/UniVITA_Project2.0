@@ -114,7 +114,7 @@ const DEFAULT_CONTACT = {
 };
 
 const LandingPageManagement = () => {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState('contact');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -272,13 +272,21 @@ const LandingPageManagement = () => {
       <div className="lpm-header">
         <div className="lpm-heading">
           
-          <p>Manage homepage and Careers messaging, campus information, training programs, and facility galleries.</p>
+          <p>Manage public contact information, training program listings, and facility photo galleries. Homepage and Careers introduction text is fixed in the public website.</p>
         </div>
         <button
           className="lpm-btn-secondary"
           onClick={() => {
-            if (!window.confirm('Replace all unsaved landing page edits with default content? This does not publish changes until you save each section.')) return;
-            setContact(DEFAULT_CONTACT);
+            if (!window.confirm('Restore default editable contact, course, and facility content? This does not publish changes until you save each section.')) return;
+            setContact(prev => ({
+              ...prev,
+              address: DEFAULT_CONTACT.address,
+              phone_secondary: DEFAULT_CONTACT.phone_secondary,
+              email_admissions: DEFAULT_CONTACT.email_admissions,
+              hours_weekday: DEFAULT_CONTACT.hours_weekday,
+              hours_weekend: DEFAULT_CONTACT.hours_weekend,
+              hours_sunday: DEFAULT_CONTACT.hours_sunday
+            }));
             setCourses(DEFAULT_COURSES);
             setFacilities(DEFAULT_FACILITIES);
             toast.info('Defaults loaded into the editor. Save each section to publish.');
@@ -291,13 +299,12 @@ const LandingPageManagement = () => {
 
       <div className="lpm-publish-hint"><span><strong>Publishing:</strong> Changes appear on the public landing page after saving and refreshing it. Booking and Careers records remain managed in their respective modules.</span><button className="lpm-btn-secondary" onClick={() => window.open(window.location.origin, '_blank', 'noopener,noreferrer')}>Preview Public Site</button></div>
       <div className="lpm-overview" aria-label="Landing page content summary">
-        <div className="lpm-overview-item"><span>CONTENT SECTIONS</span><strong>04</strong><small>Homepage & Careers, contact, courses, facilities</small></div>
+        <div className="lpm-overview-item"><span>CONTENT SECTIONS</span><strong>03</strong><small>Contact details, courses, facilities</small></div>
         <div className="lpm-overview-item"><span>COURSE CATEGORIES</span><strong>{courses.length}</strong><small>Editable training tracks</small></div>
         <div className="lpm-overview-item"><span>FACILITY GROUPS</span><strong>{facilities.length}</strong><small>Published photo collections</small></div>
       </div>
 
       <div className="lpm-tabs-bar" role="tablist" aria-label="Landing content sections">
-        <button className={`lpm-tab-btn ${activeTab === 'overview' ? 'active' : ''}`} role="tab" aria-selected={activeTab === 'overview'} onClick={() => setActiveTab('overview')}>Homepage & Careers</button>
         <button className={`lpm-tab-btn ${activeTab === 'contact' ? 'active' : ''}`} role="tab" aria-selected={activeTab === 'contact'} onClick={() => setActiveTab('contact')}>
           Contact Details & Hours
         </button>
@@ -308,30 +315,6 @@ const LandingPageManagement = () => {
           Facility Galleries ({facilities.length})
         </button>
       </div>
-
-      {activeTab === 'overview' && (
-        <div className="lpm-card">
-          <div className="lpm-card-header"><h3>Public Homepage and Careers — Introduction Content</h3><span className="lpm-tag">Synced to Public Page</span></div>
-          <p className="lpm-section-help">These fields are published through the existing contact_details CMS record, so no database schema change is required.</p>
-          <div className="lpm-form-grid">
-            {[
-              ['hero_eyebrow', 'Hero Eyebrow'], ['hero_line1', 'Hero Title — First Line'],
-              ['hero_line2', 'Hero Title — Accent Line'], ['hero_description', 'Hero Description'],
-              ['about_title', 'About Section Heading'], ['about_description', 'About Section Description'],
-              ['careers_title', 'Careers Page Heading'], ['careers_description', 'Careers Page Introduction']
-            ].map(([key, label]) => (
-              <div className={`lpm-form-group ${['hero_description', 'about_description', 'careers_description'].includes(key) ? 'full-width' : ''}`} key={key}>
-                <label htmlFor={`lpm-${key}`}>{label}</label>
-                {['hero_description', 'about_description', 'careers_description'].includes(key) ?
-                  <textarea id={`lpm-${key}`} rows="3" value={contact[key] || ''} onChange={e => setContact(prev => ({ ...prev, [key]: e.target.value }))} maxLength={800}/> :
-                  <input id={`lpm-${key}`} value={contact[key] || ''} onChange={e => setContact(prev => ({ ...prev, [key]: e.target.value }))} maxLength={200}/>
-                }
-              </div>
-            ))}
-          </div>
-          <div className="lpm-card-actions"><button className="lpm-btn-primary" onClick={() => saveSection('contact_details', contact)} disabled={saving}>{saving ? 'Publishing...' : 'Save & Publish Homepage'}</button></div>
-        </div>
-      )}
 
       {/* TAB 1: CONTACT DETAILS */}
       {activeTab === 'contact' && (
