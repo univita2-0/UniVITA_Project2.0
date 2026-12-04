@@ -672,67 +672,99 @@ if (response.data.emailSent) {
       <FormalModal
         show={showApplicantsModal}
         onClose={() => setShowApplicantsModal(false)}
-        title={`Applicants for ${currentJobForApplicants?.title}`}
-        footer={<button className="jp-btn-cancel" onClick={() => setShowApplicantsModal(false)}>Close</button>}
+        title={`Applicants for ${currentJobForApplicants?.title || 'Job Posting'}`}
+        wide
+        footer={<button type="button" className="jp-btn-cancel" onClick={() => setShowApplicantsModal(false)}>Close</button>}
       >
-        <div className="jp-ats-wrapper">
-          <div className="jp-ats-toolbar">
-            <div className="jp-ats-tabs">
-              {['all', 'new', 'reviewed', 'shortlisted', 'rejected', 'hired'].map(tab => (
-                <button
-                  key={tab}
-                  className={`jp-ats-tab ${applicantTab === tab ? 'active' : ''}`}
-                  onClick={() => { setApplicantTab(tab); setApplicantsPage(1); }}
-                >
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                </button>
-              ))}
+        <div className="jp-applicants-modal-content">
+          <div className="jp-applicants-overview">
+            <div>
+              
+              <p>Review submitted applications and monitor each candidate's progress.</p>
             </div>
-            <div className="jp-search full-width">
-              <Search size={14} />
-              <input type="text" aria-label="Search candidates by name or email" placeholder="Search candidates by name or email..." value={applicantSearch} onChange={e => { setApplicantSearch(e.target.value); setApplicantsPage(1); }} />
+            <div className="jp-applicants-total">
+              <strong>{applicants.length}</strong>
+              <span>Total applicants</span>
             </div>
           </div>
 
-          <div className="jp-ats-list">
-            {paginatedApplicants.length === 0 ? (
-              <div className="jp-empty small">No candidates match the current filters.</div>
-            ) : (
-              paginatedApplicants.map(app => (
-                <div className="jp-ats-row" key={app.id}>
-                  <div className="jp-ats-user">
-                    <div className="jp-ats-avatar">{app.full_name.charAt(0).toUpperCase()}</div>
-                    <div className="jp-ats-info">
-                      <div className="jp-ats-name">
-                        <span className="jp-ats-name-text">{app.full_name}</span>
-                        {needsOnboardingDocs(app) && (
-                          <span title="Hired but onboarding documents are incomplete">
-                          </span>
-                        )}
-                      </div>
-                      <div className="jp-ats-email">{app.email}</div>
-                    </div>
-                  </div>
-                  <div className="jp-ats-status">
-                    <span className={`jp-app-badge ${app.status}`}>{app.status.toUpperCase()}</span>
-                  </div>
-                  <button className="jp-ats-action" onClick={() => openApplicantDetails(app)}>
-                    Review <ChevronRight size={14} />
-                  </button>
+          <div className="jp-ats-wrapper jp-ats-wrapper-enhanced">
+            <div className="jp-ats-toolbar">
+              <div className="jp-ats-tabs" role="tablist" aria-label="Filter applicants by status">
+                {['all', 'new', 'reviewed', 'shortlisted', 'rejected', 'hired'].map(tab => {
+                  const count = tab === 'all' ? applicants.length : applicants.filter(a => a.status === tab).length;
+                  return (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={applicantTab === tab}
+                      key={tab}
+                      className={`jp-ats-tab ${applicantTab === tab ? 'active' : ''}`}
+                      onClick={() => { setApplicantTab(tab); setApplicantsPage(1); }}
+                    >
+                      {tab.charAt(0).toUpperCase() + tab.slice(1)} <span className="jp-ats-tab-count">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="jp-ats-filter-row">
+                <div className="jp-search jp-ats-search">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    aria-label="Search candidates by name or email"
+                    placeholder="Search candidates by name or email..."
+                    value={applicantSearch}
+                    onChange={e => { setApplicantSearch(e.target.value); setApplicantsPage(1); }}
+                  />
                 </div>
-              ))
-            )}
-          </div>
-
-          {totalApplicantPages > 1 && (
-            <div className="jp-pagination small">
-              <span className="jp-page-text">Page {applicantsPage} of {totalApplicantPages}</span>
-              <div className="jp-page-controls">
-                <button onClick={() => setApplicantsPage(p => Math.max(1, p - 1))} disabled={applicantsPage === 1}><ChevronLeft size={14} /></button>
-                <button onClick={() => setApplicantsPage(p => Math.min(totalApplicantPages, p + 1))} disabled={applicantsPage === totalApplicantPages}><ChevronRight size={14} /></button>
+                <span className="jp-ats-result-count">{filteredApplicants.length} matching {filteredApplicants.length === 1 ? 'applicant' : 'applicants'}</span>
               </div>
             </div>
-          )}
+
+            <div className="jp-ats-columns" aria-hidden="true">
+              <span>APPLICANT</span><span>STATUS</span><span>ACTION</span>
+            </div>
+            <div className="jp-ats-list">
+              {paginatedApplicants.length === 0 ? (
+                <div className="jp-empty small">No candidates match the current filters.</div>
+              ) : (
+                paginatedApplicants.map(app => (
+                  <div className="jp-ats-row" key={app.id}>
+                    <div className="jp-ats-user">
+                      <div className="jp-ats-avatar" aria-hidden="true">{String(app.full_name || '?').charAt(0).toUpperCase()}</div>
+                      <div className="jp-ats-info">
+                        <div className="jp-ats-name">
+                          <span className="jp-ats-name-text">{app.full_name}</span>
+                          {needsOnboardingDocs(app) && (
+                            <span className="jp-ats-onboarding-note" title="Hired but onboarding documents are incomplete">Onboarding incomplete</span>
+                          )}
+                        </div>
+                        <div className="jp-ats-email">{app.email}</div>
+                      </div>
+                    </div>
+                    <div className="jp-ats-status">
+                      <span className={`jp-app-badge ${app.status}`}>{String(app.status || 'new').toUpperCase()}</span>
+                    </div>
+                    <button type="button" className="jp-ats-action" onClick={() => openApplicantDetails(app)}>
+                      Review <ChevronRight size={14} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {totalApplicantPages > 1 && (
+              <div className="jp-pagination small">
+                <span className="jp-page-text">Showing {(applicantsPage - 1) * applicantsPerPage + 1}–{Math.min(applicantsPage * applicantsPerPage, filteredApplicants.length)} of {filteredApplicants.length}</span>
+                <div className="jp-page-controls">
+                  <button type="button" aria-label="Previous applicants page" onClick={() => setApplicantsPage(p => Math.max(1, p - 1))} disabled={applicantsPage === 1}><ChevronLeft size={14} /> Prev</button>
+                  <span className="jp-page-num">{applicantsPage} / {totalApplicantPages}</span>
+                  <button type="button" aria-label="Next applicants page" onClick={() => setApplicantsPage(p => Math.min(totalApplicantPages, p + 1))} disabled={applicantsPage === totalApplicantPages}>Next <ChevronRight size={14} /></button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </FormalModal>
 
@@ -741,6 +773,7 @@ if (response.data.emailSent) {
         show={showApplicantDetailsModal}
         onClose={() => setShowApplicantDetailsModal(false)}
         title="Candidate Profile"
+        wide
         footer={
           <>
             <button className="jp-btn-cancel" onClick={() => setShowApplicantDetailsModal(false)}>Close</button>

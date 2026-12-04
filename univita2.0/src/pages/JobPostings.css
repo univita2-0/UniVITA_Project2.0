@@ -612,3 +612,151 @@
   }
 }
 
+
+
+/* =============================================================
+   Recruitment — spacious applicant directory modal
+   Scoped to the applicant list only; leaves other forms intact.
+   ============================================================= */
+.jp-wrapper .jp-applicants-modal-content {
+  width: 100%;
+  min-width: 0;
+  font-family: Inter, system-ui, sans-serif;
+}
+.jp-wrapper .jp-applicants-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 20px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+.jp-wrapper .jp-applicants-eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  color: #0f766e;
+}
+.jp-wrapper .jp-applicants-overview h3 {
+  margin: 5px 0;
+  color: #0f172a;
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.jp-wrapper .jp-applicants-overview p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #64748b;
+}
+.jp-wrapper .jp-applicants-total {
+  flex: 0 0 auto;
+  min-width: 118px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.jp-wrapper .jp-applicants-total strong { font-size: 25px; line-height: 1.1; color: #0f172a; }
+.jp-wrapper .jp-applicants-total span { font-size: 11px; color: #64748b; }
+.jp-wrapper .jp-ats-wrapper-enhanced { border-radius: 8px; border-color: #e2e8f0; }
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-toolbar {
+  background: #fff;
+  padding: 14px 16px;
+  gap: 13px;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-tabs {
+  gap: 6px;
+  padding-bottom: 2px;
+  flex-wrap: wrap;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-tab {
+  padding: 8px 11px;
+  font: 600 12px Inter, sans-serif;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: #64748b;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-tab.active {
+  border-color: #cceee7;
+  color: #0f766e;
+  background: #eaf7f4;
+}
+.jp-wrapper .jp-ats-tab-count { font-size: 10px; margin-left: 4px; opacity: .8; }
+.jp-wrapper .jp-ats-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.jp-wrapper .jp-ats-search {
+  width: min(440px, 100%);
+  max-width: 100%;
+  height: 38px;
+  background: #fff;
+}
+.jp-wrapper .jp-ats-result-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #64748b;
+}
+.jp-wrapper .jp-ats-columns,
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 140px 110px;
+  align-items: center;
+  column-gap: 16px;
+}
+.jp-wrapper .jp-ats-columns {
+  padding: 10px 18px;
+  background: #f6f8fa;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: #64748b;
+}
+.jp-wrapper .jp-ats-columns span:last-child { text-align: right; }
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-list {
+  max-height: min(48vh, 490px);
+  min-height: 90px;
+  overflow-y: auto;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-row {
+  padding: 13px 18px;
+  min-height: 67px;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-avatar {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  background: #eef4f5;
+  color: #0f766e;
+  font-size: 12px;
+}
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-name { font-size: 12px; }
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-email { font-size: 11px; margin-top: 3px; }
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-status { justify-content: flex-start; }
+.jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-action { justify-self: end; }
+.jp-wrapper .jp-ats-onboarding-note { font-size: 10px; color: #b45309; font-weight: 500; white-space: nowrap; }
+@media (max-width: 620px) {
+  .jp-wrapper .jp-applicants-overview { padding: 13px; align-items: flex-start; }
+  .jp-wrapper .jp-applicants-overview h3 { font-size: 14px; }
+  .jp-wrapper .jp-applicants-total { min-width: 65px; }
+  .jp-wrapper .jp-ats-filter-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .jp-wrapper .jp-ats-result-count { align-self: flex-end; }
+  .jp-wrapper .jp-ats-search { width: 100%; }
+  .jp-wrapper .jp-ats-columns { display: none; }
+  .jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  .jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-user { grid-column: 1 / -1; }
+  .jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-status { grid-column: 1; }
+  .jp-wrapper .jp-ats-wrapper-enhanced .jp-ats-action { grid-column: 2; }
+}

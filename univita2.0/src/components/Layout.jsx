@@ -45,7 +45,7 @@ const menuConfig = [
   },
   {
     id: 'employees',
-    label: 'Personnel Management',
+    label: 'Employee Management',
     icon: Users,
     submenu: [
       { id: 'employee-information', label: 'Employee Records', path: 'employee-management' },
