@@ -402,12 +402,12 @@ const handleFirstLoginPasswordChange = async () => {
     setShowFirstLoginModal(false);
     return;
   }
-  if (firstLoginPassword.length < 12 || !/[A-Z]/.test(firstLoginPassword) ||
-      !/[a-z]/.test(firstLoginPassword) || !/[0-9]/.test(firstLoginPassword) ||
-      !/[!@#$%^&*(),.?":{}|<>]/.test(firstLoginPassword)) {
-    showToast('Use 12+ characters, uppercase, lowercase, number and special character.', 'error');
-    return;
-  }
+  if (firstLoginPassword.length < 8 || !/[A-Z]/.test(firstLoginPassword) ||
+    !/[a-z]/.test(firstLoginPassword) || !/[0-9]/.test(firstLoginPassword) ||
+    !/[!@#$%^&*(),.?":{}|<>]/.test(firstLoginPassword)) {
+  showToast('Use at least 8 characters with uppercase, lowercase, number and special character.', 'error');
+  return;
+}
   if (firstLoginPassword !== firstLoginConfirm) {
     showToast('Passwords do not match.', 'error');
     return;
@@ -737,7 +737,7 @@ const handleResendOtp = async () => {
             <Text style={styles.modalTitle}>Create Your Personal Password</Text>
             <Text style={styles.modalSubtitle}>Replace your temporary password before accessing UniVITA. Sign in again afterward.</Text>
             <TextInput style={styles.resetInput} secureTextEntry
-              placeholder="New password (12+ characters)"
+              placeholder="New password (8+ characters)"
               placeholderTextColor="#64748B"
               value={firstLoginPassword} onChangeText={setFirstLoginPassword}
               autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
@@ -746,10 +746,12 @@ const handleResendOtp = async () => {
               placeholderTextColor="#64748B"
               value={firstLoginConfirm} onChangeText={setFirstLoginConfirm}
               autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
-            <Text style={styles.firstLoginHelp}>At least 12 characters including uppercase, lowercase, number and special character.</Text>
+            <Text style={styles.firstLoginHelp}>
+  At least 8 characters including uppercase, lowercase, number and special character.
+</Text>
             <TouchableOpacity
               style={[styles.modalButton, firstLoginSaving && styles.buttonDisabled]}
-              disabled={firstLoginSaving || firstLoginPassword.length < 12 || firstLoginPassword !== firstLoginConfirm}
+              disabled={firstLoginSaving || firstLoginPassword.length < 8 || firstLoginPassword !== firstLoginConfirm}
               onPress={handleFirstLoginPasswordChange}>
               <Text style={styles.modalButtonText}>{firstLoginSaving ? 'Updating...' : 'Set Password'}</Text>
             </TouchableOpacity>

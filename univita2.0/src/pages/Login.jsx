@@ -320,12 +320,12 @@ const handleVerifyOtp = async (e) => {
       setStep('login');
       return;
     }
-    if (newPassword.length < 12 || !/[A-Z]/.test(newPassword) ||
-        !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) ||
-        !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
-      toast.warning('Use at least 12 characters with uppercase, lowercase, number and special character.');
-      return;
-    }
+    if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) ||
+    !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) ||
+    !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
+  toast.warning('Use at least 8 characters with uppercase, lowercase, number and special character.');
+  return;
+}
     if (newPassword !== confirmPassword) {
       toast.warning('Passwords do not match.');
       return;
@@ -666,7 +666,7 @@ const handleResendOtp = async () => {
                   <input id="first-login-web-password" autoComplete="new-password"
                     type={showNewPassword ? 'text' : 'password'} className="cl-input"
                     value={newPassword} onChange={e => setNewPassword(e.target.value)}
-                    minLength={12} required placeholder="Create a personal password" />
+                    minLength={8} required placeholder="Create a personal password" />
                   <button type="button" className="cl-eye-btn"
                     aria-label={showNewPassword ? 'Hide password' : 'Show password'}
                     onClick={() => setShowNewPassword(v => !v)}>
@@ -681,12 +681,15 @@ const handleResendOtp = async () => {
                   <input id="first-login-web-confirm" autoComplete="new-password"
                     type={showNewPassword ? 'text' : 'password'} className="cl-input"
                     value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
-                    minLength={12} required placeholder="Repeat new password" />
+                    minLength={8} required placeholder="Repeat new password" />
                 </div>
               </div>
-              <p className="cl-password-policy">Minimum 12 characters, with uppercase, lowercase, number, and special character. Do not reuse your temporary password.</p>
+              <p className="cl-password-policy">
+  Minimum 8 characters, with uppercase, lowercase, number, and special character.
+  Do not reuse your temporary password.
+</p>
               <button type="submit" className="cl-btn-primary"
-                disabled={otpLoading || newPassword.length < 12 || newPassword !== confirmPassword}>
+                disabled={otpLoading || newPassword.length < 8 || newPassword !== confirmPassword}>
                 {otpLoading ? 'Updating password...' : 'Set Password'}
               </button>
               <button type="button" className="cl-btn-secondary"

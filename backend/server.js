@@ -1678,21 +1678,21 @@ app.post(
     const newPassword = req.body?.newPassword;
 
     if (
-      typeof newPassword !== 'string' ||
-      newPassword.length < 12 ||
-      !/[A-Z]/.test(newPassword) ||
-      !/[a-z]/.test(newPassword) ||
-      !/[0-9]/.test(newPassword) ||
-      !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message:
-          'Password must have at least 12 characters, ' +
-          'including uppercase, lowercase, a number, ' +
-          'and a special character.'
-      });
-    }
+  typeof newPassword !== 'string' ||
+  newPassword.length < 8 ||
+  !/[A-Z]/.test(newPassword) ||
+  !/[a-z]/.test(newPassword) ||
+  !/[0-9]/.test(newPassword) ||
+  !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)
+) {
+  return res.status(400).json({
+    success: false,
+    message:
+      'Password must have at least 8 characters, ' +
+      'including uppercase, lowercase, a number, ' +
+      'and a special character.'
+  });
+}
 
     try {
       const [rows] = await db.promise().query(
