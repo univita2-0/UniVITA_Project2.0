@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { User, Info, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { User, Info, RefreshCw, ChevronLeft, ChevronRight, Users, CheckCircle2 } from 'lucide-react';
 import { API_BASE } from '../api';
 import FormalModal from '../components/FormalModal';
 import './TodayVisitors.css';
@@ -67,6 +67,12 @@ const TodayVisitors = () => {
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({ total: 0, arrived: 0, noShow: 0, returned: 0 });
   const [assignments, setAssignments] = useState({});
+  const [groupVisitor, setGroupVisitor] = useState(null);
+  const [groupRoster, setGroupRoster] = useState([]);
+  const [groupLoading, setGroupLoading] = useState(false);
+  const [groupSaving, setGroupSaving] = useState(false);
+  const [groupError, setGroupError] = useState('');
+  const [groupConfirmCheckout, setGroupConfirmCheckout] = useState(false);
 
   const [showNoShowModal, setShowNoShowModal] = useState(false);
   const [noShowTargetId, setNoShowTargetId] = useState(null);
@@ -141,15 +147,76 @@ const TodayVisitors = () => {
     });
   };
 
+  const openGroup = async (visitor) => {
+    setGroupVisitor(visitor);
+    setGroupRoster([]);
+    setGroupError('');
+    setGroupConfirmCheckout(false);
+    setGroupLoading(true);
+    try {
+      const res = await axios.get(`${API_BASE}/appointments/${visitor.id}/group-roster`, getAuthHeaders());
+      setGroupRoster(res.data?.companions || []);
+    } catch (err) {
+      setGroupError(err.response?.data?.message || 'Unable to load the companion list.');
+    } finally { setGroupLoading(false); }
+  };
+
+  const updateGroupEntry = (id, status) => {
+  setGroupRoster(prev =>
+    prev.map(visitor =>
+      visitor.id === id
+        ? { ...visitor, status }
+        : visitor
+    )
+  );
+
+  setGroupError('');
+};
+  const saveGroupRoster = async () => {
+    if (!groupVisitor || groupSaving || groupLoading) return false;
+    const arrived = Number(groupVisitor.arrived) === 1;
+    if (!arrived && groupRoster.some(v => v.status === 'pending')) {
+      setGroupError('Verify every companion as Present or Absent before checking in the representative.');
+      return false;
+    }
+    if (arrived && groupRoster.some(v => v.status === 'pending')) {
+      setGroupError('Companion verification is incomplete.');
+      return false;
+    }
+    setGroupSaving(true);
+    setGroupError('');
+    try {
+      const res = await axios.put(
+        `${API_BASE}/appointments/${groupVisitor.id}/group-roster`,
+        { companions: groupRoster.map(v => ({ id: v.id, status: v.status })) },
+        getAuthHeaders()
+      );
+      setGroupRoster(res.data?.companions || groupRoster);
+      toast.success('Group attendance saved successfully.');
+      return true;
+    } catch (err) {
+      setGroupError(err.response?.data?.message || 'Unable to save group attendance.');
+      return false;
+    } finally { setGroupSaving(false); }
+  };
+
+  const groupCounts = {
+    present: groupRoster.filter(v => v.status === 'present').length,
+    absent: groupRoster.filter(v => v.status === 'absent').length,
+    departed: groupRoster.filter(v => v.status === 'departed').length,
+    pending: groupRoster.filter(v => v.status === 'pending').length
+  };
+
   const markArrived = async (id, floor, room, bleId) => {
-    if (!floor || !room || !bleId) return toast.warning('Select floor, room, and BLE tag.');
+    if (!floor || !room || !bleId) { toast.warning('Select floor, room, and BLE tag.'); return false; }
     try {
       const res = await axios.put(`${API_BASE}/visitor-requests/${id}/arrive`, { floor, destination: room, ble_id: bleId }, getAuthHeaders());
       setAssignments(prev => { const newAssigns = { ...prev }; delete newAssigns[id]; return newAssigns; });
       await fetchVisitorsForDate(selectedDate);
       await fetchBleTags();
       toast.success(res.data.message || 'Visitor checked in.');
-    } catch (err) { toast.error(err.response?.data?.message || 'Error marking arrival.'); }
+      return true;
+    } catch (err) { toast.error(err.response?.data?.message || 'Error marking arrival.'); return false; }
   };
 
   const confirmNoShow = (id) => { setNoShowTargetId(id); setShowNoShowModal(true); };
@@ -172,6 +239,8 @@ const TodayVisitors = () => {
       await fetchVisitorsForDate(selectedDate);
       await fetchBleTags();
       toast.success('BLE tag returned.');
+      setGroupVisitor(null);
+      setGroupConfirmCheckout(false);
     } catch (err) { toast.error('Failed to return tag.'); } 
     finally { setShowReturnModal(false); setReturnTargetId(null); }
   };
@@ -242,23 +311,24 @@ const TodayVisitors = () => {
                 <tbody>
                   {currentVisitors.map(v => {
                     const displayBleId = v.used_ble_id || v.ble_id;
-                    const visitorAssign = assignments[v.id] || { floor: '', room: '', bleId: '' };
+                    const visitorAssign = { floor: v.approved_floor || assignments[v.id]?.floor || '', room: v.approved_room || assignments[v.id]?.room || '', bleId: assignments[v.id]?.bleId || '' };
                     return (
                       <tr key={v.id}>
-                        <td><div className="tv-guest-name">{v.first_name} {v.last_name}</div><div className="tv-guest-email">{v.email}</div></td>
+                        <td><div className="tv-guest-name">{v.first_name} {v.last_name}</div><div className="tv-guest-email">{v.email}</div>{Number(v.companion_count) >= 1 && <span className="tv-group-chip"><Users size={12}/> Group · {Number(v.companion_count)+1} registered</span>}</td>
                         <td><span className="tv-time-text">{v.visit_time ? formatTo12Hour(v.visit_time) : '—'}</span></td>
                         <td><span className="tv-purpose-text" title={v.reason}>{v.reason || '—'}</span></td>
                         <td>
                           {v.arrived != 1 && v.no_show != 1 ? (
                             <div className="tv-assignment-controls">
-                              <select className="tv-select" value={visitorAssign.floor} onChange={(e) => handleAssignmentChange(v.id, 'floor', e.target.value)}>
+                              <select className="tv-select" value={visitorAssign.floor} disabled={Boolean(v.approved_floor)} onChange={(e) => handleAssignmentChange(v.id, 'floor', e.target.value)}>
                                 <option value="">Select Floor</option><option value="3">3rd Floor</option><option value="5">5th Floor</option>
                               </select>
-                              <select className="tv-select" value={visitorAssign.room} onChange={(e) => handleAssignmentChange(v.id, 'room', e.target.value)} disabled={!visitorAssign.floor}>
+                              <select className="tv-select" value={visitorAssign.room} onChange={(e) => handleAssignmentChange(v.id, 'room', e.target.value)} disabled={!visitorAssign.floor || Boolean(v.approved_room)}>
                                 <option value="">Select Room</option>
                                 {visitorAssign.floor === '3' && FLOOR_3_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
                                 {visitorAssign.floor === '5' && FLOOR_5_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
                               </select>
+                              {v.approved_room && <div className="tv-approved-note">Approved destination · {v.host_department || 'Host not specified'}</div>}
                               <select className="tv-select" value={visitorAssign.bleId} onChange={(e) => handleAssignmentChange(v.id, 'bleId', e.target.value)}>
                                 <option value="">Select BLE Tag</option>
                                 {availableBleTags.map(t => <option key={t.ble_id} value={t.ble_id}>{t.ble_id} – {t.label || t.ble_id}</option>)}
@@ -274,11 +344,29 @@ const TodayVisitors = () => {
                         <td className="text-right">
                           {v.arrived != 1 ? (
                             <div className="tv-action-group">
-                              <button className="btn-tv-success" onClick={() => markArrived(v.id, visitorAssign.floor, visitorAssign.room, visitorAssign.bleId)} disabled={availableBleTags.length === 0}>Check In</button>
+                              {Number(v.companion_count) >= 1 ? <button className="btn-tv-success" onClick={() => openGroup(v)}>Verify Group</button> : <button className="btn-tv-success" onClick={() => markArrived(v.id, visitorAssign.floor, visitorAssign.room, visitorAssign.bleId)} disabled={availableBleTags.length === 0}>Check In</button>}
                               <button className="btn-tv-danger-outline" onClick={() => confirmNoShow(v.id)}>No Show</button>
                             </div>
                           ) : (
-                            <button className="btn-tv-warning" onClick={() => confirmReturn(v.id)}>Return Tag</button>
+                            
+Number(v.companion_count) >= 1
+  ? (
+      <button
+        className="btn-tv-warning"
+        onClick={() => openGroup(v)}
+      >
+        Manage Group
+      </button>
+    )
+  : (
+      <button
+        className="btn-tv-warning"
+        onClick={() => confirmReturn(v.id)}
+      >
+        Return Tag
+      </button>
+    )
+
                           )}
                         </td>
                       </tr>
@@ -300,6 +388,68 @@ const TodayVisitors = () => {
           )}
         </div>
       </div>
+
+      <FormalModal
+        show={Boolean(groupVisitor)}
+        onClose={() => { if (!groupSaving) { setGroupVisitor(null); setGroupConfirmCheckout(false); } }}
+        title="Group Visitor Attendance"
+        wide
+        footer={<>
+          <button className="btn-tv-cancel" disabled={groupSaving} onClick={() => { setGroupVisitor(null); setGroupConfirmCheckout(false); }}>Close</button>
+          {groupVisitor && !groupLoading && groupRoster.length >= 1 && (
+            <button className="btn-tv-success" disabled={groupSaving} onClick={saveGroupRoster}>
+              {groupSaving ? 'Saving...' : 'Save Attendance'}
+            </button>
+          )}
+        </>}
+      >
+        {groupVisitor && <div className="tv-group-workspace">
+          <div className="tv-group-summary">
+            <strong>{groupVisitor.first_name} {groupVisitor.last_name}</strong>
+            <span>Group representative · {groupRoster.length + 1} registered persons including representative</span>
+          </div>
+          {groupLoading ? <p>Loading registered companions...</p> : groupError && groupRoster.length === 0
+            ? <p className="tv-group-error" role="alert">{groupError}</p>
+            : <>
+              <div className="tv-group-metrics">
+                <span>Present <b>{groupCounts.present}</b></span>
+                <span>Departed <b>{groupCounts.departed}</b></span>
+                <span>Absent <b>{groupCounts.absent}</b></span>
+                <span>Unverified <b>{groupCounts.pending}</b></span>
+              </div>
+              <p className="tv-group-instruction">{Number(groupVisitor.arrived) === 1
+                ? 'Confirm each present companion has departed before returning the representative’s BLE tag. An absent companion must remain marked Absent.'
+                : 'Verify each companion as Present or Absent, then save before checking in the group representative.'}</p>
+              <div className="tv-group-roster">
+                {groupRoster.map((v,i) => <label className="tv-group-person" key={v.id}>
+                  <span><small>{i+1}.</small> {v.visitor_name}</span>
+                  <select value={v.status} disabled={groupSaving || (Number(groupVisitor.arrived) === 1 && v.status === 'departed')}
+                    onChange={e => updateGroupEntry(v.id,e.target.value)}>
+                    <option value="pending">Not verified</option>
+                    <option value="present">Present</option>
+                    <option value="absent">Absent</option>
+                    {Number(groupVisitor.arrived) === 1 && <option value="departed">Departed</option>}
+                  </select>
+                </label>)}
+              </div>
+              {groupError && <p className="tv-group-error" role="alert">{groupError}</p>}
+              {Number(groupVisitor.arrived) !== 1 ? <div className="tv-group-next">
+                <p><CheckCircle2 size={15}/> Save the list, then select the floor, destination room and BLE tag from the main visitor row.</p>
+                <button className="btn-tv-success" disabled={groupSaving || groupCounts.pending > 0 || !(groupVisitor.approved_floor || assignments[groupVisitor.id]?.floor) || !(groupVisitor.approved_room || assignments[groupVisitor.id]?.room) || !assignments[groupVisitor.id]?.bleId}
+                  onClick={async () => { const ok = await saveGroupRoster(); if (ok) { const checkedIn = await markArrived(groupVisitor.id, groupVisitor.approved_floor || assignments[groupVisitor.id]?.floor, groupVisitor.approved_room || assignments[groupVisitor.id]?.room, assignments[groupVisitor.id].bleId); if (checkedIn) setGroupVisitor(null); } }}>
+                  Save & Check In Representative
+                </button>
+              </div> : <div className="tv-group-next">
+                <p>Only the tagged representative is tracked by BLE. The other companions are tracked through attendance records, not floor-map dots.</p>
+                <label className="tv-group-confirm"><input type="checkbox" checked={groupConfirmCheckout} onChange={e => setGroupConfirmCheckout(e.target.checked)}/> I physically verified the group departure and collected the representative's tag.</label>
+                <button className="btn-tv-warning" disabled={groupSaving || !groupConfirmCheckout || groupRoster.some(v => v.status === 'present' || v.status === 'pending')}
+                  onClick={async () => { const ok = await saveGroupRoster(); if (ok) { setGroupVisitor(null); confirmReturn(groupVisitor.id); } }}>
+                  Reconcile & Return Representative Tag
+                </button>
+              </div>}
+            </>}
+        </div>}
+      </FormalModal>
 
       <FormalModal show={showTagsModal} onClose={() => setShowTagsModal(false)} title="BLE Tags Inventory & Battery Health" wide footer={<button className="btn-tv-cancel" onClick={() => setShowTagsModal(false)}>Close</button>}>
         <div className="tv-modal-toolbar">

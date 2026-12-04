@@ -1917,3 +1917,14 @@ textarea.vm-clean-input.border {
     max-width: 100% !important;
   }
 }
+
+/* Authorized appointment companion CSV review */
+.vm-container .vm-companion-download { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.vm-container .vm-companion-download span { font-size:13px; overflow-wrap:anywhere; }
+
+/* Appointment approval: destination assignment */
+.vm-container .vm-destination-controls { width:100%; display:grid;grid-template-columns:1fr 1fr;gap:12px; }
+.vm-container .vm-destination-controls label {display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:#334155;}
+.vm-container .vm-destination-controls select,.vm-container .vm-destination-controls input {width:100%;min-height:39px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;background:white;color:#0f172a;box-sizing:border-box;}
+.vm-container .vm-destination-host {grid-column:1/-1;}
+@media(max-width:520px){.vm-container .vm-destination-controls{grid-template-columns:1fr;}}

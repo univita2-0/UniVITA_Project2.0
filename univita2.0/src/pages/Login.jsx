@@ -550,8 +550,8 @@ const handleResendOtp = async () => {
         {step === 'login' && (
           <div className="cl-header">
             
-            <h1 className="cl-title">Welcome back</h1>
-            <p className="cl-subtitle">Sign in to your account to continue</p>
+            <h1 className="cl-title">LOGIN</h1>
+            <p className="cl-subtitle">Login to your account to continue</p>
           </div>
         )}
 

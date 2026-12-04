@@ -382,3 +382,24 @@
 .tv-container button:focus-visible,.tv-container input:focus-visible,.tv-container select:focus-visible {outline:2px solid #0d9488;outline-offset:2px}
 @media(max-width:880px){.tv-stats-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.tv-header-section{align-items:flex-start}.tv-stats-grid{gap:8px}.tv-stat-card{padding:11px}.tv-actions{width:100%}.tv-pagination{justify-content:center}}
+
+/* Group attendance — scoped to visitor check-in */
+.tv-group-chip {display:inline-flex;align-items:center;gap:5px;margin-top:6px;padding:3px 7px;background:#f0fdfa;color:#115e59;border:1px solid #99f6e4;border-radius:5px;font-size:10px;font-weight:700;}
+.tv-group-workspace {display:flex;flex-direction:column;gap:14px;font-size:12px;}
+.tv-group-summary {display:flex;flex-direction:column;gap:3px;background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:7px;}
+.tv-group-summary strong {font-size:14px;color:#0f172a;}.tv-group-summary span {color:#64748b;}
+.tv-group-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;}
+.tv-group-metrics span {display:flex;flex-direction:column;gap:4px;background:white;border:1px solid #e2e8f0;border-radius:6px;padding:10px;color:#64748b;}
+.tv-group-metrics b {font-size:20px;color:#0f172a;}
+.tv-group-instruction {margin:0;color:#475569;line-height:1.5;}
+.tv-group-roster {max-height:270px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:7px;}
+.tv-group-person {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;border-bottom:1px solid #eef2f6;}
+.tv-group-person:last-child {border-bottom:0;}.tv-group-person span {min-width:0;overflow-wrap:anywhere;color:#0f172a;}.tv-group-person small {color:#94a3b8;margin-right:5px;}
+.tv-group-person select {max-width:160px;min-width:132px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:5px;background:white;color:#334155;}
+.tv-group-next {display:flex;flex-direction:column;gap:9px;border-top:1px solid #e2e8f0;padding-top:12px;}
+.tv-group-next p {display:flex;align-items:center;gap:6px;margin:0;color:#475569;line-height:1.5;}
+.tv-group-next button {align-self:flex-start;}.tv-group-confirm {display:flex;align-items:center;gap:9px;color:#334155;}
+.tv-group-error {padding:9px 12px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:5px;}
+@media(max-width:540px){.tv-group-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.tv-group-person{align-items:flex-start;flex-direction:column;}.tv-group-person select{max-width:none;width:100%;}}
+
+.tv-container .tv-approved-note{font-size:11px;line-height:1.45;color:#0f766e;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:5px;padding:6px 8px;}

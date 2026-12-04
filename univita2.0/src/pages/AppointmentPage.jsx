@@ -159,6 +159,34 @@ const DEFAULT_CONTACT = {
 // Accepts both 0/1 (from MySQL) and true/false (from JS)
 const jobRequiresPrc = (job) => !!(job && (job.requires_prc === 1 || job.requires_prc === true || job.requires_prc === '1'));
 
+// Parse a single-column UTF-8 CSV while supporting quoted values and line endings.
+const parseCompanionCSV = (source) => {
+  const rows = [];
+  let fields = [], value = '', quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === '"') {
+      if (quoted && source[i + 1] === '"') { value += '"'; i++; }
+      else if (quoted) quoted = false;
+      else if (!value.trim()) quoted = true;
+      else throw new Error('Invalid CSV quoting.');
+    } else if (c === ',' && !quoted) {
+      fields.push(value); value = '';
+    } else if ((c === '\n' || c === '\r') && !quoted) {
+      if (c === '\r' && source[i + 1] === '\n') i++;
+      fields.push(value); value = '';
+      if (fields.some(f => f.trim())) rows.push(fields);
+      fields = [];
+    } else {
+      value += c;
+    }
+  }
+  if (quoted) throw new Error('CSV has an unclosed quoted value.');
+  fields.push(value);
+  if (fields.some(f => f.trim())) rows.push(fields);
+  return rows;
+};
+
 const AppointmentPage = ({ onAdminLogin }) => {
   const [activePage, setActivePage] = useState('home');
   const [activeNav, setActiveNav] = useState('home');
@@ -167,6 +195,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
   const [facilities, setFacilities] = useState(DEFAULT_FACILITIES);
   const [contactInfo, setContactInfo] = useState(DEFAULT_CONTACT);
   const [admissionsStatus, setAdmissionsStatus] = useState(checkAdmissionsStatus());
+  const [companionCSV, setCompanionCSV] = useState(null);
+  const [csvCompanionCount, setCsvCompanionCount] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -288,10 +318,12 @@ const AppointmentPage = ({ onAdminLogin }) => {
   const handleCompanionCheckboxToggle = (e) => {
     const checked = e.target.checked;
     setIsMultipleVisitors(checked);
-    if (checked && additionalVisitors.length === 0) {
-      setAdditionalVisitors([{ name: '' }]);
-    } else if (!checked) {
+    if (!checked) {
       setAdditionalVisitors([]);
+      setCompanionCSV(null);
+      setCsvCompanionCount(0);
+    } else if (!companionCSV && additionalVisitors.length === 0) {
+      setAdditionalVisitors([{ name: '' }]);
     }
   };
 
@@ -443,37 +475,48 @@ const AppointmentPage = ({ onAdminLogin }) => {
     document.body.removeChild(link);
   };
 
-  const handleCompanionCSVUpload = (e) => {
-    const file = e.target.files[0];
+  // CSV is kept as an attachment; names are not rendered as manual fields.
+  const handleCompanionCSVUpload = async (e) => {
+    const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 100 * 1024) { showToast('Companion CSV must not exceed 100 KB.', true); e.target.value = ''; return; }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target.result;
-      const rows = text.split(/\r?\n/).filter(row => row.trim());
-      const newCompanions = [];
-
-      let startIndex = 0;
-      if (rows[0].toLowerCase().includes('name')) startIndex = 1;
-      for (let i = startIndex; i < rows.length; i++) {
-        const cols = rows[i].split(',');
-        if (cols[0] && cols[0].trim()) {
-          newCompanions.push({ name: cols[0].trim() });
-        }
+    e.target.value = '';
+    try {
+      if (!/\.csv$/i.test(file.name) || !file.size || file.size > 100 * 1024) {
+        showToast('Upload a nonempty CSV file of 100 KB or less.', true);
+        return;
       }
-
-      if (newCompanions.length > 50) { showToast('Maximum of 50 companions per visit. Please shorten the CSV.', true); e.target.value = ''; return; }
-      const normalizedCompanions = newCompanions.map(c => c.name.trim().toLowerCase());
-      if (new Set(normalizedCompanions).size !== normalizedCompanions.length) { showToast('The CSV contains duplicate companion names.', true); e.target.value = ''; return; }
-      if (newCompanions.length > 0) {
-        setAdditionalVisitors(newCompanions);
-        showToast(`Successfully added ${newCompanions.length} companions from CSV.`);
-      } else {
-        showToast(`No valid companions found in CSV.`, true);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if ((bytes[0] === 0x50 && bytes[1] === 0x4b) || bytes.includes(0)) {
+        showToast('Excel files are not CSV. Please export the template as CSV UTF-8.', true);
+        return;
       }
-      e.target.value = null;
-    };
-    reader.readAsText(file);
+      const csvText = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+      const rows = parseCompanionCSV(csvText);
+      if (rows.length < 7 || rows.length > 51) {
+        showToast('CSV attachment must contain 6–50 companion names.', true);
+        return;
+      }
+      if (rows[0].length !== 1 || rows[0][0].trim().toLowerCase() !== 'companion full name') {
+        showToast('CSV must start with the header "Companion Full Name".', true);
+        return;
+      }
+      const names = rows.slice(1).map((row) => {
+        if (row.length !== 1) throw new Error('Use exactly one column for companion names.');
+        return row[0].trim().replace(/\s+/g, ' ');
+      });
+      if (names.some(n => !n || n.length > 100)) throw new Error('Each companion name must be 1–100 characters.');
+      const normalized = names.map(n => n.toLocaleLowerCase());
+      if (new Set(normalized).size !== normalized.length) throw new Error('CSV contains duplicate companion names.');
+      if (normalized.includes(formData.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase())) {
+        throw new Error('The main visitor cannot also be a companion.');
+      }
+      setCompanionCSV(file);
+      setCsvCompanionCount(names.length);
+      setAdditionalVisitors([]);
+      showToast(`CSV attached: ${names.length} companions. Submit the visit request to save it.`);
+    } catch (err) {
+      showToast(err.message || 'Invalid CSV. Save the template as CSV UTF-8.', true);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -553,27 +596,20 @@ const AppointmentPage = ({ onAdminLogin }) => {
       return;
     }
     if (isMultipleVisitors) {
-      const normalizedNames = [name, ...additionalVisitors.map(v => v.name || '')]
-        .map(v => v.trim().replace(/\s+/g, ' ').toLowerCase());
-      if (new Set(normalizedNames).size !== normalizedNames.length) {
-        setBookingError('Each visitor must have a unique full name.');
-      showToast('Each visitor must have a unique full name.', true);
-        return;
-      }
-      if (additionalVisitors.length > 50) {
-        setBookingError('Maximum of 50 companions per appointment.');
-      showToast('Maximum of 50 companions per appointment.', true);
-        return;
-      }
-      if (additionalVisitors.length === 0) {
-        setBookingError('Please add at least one companion name or uncheck the companion option.');
-      showToast('Please add at least one companion name or uncheck the companion option.', true);
-        return;
-      }
-      if (additionalVisitors.some(v => !v.name.trim())) {
-        setBookingError('Please provide names for all accompanying visitors.');
-      showToast('Please provide names for all accompanying visitors.', true);
-        return;
+      if (companionCSV) {
+        if (csvCompanionCount < 6 || csvCompanionCount > 50) {
+          setBookingError('The CSV must contain 6–50 companions.');
+          return;
+        }
+      } else {
+        const normalizedNames = [name, ...additionalVisitors.map(v => v.name || '')]
+          .map(v => v.trim().replace(/\s+/g, ' ').toLowerCase());
+        if (additionalVisitors.length < 1 || additionalVisitors.length > 5 ||
+            additionalVisitors.some(v => !v.name.trim() || v.name.trim().length > 100) ||
+            new Set(normalizedNames).size !== normalizedNames.length) {
+          setBookingError('Enter 1–5 unique companion names, or upload a CSV for 6–50 companions.');
+          return;
+        }
       }
     }
 
@@ -600,13 +636,27 @@ const AppointmentPage = ({ onAdminLogin }) => {
         additionalVisitors: isMultipleVisitors ? additionalVisitors.filter(v => v.name.trim()) : []
       };
 
-      const response = await axios.post(`${API_BASE}/appointments/book`, payload);
+      // Send multipart only for CSV bookings; preserve the existing JSON contract otherwise.
+      let response;
+      if (isMultipleVisitors && companionCSV) {
+        const multipart = new FormData();
+        Object.entries(payload).forEach(([key, value]) => {
+          if (key === 'additionalVisitors') multipart.append(key, JSON.stringify([]));
+          else if (value !== null && value !== undefined) multipart.append(key, value);
+        });
+        multipart.append('companion_csv', companionCSV, companionCSV.name);
+        response = await axios.post(`${API_BASE}/appointments/book`, multipart);
+      } else {
+        response = await axios.post(`${API_BASE}/appointments/book`, payload);
+      }
       setVisitConfirmation({ id: response.data?.appointmentId || null, name, date, time, reason: reasonText });
       showToast('Visit request received and awaiting staff approval.');
       setFormData({ name: '', email: '', phone: '', date: '', time: '', message: '' });
       setCustomVisitReason('');
       setIsMultipleVisitors(false);
       setAdditionalVisitors([]);
+      setCompanionCSV(null);
+      setCsvCompanionCount(0);
       setShowAppointmentModal(false);
     } catch (err) {
       console.error(err);
@@ -1497,7 +1547,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     <div>
                       <h4 className="ap-companions-title">Accompanying Visitors Clearance</h4>
                       <p className="ap-companions-subtitle">
-                        Register companions manually below. <strong>If more than 5 visitors</strong>, please download our template and upload your companion list.
+                        Enter up to 5 companions manually, or upload a CSV for 6–50 companions. Export the template as CSV UTF-8.
                       </p>
                     </div>
                     <div className="ap-companions-actions">
@@ -1524,49 +1574,47 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     </div>
                   </div>
 
-                  <div className="ap-companions-list">
-                    {additionalVisitors.map((v, idx) => (
-                      <div key={idx} className="ap-companion-row">
-                        <span className="ap-companion-index">{idx + 1}</span>
-                        <input
-                          type="text"
-                          placeholder="Companion Full Name (e.g. Maria Santos)"
-                          value={v.name}
-                          onChange={e => updateVisitorField(idx, 'name', e.target.value)}
-                          required
-                        />
-                        {additionalVisitors.length > 1 && (
-                          <button
-                            type="button"
-                            className="btn-ap-companion-delete"
-                            onClick={() => removeVisitorRow(idx)}
-                            title="Remove Companion"
-                            aria-label="Remove Companion"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        )}
+                  {companionCSV ? (
+                    <div className="ap-csv-summary" role="status">
+                      <FileText size={22} />
+                      <div className="ap-csv-summary-info">
+                        <strong>{companionCSV.name}</strong>
+                        <span>{csvCompanionCount} companion names · CSV ready to submit</span>
                       </div>
-                    ))}
-                  </div>
-
-                  {additionalVisitors.length < 5 && (
-                    <button
-                      type="button"
-                      className="btn-ap-add-companion"
-                      onClick={addVisitorRow}
-                    >
-                      <Plus size={15} /> Add Companion ({additionalVisitors.length}/5)
-                    </button>
-                  )}
-
-                  {additionalVisitors.length >= 5 && (
-                    <div className="ap-companion-limit-notice">
-                      <AlertCircle size={16} className="limit-icon" />
-                      <span>
-                        Maximum of 5 companions added manually. If your party has more than 5 visitors, please download the template above and upload your CSV list.
-                      </span>
+                      <button type="button" className="ap-csv-remove" onClick={() => {
+                        setCompanionCSV(null);
+                        setCsvCompanionCount(0);
+                        setAdditionalVisitors([{ name: '' }]);
+                      }} aria-label="Remove companion CSV">Remove</button>
                     </div>
+                  ) : (
+                    <>
+                      <div className="ap-companions-list">
+                        {additionalVisitors.map((v, idx) => (
+                          <div key={idx} className="ap-companion-row">
+                            <span className="ap-companion-index">{idx + 1}</span>
+                            <input type="text" placeholder="Companion Full Name (e.g. Maria Santos)"
+                              value={v.name} onChange={e => updateVisitorField(idx, 'name', e.target.value)} required />
+                            {additionalVisitors.length > 1 && (
+                              <button type="button" className="btn-ap-companion-delete"
+                                onClick={() => removeVisitorRow(idx)} title="Remove Companion" aria-label="Remove Companion">
+                                <Trash2 size={16} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      {additionalVisitors.length < 5 && (
+                        <button type="button" className="btn-ap-add-companion" onClick={addVisitorRow}>
+                          <Plus size={15} /> Add Companion ({additionalVisitors.length}/5)
+                        </button>
+                      )}
+                      {additionalVisitors.length >= 5 && (
+                        <div className="ap-companion-limit-notice"><AlertCircle size={16} className="limit-icon" />
+                          <span>Maximum of 5 manual companions. For 6–50 companions, upload a CSV file.</span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}

@@ -2088,15 +2088,38 @@ app.put('/api/users/:id/reset-password', authenticateToken, async (req, res) => 
 // 2. ATTENDANCE & CLOCKING
 // ============================================
 
-const formatTo12Hour = (timeStr) => {
-  if (!timeStr) return '';
-  const parts = timeStr.substring(0, 5).split(':');
-  let hours = parseInt(parts[0], 10);
-  const minutes = parts[1] || '00';
-  const ampm = hours >= 12 ? 'PM' : 'AM';
-  hours = hours % 12;
-  hours = hours ? hours : 12;
-  return `${hours}:${minutes} ${ampm}`;
+
+const formatTo12Hour = (timeValue) => {
+  if (timeValue == null || timeValue === '') return '—';
+
+  const value = String(timeValue).trim();
+
+  // Accept 24-hour HH:mm or HH:mm:ss.
+  const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value);
+
+  if (!match) return '—';
+
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 || 12;
+
+  return `${hour12}:${minute} ${period}`;
+};
+
+const formatVisitorDateTime = (dateValue) => {
+  if (!dateValue) return '—';
+
+  const date = new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return '—';
+
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(date);
 };
 
 const getPHTime = () => {
@@ -8499,6 +8522,481 @@ app.get('/api/attendance-report-user/:employeeId', authenticateToken, verifyOwne
 // 8. VISITORS, SCANNERS & BLE TAGS
 // ============================================
 
+
+// ============================================================
+// COMPANION CSV ATTACHMENT — METADATA
+// ============================================================
+
+app.get(
+  '/api/appointments/:id/companion-file',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid appointment ID.'
+      });
+    }
+
+    try {
+      const [rows] = await db.promise().query(
+        `SELECT original_filename, companion_count
+         FROM appointment_companion_files
+         WHERE appointment_id = ?
+         LIMIT 1`,
+        [id]
+      );
+
+      return res.json({
+        success: true,
+        file: rows[0] || null
+      });
+
+    } catch (err) {
+      console.error('Companion CSV metadata error:', err);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Could not load companion attachment.'
+      });
+    }
+  }
+);
+
+
+// ============================================================
+// COMPANION CSV ATTACHMENT — AUTHORIZED DOWNLOAD
+// ============================================================
+
+app.get(
+  '/api/appointments/:id/companion-file/download',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid appointment ID.'
+      });
+    }
+
+    try {
+      const [rows] = await db.promise().query(
+        `SELECT original_filename, csv_data
+         FROM appointment_companion_files
+         WHERE appointment_id = ?
+         LIMIT 1`,
+        [id]
+      );
+
+      if (!rows.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'No CSV attachment for this appointment.'
+        });
+      }
+
+      const safeName = path
+        .basename(rows[0].original_filename)
+        .replace(/[^a-zA-Z0-9._-]/g, '_');
+
+      res.set('Content-Type', 'text/csv; charset=utf-8');
+
+      res.set(
+        'Content-Disposition',
+        `attachment; filename="${safeName}"`
+      );
+
+      res.set('Cache-Control', 'no-store');
+
+      return res.send(rows[0].csv_data);
+
+    } catch (err) {
+      console.error('Companion CSV download error:', err);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Could not download companion attachment.'
+      });
+    }
+  }
+);
+
+
+// ============================================================
+// GROUP VISITOR ROSTER
+// ============================================================
+
+const groupRosterSelect = `
+  SELECT
+    av.id,
+    av.visitor_name,
+    COALESCE(ga.status, 'pending') AS status,
+    ga.verified_at,
+    ga.departed_at
+  FROM appointment_visitors av
+  LEFT JOIN appointment_group_attendance ga
+    ON ga.appointment_visitor_id = av.id
+  WHERE av.appointment_id = ?
+  ORDER BY av.id ASC
+`;
+
+// Read group attendance.
+app.get(
+  '/api/appointments/:id/group-roster',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid appointment ID.'
+      });
+    }
+
+    try {
+      const [requests] = await db.promise().query(
+        `SELECT id, arrived, returned, no_show, status
+         FROM visitor_requests
+         WHERE id = ?
+         LIMIT 1`,
+        [id]
+      );
+
+      if (!requests.length) {
+        return res.status(404).json({
+          success: false,
+          message: 'Appointment not found.'
+        });
+      }
+
+      const [companions] = await db.promise().query(
+        groupRosterSelect,
+        [id]
+      );
+
+      if (companions.length < 1 || companions.length > 50) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'This appointment has no registered companion list.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        appointment: requests[0],
+        companions
+      });
+
+    } catch (err) {
+      console.error('Group list retrieval error:', err);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to load group list.'
+      });
+    }
+  }
+);
+
+app.put(
+  '/api/appointments/:id/group-roster',
+  authenticateToken,
+  allowRoles('security'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const submitted = req.body?.companions;
+
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      !Array.isArray(submitted) ||
+      submitted.length < 1 ||
+      submitted.length > 50
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Provide a valid list of 1–50 companions.'
+      });
+    }
+
+    const posted = new Map();
+
+    for (const item of submitted) {
+      const entryId = Number(item?.id);
+      const status = item?.status;
+
+      if (
+        !Number.isSafeInteger(entryId) ||
+        entryId <= 0 ||
+        !['pending', 'present', 'absent', 'departed'].includes(status) ||
+        posted.has(entryId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid or repeated companion attendance entry.'
+        });
+      }
+
+      posted.set(entryId, status);
+    }
+
+    let connection = null;
+    let transactionStarted = false;
+    let committed = false;
+    let updatedCompanions = [];
+
+    try {
+
+      connection = await db.promise().getConnection();
+
+      await connection.beginTransaction();
+      transactionStarted = true;
+
+      const rejectTransaction = async (statusCode, message) => {
+        if (transactionStarted) {
+          await connection.rollback();
+          transactionStarted = false;
+        }
+
+        return res.status(statusCode).json({
+          success: false,
+          message
+        });
+      };
+
+      const [requests] = await connection.query(
+        `SELECT
+           id,
+           status,
+           arrived,
+           returned,
+           no_show
+         FROM visitor_requests
+         WHERE id = ?
+         FOR UPDATE`,
+        [id]
+      );
+
+      if (!requests.length) {
+        return await rejectTransaction(
+          404,
+          'Appointment not found.'
+        );
+      }
+
+      const request = requests[0];
+
+      if (
+        request.status !== 'APPROVED' ||
+        Number(request.returned) === 1 ||
+        Number(request.no_show) === 1
+      ) {
+        return await rejectTransaction(
+          409,
+          'Group attendance cannot be changed for this appointment.'
+        );
+      }
+
+      const [registered] = await connection.query(
+        groupRosterSelect,
+        [id]
+      );
+
+      if (
+        registered.length < 1 ||
+        registered.length > 50 ||
+        registered.length !== posted.size ||
+        registered.some(row => !posted.has(Number(row.id)))
+      ) {
+        return await rejectTransaction(
+          409,
+          'The companion list has changed. Refresh and retry.'
+        );
+      }
+
+      const arrived = Number(request.arrived) === 1;
+
+      for (const row of registered) {
+        const nextStatus = posted.get(Number(row.id));
+        const oldStatus = row.status;
+
+        if (
+
+          (!arrived && nextStatus === 'departed') ||
+
+          (
+            arrived &&
+            (
+              nextStatus === 'pending' ||
+
+              (
+                oldStatus === 'departed' &&
+                nextStatus !== 'departed'
+              ) ||
+
+              (
+                oldStatus === 'absent' &&
+                nextStatus !== 'absent'
+              ) ||
+
+              (
+                oldStatus === 'present' &&
+                !['present', 'departed'].includes(nextStatus)
+              )
+            )
+          )
+        ) {
+          return await rejectTransaction(
+            409,
+            `Invalid attendance transition for ${row.visitor_name}.`
+          );
+        }
+
+        if (
+          oldStatus !== nextStatus ||
+          (nextStatus !== 'pending' && !row.verified_at)
+        ) {
+          const isVerified = nextStatus !== 'pending';
+          const isDeparted = nextStatus === 'departed';
+
+          await connection.query(
+            `INSERT INTO appointment_group_attendance
+              (
+                appointment_visitor_id,
+                status,
+                verified_by,
+                verified_at,
+                departed_by,
+                departed_at
+              )
+             VALUES (
+               ?,
+               ?,
+               ?,
+               CASE WHEN ? = 1 THEN NOW() ELSE NULL END,
+               ?,
+               CASE WHEN ? = 1 THEN NOW() ELSE NULL END
+             )
+             ON DUPLICATE KEY UPDATE
+               status = VALUES(status),
+
+               verified_by = COALESCE(
+                 appointment_group_attendance.verified_by,
+                 VALUES(verified_by)
+               ),
+
+               verified_at = COALESCE(
+                 appointment_group_attendance.verified_at,
+                 VALUES(verified_at)
+               ),
+
+               departed_by = CASE
+                 WHEN VALUES(status) = 'departed'
+                 THEN COALESCE(
+                   appointment_group_attendance.departed_by,
+                   VALUES(departed_by)
+                 )
+                 ELSE appointment_group_attendance.departed_by
+               END,
+
+               departed_at = CASE
+                 WHEN VALUES(status) = 'departed'
+                 THEN COALESCE(
+                   appointment_group_attendance.departed_at,
+                   VALUES(departed_at)
+                 )
+                 ELSE appointment_group_attendance.departed_at
+               END`,
+            [
+              row.id,
+              nextStatus,
+              isVerified ? req.user.id : null,
+              isVerified ? 1 : 0,
+              isDeparted ? req.user.id : null,
+              isDeparted ? 1 : 0
+            ]
+          );
+        }
+      }
+
+      const [companions] = await connection.query(
+        groupRosterSelect,
+        [id]
+      );
+
+      updatedCompanions = companions;
+
+      await connection.commit();
+
+      committed = true;
+      transactionStarted = false;
+
+    } catch (err) {
+
+      if (connection && transactionStarted && !committed) {
+        try {
+          await connection.rollback();
+          transactionStarted = false;
+        } catch (rollbackError) {
+          console.error(
+            'Group list rollback failed:',
+            rollbackError
+          );
+        }
+      }
+
+      console.error('Group list update error:', err);
+
+      if (!res.headersSent) {
+        return res.status(500).json({
+          success: false,
+          message: 'Unable to save group list.'
+        });
+      }
+
+      return;
+
+    } finally {
+
+      if (connection) {
+        connection.release();
+      }
+    }
+
+    try {
+      logAction(
+        req.user.id,
+        'VERIFY_GROUP_ROSTER',
+        'visitor_request',
+        id,
+        req
+      );
+    } catch (auditError) {
+      console.error(
+        'Group list audit logging failed:',
+        auditError
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Group attendance updated successfully.',
+      companions: updatedCompanions
+    });
+  }
+);
+
+
+
 app.get('/api/appointments/:id/visitors', authenticateToken, allowRoles('admin','security'), (req, res) => {
   const { id } = req.params;
   db.query("SELECT * FROM appointment_visitors WHERE appointment_id = ?", [id], (err, results) => {
@@ -8731,6 +9229,40 @@ app.put('/api/visitor-requests/:id/return', authenticateToken, requireAction('vi
       await connection.rollback();
       return res.status(409).json({ success: false, message: 'Visitor BLE tag changed. Refresh and try again.' });
     }
+
+
+// Prevent group checkout while companions remain on site.
+const [[groupCheckout]] = await connection.query(
+  `SELECT
+     COUNT(*) AS total,
+     SUM(
+       CASE
+         WHEN ga.status IN ('absent', 'departed')
+         THEN 1 ELSE 0
+       END
+     ) AS reconciled
+   FROM appointment_visitors av
+   LEFT JOIN appointment_group_attendance ga
+     ON ga.appointment_visitor_id = av.id
+   WHERE av.appointment_id = ?`,
+  [requestId]
+);
+
+if (
+  Number(groupCheckout.total) >= 1 &&
+  Number(groupCheckout.reconciled || 0) !==
+    Number(groupCheckout.total)
+) {
+  await connection.rollback();
+
+  return res.status(409).json({
+    success: false,
+    message:
+      'Reconcile all companion departures before returning the representative BLE tag.'
+  });
+}
+
+
     bleId = visitor.ble_id;
     visitorName = `${visitor.first_name} ${visitor.last_name || ''}`.trim();
     const [update] = await connection.query(
@@ -9003,172 +9535,726 @@ app.get('/api/appointments/booked-slots', async (req, res) => {
   }
 });
 
-app.post('/api/appointments/book', async (req, res) => {
-const {
-  firstName,
-  lastName,
-  email,
-  phone,
-  date,
-  time,
-  reason,
-  reason_type,
-  custom_reason,
-  additionalVisitors
-} = req.body || {};
-  const fields = [firstName, lastName, email, date, time, reason];
-  if (fields.some(value => typeof value !== 'string' || !value.trim())) {
-    return res.status(400).json({ success: false, message: 'Complete all required appointment fields, including first and last name.' });
-  }
-  const clean = {
-    firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim().toLowerCase(),
-    phone: typeof phone === 'string' ? phone.trim() : '', reason: reason.trim(),
-    date, time: time.slice(0, 5)
-  };
 
+// ============================================================
+// COMPANION CSV UPLOAD AND VALIDATION
+// ============================================================
 
-  // Validate the selected or custom purpose of visit.
-  // Legacy callers without reason_type retain existing behavior.
-  if (
-    reason_type != null &&
-    !['predefined', 'other'].includes(reason_type)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid visit reason type.'
-    });
-  }
+// Store CSV attachments temporarily in memory.
+// Accepted attachments are subsequently stored in private MySQL storage.
+const companionCsvUpload = multer({
+  storage: multer.memoryStorage(),
 
-  if (reason_type === 'other') {
-    if (typeof custom_reason !== 'string') {
-      return res.status(400).json({
-        success: false,
-        message: 'Please specify your reason for visiting.'
-      });
-    }
+  limits: {
+    fileSize: 100 * 1024,
+    files: 1,
+    fields: 12
+  },
 
-    const customReason = custom_reason.trim().replace(/\s+/g, ' ');
-
-    if (customReason.length < 5 || customReason.length > 200) {
-      return res.status(400).json({
-        success: false,
-        message: 'Custom visit reason must contain 5–200 characters.'
-      });
-    }
-
-    const expectedReason = `Other: ${customReason}`;
-
-    if (clean.reason !== expectedReason) {
-      return res.status(400).json({
-        success: false,
-        message: 'The submitted custom visit reason is inconsistent.'
-      });
-    }
-  }
-
-  if (
-    reason_type === 'predefined' &&
-    custom_reason != null &&
-    custom_reason !== ''
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: 'Custom reason is only allowed when Other is selected.'
-    });
-  }
-
-  if (clean.firstName.length > 100 || clean.lastName.length > 100 || clean.reason.length > 500 || clean.email.length > 255) {
-    return res.status(400).json({ success: false, message: 'Appointment details exceed the allowed length.' });
-  }
-  if (phone != null && (typeof phone !== 'string' || (clean.phone && !/^[0-9+\-\s()]{7,20}$/.test(clean.phone)))) {
-    return res.status(400).json({ success: false, message: 'Please enter a valid phone number.' });
-  }
-  const scheduleError = validateVisitSchedule(date, time);
-  if (scheduleError) return res.status(400).json({ success: false, message: scheduleError });
-  if (additionalVisitors != null && !Array.isArray(additionalVisitors)) {
-    return res.status(400).json({ success: false, message: 'Companion list must be an array.' });
-  }
-  if ((additionalVisitors || []).length > 50) {
-    return res.status(400).json({ success: false, message: 'Maximum of 50 companions per request.' });
-  }
-  const companions = [];
-  const names = new Set([`${clean.firstName} ${clean.lastName}`.toLowerCase().replace(/\s+/g, ' ')]);
-  for (const v of additionalVisitors || []) {
-    if (!v || typeof v.name !== 'string' || !v.name.trim() || v.name.trim().length > 100) {
-      return res.status(400).json({ success: false, message: 'Each companion requires a name of 1–100 characters.' });
-    }
-    const name = v.name.trim().replace(/\s+/g, ' ');
-    const normalized = name.toLowerCase();
-    if (names.has(normalized)) return res.status(409).json({ success: false, message: 'Duplicate visitor names are not allowed in one appointment.' });
-    names.add(normalized);
-    companions.push(name);
-  }
-  let connection, lockKey, appointmentId;
-  try {
-    const emailCheck = await validateEmailForAccount(clean.email, { checkDns: true });
-    if (!emailCheck.valid) return res.status(400).json({ success: false, message: emailCheck.reason });
-
-    if (reason_type === 'predefined') {
-      const [validReasons] = await db.promise().query(
-        `SELECT id
-         FROM visit_reasons
-         WHERE TRIM(reason_text) = ?
-         LIMIT 1`,
-        [clean.reason]
+  fileFilter: (req, file, cb) => {
+    if (!/\.csv$/i.test(file.originalname || '')) {
+      return cb(
+        new Error('Only CSV companion files are accepted.')
       );
+    }
 
-      if (validReasons.length === 0) {
+    cb(null, true);
+  }
+}).single('companion_csv');
+
+
+// Preserve compatibility with existing JSON appointment submissions.
+function receiveOptionalCompanionCsv(req, res, next) {
+  if (!req.is('multipart/form-data')) {
+    return next();
+  }
+
+  companionCsvUpload(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || 'Invalid companion CSV upload.'
+      });
+    }
+
+    next();
+  });
+}
+
+
+// Parse and validate the uploaded CSV.
+function parseUploadedCompanionCsv(buffer) {
+  if (
+    !Buffer.isBuffer(buffer) ||
+    !buffer.length ||
+    buffer.length > 100 * 1024 ||
+    (buffer[0] === 0x50 && buffer[1] === 0x4b) ||
+    buffer.includes(0)
+  ) {
+    throw new Error(
+      'File must be a valid CSV UTF-8 document under 100 KB.'
+    );
+  }
+
+  let text;
+
+  try {
+    text = new TextDecoder('utf-8', { fatal: true })
+      .decode(buffer)
+      .replace(/^\uFEFF/, '');
+  } catch (_) {
+    throw new Error(
+      'Companion CSV must be saved in UTF-8 encoding.'
+    );
+  }
+
+  const rows = [];
+  let fields = [];
+  let value = '';
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+
+    if (c === '"') {
+      if (quoted && text[i + 1] === '"') {
+        value += '"';
+        i++;
+      } else if (quoted) {
+        quoted = false;
+      } else if (!value.trim()) {
+        quoted = true;
+      } else {
+        throw new Error('Invalid CSV quotation marks.');
+      }
+    } else if (c === ',' && !quoted) {
+      fields.push(value);
+      value = '';
+    } else if ((c === '\r' || c === '\n') && !quoted) {
+      if (c === '\r' && text[i + 1] === '\n') {
+        i++;
+      }
+
+      fields.push(value);
+      value = '';
+
+      if (fields.some(x => x.trim())) {
+        rows.push(fields);
+      }
+
+      fields = [];
+    } else {
+      value += c;
+    }
+  }
+
+  if (quoted) {
+    throw new Error('Unclosed quoted CSV field.');
+  }
+
+  fields.push(value);
+
+  if (fields.some(x => x.trim())) {
+    rows.push(fields);
+  }
+
+  if (
+    !rows.length ||
+    rows[0].length !== 1 ||
+    rows[0][0].trim().toLowerCase() !==
+      'companion full name'
+  ) {
+    throw new Error(
+      'CSV must have the header Companion Full Name.'
+    );
+  }
+
+  const entries = rows.slice(1);
+
+  if (entries.length < 6 || entries.length > 50) {
+    throw new Error(
+      'CSV attachment requires 6–50 companions.'
+    );
+  }
+
+  return entries.map(row => {
+    if (row.length !== 1) {
+      throw new Error(
+        'CSV must contain exactly one column.'
+      );
+    }
+
+    const name = row[0]
+      .trim()
+      .replace(/\s+/g, ' ');
+
+    if (!name || name.length > 100) {
+      throw new Error(
+        'Companion names must have 1–100 characters.'
+      );
+    }
+
+    return name;
+  });
+}
+
+app.post(
+  '/api/appointments/book',
+  receiveOptionalCompanionCsv,
+  async (req, res) => {
+    const {
+      firstName,
+      lastName,
+      email,
+      phone,
+      date,
+      time,
+      reason,
+      reason_type,
+      custom_reason,
+      additionalVisitors: submittedVisitors
+    } = req.body || {};
+
+    let additionalVisitors = submittedVisitors;
+
+    if (
+      typeof additionalVisitors === 'string' &&
+      req.is('multipart/form-data')
+    ) {
+      try {
+        additionalVisitors = JSON.parse(additionalVisitors);
+      } catch (_) {
         return res.status(400).json({
           success: false,
-          message: 'Please select a valid visit reason.'
+          message: 'Invalid companion list.'
         });
       }
     }
-    connection = await db.promise().getConnection();
-    lockKey = await lockAppointmentSlot(connection, clean.date, clean.time);
-    await connection.beginTransaction();
-    const [reserved] = await connection.query(
-      `SELECT id FROM visitor_requests WHERE visit_date = ? AND visit_time = ?
-       AND status = 'APPROVED' LIMIT 1`, [clean.date, clean.time]
-    );
-    if (reserved.length) {
-      await connection.rollback();
-      return res.status(409).json({ success: false, message: 'This time slot is already approved for another visit. Please choose another time.' });
+
+    const fields = [
+      firstName,
+      lastName,
+      email,
+      date,
+      time,
+      reason
+    ];
+
+    if (
+      fields.some(
+        value =>
+          typeof value !== 'string' ||
+          !value.trim()
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Complete all required appointment fields, including first and last name.'
+      });
     }
-    const [duplicates] = await connection.query(
-      `SELECT id FROM visitor_requests WHERE email = ? AND visit_date = ? AND visit_time = ?
-       AND status IN ('PENDING', 'APPROVED', 'RESCHEDULED') LIMIT 1`, [clean.email, clean.date, clean.time]
-    );
-    if (duplicates.length) {
-      await connection.rollback();
-      return res.status(409).json({ success: false, message: 'You already have a request for this date and time.' });
+
+    const clean = {
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim().toLowerCase(),
+      phone: typeof phone === 'string' ? phone.trim() : '',
+      reason: reason.trim(),
+      date,
+      time: time.slice(0, 5)
+    };
+
+    if (
+      reason_type != null &&
+      !['predefined', 'other'].includes(reason_type)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid visit reason type.'
+      });
     }
-    const [insert] = await connection.query(
-      `INSERT INTO visitor_requests
-       (first_name, last_name, email, phone, visit_date, visit_time, reason, ble_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'PENDING')`,
-      [clean.firstName, clean.lastName, clean.email, clean.phone || null, clean.date, clean.time, clean.reason]
-    );
-    appointmentId = insert.insertId;
-    if (companions.length) {
-      await connection.query('INSERT INTO appointment_visitors (appointment_id, visitor_name, ble_id) VALUES ?',
-        [companions.map(name => [appointmentId, name, null])]);
+
+    if (reason_type === 'other') {
+      if (typeof custom_reason !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: 'Please specify your reason for visiting.'
+        });
+      }
+
+      const customReason = custom_reason
+        .trim()
+        .replace(/\s+/g, ' ');
+
+      if (
+        customReason.length < 5 ||
+        customReason.length > 200
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Custom visit reason must contain 5–200 characters.'
+        });
+      }
+
+      const expectedReason = `Other: ${customReason}`;
+
+      if (clean.reason !== expectedReason) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'The submitted custom visit reason is inconsistent.'
+        });
+      }
     }
-    await connection.commit();
-  } catch (error) {
-    if (connection) { try { await connection.rollback(); } catch (_) {} }
-    console.error('Appointment booking error:', error);
-    return res.status(error.status || 500).json({ success: false, message: error.status ? error.message : 'Unable to save appointment. Please try again.' });
-  } finally {
-    await releaseAppointmentSlot(connection, lockKey);
-    if (connection) connection.release();
+
+    if (
+      reason_type === 'predefined' &&
+      custom_reason != null &&
+      custom_reason !== ''
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Custom reason is only allowed when Other is selected.'
+      });
+    }
+
+    if (
+      clean.firstName.length > 100 ||
+      clean.lastName.length > 100 ||
+      clean.reason.length > 500 ||
+      clean.email.length > 255
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Appointment details exceed the allowed length.'
+      });
+    }
+
+    if (
+      phone != null &&
+      (
+        typeof phone !== 'string' ||
+        (
+          clean.phone &&
+          !/^[0-9+\-\s()]{7,20}$/.test(clean.phone)
+        )
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid phone number.'
+      });
+    }
+
+    const scheduleError = validateVisitSchedule(date, time);
+
+    if (scheduleError) {
+      return res.status(400).json({
+        success: false,
+        message: scheduleError
+      });
+    }
+
+    let csvAttachment = null;
+
+    if (req.file) {
+
+      if (
+        additionalVisitors != null &&
+        (
+          !Array.isArray(additionalVisitors) ||
+          additionalVisitors.length > 0
+        )
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Choose manual entry or CSV upload, not both.'
+        });
+      }
+
+      try {
+        additionalVisitors = parseUploadedCompanionCsv(
+          req.file.buffer
+        ).map(name => ({ name }));
+
+        csvAttachment = req.file;
+
+      } catch (error) {
+        return res.status(400).json({
+          success: false,
+          message: error.message
+        });
+      }
+    }
+
+    if (
+      additionalVisitors != null &&
+      !Array.isArray(additionalVisitors)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Companion list must be an array.'
+      });
+    }
+
+    if (
+      !csvAttachment &&
+      (additionalVisitors || []).length > 5
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Maximum 5 manual companions. Upload CSV for 6–50 companions.'
+      });
+    }
+
+    if ((additionalVisitors || []).length > 50) {
+      return res.status(400).json({
+        success: false,
+        message: 'Maximum of 50 companions per request.'
+      });
+    }
+
+    const companions = [];
+
+    const names = new Set([
+      `${clean.firstName} ${clean.lastName}`
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+    ]);
+
+    for (const visitor of additionalVisitors || []) {
+      if (
+        !visitor ||
+        typeof visitor.name !== 'string' ||
+        !visitor.name.trim() ||
+        visitor.name.trim().length > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message:
+            'Each companion requires a name of 1–100 characters.'
+        });
+      }
+
+      const name = visitor.name
+        .trim()
+        .replace(/\s+/g, ' ');
+
+      const normalized = name.toLowerCase();
+
+      if (names.has(normalized)) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Duplicate visitor names are not allowed in one appointment.'
+        });
+      }
+
+      names.add(normalized);
+      companions.push(name);
+    }
+
+    let connection = null;
+    let lockKey = null;
+    let appointmentId = null;
+
+    let transactionStarted = false;
+    let committed = false;
+
+    try {
+  
+      const emailCheck = await validateEmailForAccount(
+        clean.email,
+        { checkDns: true }
+      );
+
+      if (!emailCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          message: emailCheck.reason
+        });
+      }
+
+      if (reason_type === 'predefined') {
+        const [validReasons] = await db.promise().query(
+          `SELECT id
+           FROM visit_reasons
+           WHERE TRIM(reason_text) = ?
+           LIMIT 1`,
+          [clean.reason]
+        );
+
+        if (validReasons.length === 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Please select a valid visit reason.'
+          });
+        }
+      }
+
+      connection = await db.promise().getConnection();
+
+      lockKey = await lockAppointmentSlot(
+        connection,
+        clean.date,
+        clean.time
+      );
+
+      await connection.beginTransaction();
+      transactionStarted = true;
+
+      const [reserved] = await connection.query(
+        `SELECT id
+         FROM visitor_requests
+         WHERE visit_date = ?
+           AND visit_time = ?
+           AND status = 'APPROVED'
+         LIMIT 1`,
+        [clean.date, clean.time]
+      );
+
+      if (reserved.length) {
+        await connection.rollback();
+        transactionStarted = false;
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'This time slot is already approved for another visit. Please choose another time.'
+        });
+      }
+
+      const [duplicates] = await connection.query(
+        `SELECT id
+         FROM visitor_requests
+         WHERE email = ?
+           AND visit_date = ?
+           AND visit_time = ?
+           AND status IN ('PENDING', 'APPROVED', 'RESCHEDULED')
+         LIMIT 1`,
+        [
+          clean.email,
+          clean.date,
+          clean.time
+        ]
+      );
+
+      if (duplicates.length) {
+        await connection.rollback();
+        transactionStarted = false;
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'You already have a request for this date and time.'
+        });
+      }
+
+      const [insert] = await connection.query(
+        `INSERT INTO visitor_requests
+          (
+            first_name,
+            last_name,
+            email,
+            phone,
+            visit_date,
+            visit_time,
+            reason,
+            ble_id,
+            status
+          )
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'PENDING')`,
+        [
+          clean.firstName,
+          clean.lastName,
+          clean.email,
+          clean.phone || null,
+          clean.date,
+          clean.time,
+          clean.reason
+        ]
+      );
+
+      appointmentId = insert.insertId;
+
+      if (companions.length) {
+        await connection.query(
+          `INSERT INTO appointment_visitors
+            (
+              appointment_id,
+              visitor_name,
+              ble_id
+            )
+           VALUES ?`,
+          [
+            companions.map(name => [
+              appointmentId,
+              name,
+              null
+            ])
+          ]
+        );
+      }
+
+      if (csvAttachment) {
+        await connection.query(
+          `INSERT INTO appointment_companion_files
+            (
+              appointment_id,
+              original_filename,
+              content_type,
+              companion_count,
+              csv_data
+            )
+           VALUES (?, ?, 'text/csv', ?, ?)`,
+          [
+            appointmentId,
+            path.basename(
+              csvAttachment.originalname
+            ).slice(0, 200),
+            companions.length,
+            csvAttachment.buffer
+          ]
+        );
+      }
+
+      await connection.commit();
+
+      committed = true;
+      transactionStarted = false;
+
+    } catch (error) {
+ 
+      if (
+        connection &&
+        transactionStarted &&
+        !committed
+      ) {
+        try {
+          await connection.rollback();
+          transactionStarted = false;
+
+        } catch (rollbackError) {
+          console.error(
+            'Appointment rollback failed:',
+            rollbackError
+          );
+        }
+      }
+
+      console.error('Appointment booking error:', error);
+
+      if (!res.headersSent) {
+        return res.status(error.status || 500).json({
+          success: false,
+          message: error.status
+            ? error.message
+            : 'Unable to save appointment. Please try again.'
+        });
+      }
+
+      return;
+
+    } finally {
+
+      if (connection) {
+        try {
+          await releaseAppointmentSlot(
+            connection,
+            lockKey
+          );
+        } catch (releaseError) {
+          console.error(
+            'Appointment slot release failed:',
+            releaseError
+          );
+        } finally {
+          connection.release();
+        }
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      message:
+        'Appointment request submitted successfully and is pending approval.',
+      appointmentId
+    });
+
+    try {
+      const companionText = companions.length
+        ? (
+            '\nAdditional Visitors:\n' +
+            companions
+              .map(
+                (name, index) =>
+                  `  ${index + 1}. ${name}`
+              )
+              .join('\n') +
+            '\n'
+          )
+        : '';
+
+      const emailBody =
+        `Dear ${clean.firstName} ${clean.lastName},\n\n` +
+        `Your visit request has been received and is pending approval.\n\n` +
+        `Date: ${clean.date}\n` +
+        `Time: ${formatTo12Hour(clean.time)}\n` +
+        `Reason: ${clean.reason}\n` +
+        companionText +
+        `\nBLE tags will be assigned at authorized check-in, after approval.\n\n` +
+        `Thank you,\n` +
+        `HCT Academy`;
+
+      Promise.resolve()
+        .then(() =>
+          resend.emails.send({
+            from:
+              'UniVITA Academy <no-reply@univitahct.tech>',
+            to: [clean.email],
+            subject:
+              'Visit Request Received - HCT Academy',
+            text: emailBody
+          })
+        )
+        .then(({ error }) => {
+          if (error) {
+            console.error(
+              'Appointment saved, but confirmation email was rejected:',
+              {
+                appointmentId,
+                error
+              }
+            );
+          }
+        })
+        .catch(emailError => {
+          console.error(
+            'Appointment saved, but confirmation email failed:',
+            {
+              appointmentId,
+              error: emailError
+            }
+          );
+        });
+
+    } catch (emailPreparationError) {
+      console.error(
+        'Appointment saved, but email preparation failed:',
+        {
+          appointmentId,
+          error: emailPreparationError
+        }
+      );
+    }
   }
-  res.json({ success: true, message: 'Appointment request submitted successfully. Check your email for details.', appointmentId });
-  const companionText = companions.length ? `\nAdditional Visitors:\n${companions.map((name, i) => `  ${i + 1}. ${name}`).join('\n')}\n` : '';
-  const body = `Dear ${clean.firstName} ${clean.lastName},\n\nYour visit request has been received and is pending approval.\n\nDate: ${clean.date}\nTime: ${clean.time}\nReason: ${clean.reason}\n${companionText}\nBLE tags will be assigned at authorized check-in, after approval.\n\nThank you,\nHCT Academy`;
-  resend.emails.send({ from: 'UniVITA Academy <no-reply@univitahct.tech>', to: [clean.email], subject: 'Visit Request Received - HCT Academy', text: body })
-    .catch(error => console.error('Background appointment email error:', error));
-});
+);
+
 
 app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
   if (req.user.role !== 'admin') {
@@ -9176,6 +10262,9 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
   }
   const requestId = Number(req.params.id);
   const { status, adminNotes } = req.body || {};
+  const approvedFloor = String(req.body?.approvedFloor || '').trim();
+const approvedRoom = String(req.body?.approvedRoom || '').trim();
+const hostDepartment = String(req.body?.hostDepartment || '').trim();
   const notes = typeof adminNotes === 'string' ? adminNotes.trim() : '';
   if (!Number.isSafeInteger(requestId) || requestId <= 0) {
     return res.status(400).json({ success: false, message: 'Invalid appointment ID.' });
@@ -9189,6 +10278,19 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
   if (notes.length > 500) {
     return res.status(400).json({ success: false, message: 'Admin notes must be 500 characters or less.' });
   }
+  if (
+  status === 'APPROVED' &&
+  (
+    !(ALLOWED_ROOMS[approvedFloor] || []).includes(approvedRoom) ||
+    hostDepartment.length > 120
+  )
+) {
+  return res.status(400).json({
+    success: false,
+    message:
+      'A valid approved floor and room are required; host/department must be 120 characters or less.'
+  });
+}
   if (status === 'REJECTED' && !notes) {
     return res.status(400).json({ success: false, message: 'A reason is required when rejecting a request.' });
   }
@@ -9199,21 +10301,45 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
   try {
     connection = await db.promise().getConnection();
     if (status === 'APPROVED') {
-      const [dateRows] = await connection.query('SELECT visit_date, visit_time FROM visitor_requests WHERE id = ?', [requestId]);
+      const [dateRows] = await connection.query(
+  `SELECT
+     DATE_FORMAT(visit_date, '%Y-%m-%d') AS visit_date,
+     TIME_FORMAT(visit_time, '%H:%i') AS visit_time
+   FROM visitor_requests
+   WHERE id = ?`,
+  [requestId]
+);
       if (!dateRows.length) return res.status(404).json({ success: false, message: 'Appointment request not found.' });
-      lockKey = await lockAppointmentSlot(connection, String(dateRows[0].visit_date).slice(0, 10), String(dateRows[0].visit_time).slice(0, 5));
+      lockKey = await lockAppointmentSlot(
+  connection,
+  dateRows[0].visit_date,
+  dateRows[0].visit_time
+);
     }
     await connection.beginTransaction();
-    const [rows] = await connection.query('SELECT * FROM visitor_requests WHERE id = ? FOR UPDATE', [requestId]);
+    const [rows] = await connection.query(
+  `SELECT
+     vr.*,
+     DATE_FORMAT(vr.visit_date, '%Y-%m-%d') AS visit_date_iso,
+     TIME_FORMAT(vr.visit_time, '%H:%i') AS visit_time_hm
+   FROM visitor_requests vr
+   WHERE vr.id = ?
+   FOR UPDATE`,
+  [requestId]
+);
     if (!rows.length) {
       await connection.rollback();
       return res.status(404).json({ success: false, message: 'Appointment request not found.' });
     }
     request = rows[0];
     if (status === 'APPROVED') {
-      const expectedSlotKey = 'uv_visit_' + crypto.createHash('sha256').update(
-        String(request.visit_date).slice(0, 10) + '|' + String(request.visit_time).slice(0, 5)
-      ).digest('hex').slice(0, 32);
+      const expectedSlotKey = 'uv_visit_' +
+  crypto.createHash('sha256')
+    .update(
+      request.visit_date_iso + '|' + request.visit_time_hm
+    )
+    .digest('hex')
+    .slice(0, 32);
       if (lockKey !== expectedSlotKey) {
         await connection.rollback();
         return res.status(409).json({ success: false, message: 'Appointment schedule changed. Refresh and approve again.' });
@@ -9224,7 +10350,10 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
       return res.status(409).json({ success: false, message: 'Only pending, unvisited appointments can be approved or rejected.' });
     }
     if (status === 'APPROVED') {
-      const scheduleError = validateVisitSchedule(String(request.visit_date).slice(0, 10), String(request.visit_time).slice(0, 5));
+      const scheduleError = validateVisitSchedule(
+  request.visit_date_iso,
+  request.visit_time_hm
+);
       if (scheduleError) {
         await connection.rollback();
         return res.status(409).json({ success: false, message: `Cannot approve appointment: ${scheduleError}` });
@@ -9248,6 +10377,20 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
       await connection.rollback();
       return res.status(409).json({ success: false, message: 'Appointment status changed. Refresh and try again.' });
     }
+    if (status === 'APPROVED') {
+  await connection.query(
+    `INSERT INTO appointment_destinations
+      (appointment_id, floor, room, host_department, assigned_by)
+     VALUES (?, ?, ?, ?, ?)`,
+    [
+      requestId,
+      approvedFloor,
+      approvedRoom,
+      hostDepartment || null,
+      req.user.id
+    ]
+  );
+}
     await connection.commit();
   } catch (err) {
     if (connection) { try { await connection.rollback(); } catch (_) {} }
@@ -9265,8 +10408,22 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
     emailBody += status === 'APPROVED'
       ? 'Your visit request has been APPROVED.\n\nWe look forward to welcoming you to HCT Academy.\n\n'
       : `We regret to inform you that your visit request has been DECLINED.\n\nReason: ${notes}\n\n`;
-    emailBody += `Details:\nDate: ${request.visit_date}\nTime: ${request.visit_time}\nReason: ${request.reason}\n`;
+    
+emailBody +=
+  `Details:\n` +
+  `Date: ${request.visit_date_iso}\n` +
+  `Time: ${formatTo12Hour(request.visit_time_hm)}\n` +
+  `Reason: ${request.reason}\n`;
+
     if (request.phone) emailBody += `Phone: ${request.phone}\n`;
+    if (status === 'APPROVED') {
+  emailBody +=
+    `Approved destination: ${approvedFloor === '3' ? '3rd' : '5th'} Floor - ${approvedRoom}\n`;
+
+  if (hostDepartment) {
+    emailBody += `Host / Department: ${hostDepartment}\n`;
+  }
+}
     if (companions.length) {
       emailBody += '\nAdditional Visitors:\n';
       companions.forEach((v, index) => { emailBody += `  ${index + 1}. ${v.visitor_name}\n`; });
@@ -9281,6 +10438,261 @@ app.put('/api/appointments/:id/status', authenticateToken, async (req, res) => {
   }
   return res.json({ success: true, message: `Appointment ${status} successfully. Email notification queued.` });
 });
+
+
+
+app.put(
+  '/api/appointments/:id/destination-assignment',
+  authenticateToken,
+  allowRoles('admin'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    const floor = String(req.body?.floor || '').trim();
+    const room = String(req.body?.room || '').trim();
+    const hostDepartment = String(req.body?.hostDepartment || '').trim();
+    const reason = String(req.body?.reason || '').trim();
+
+    // 1. Validate request information.
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      !(ALLOWED_ROOMS[floor] || []).includes(room) ||
+      hostDepartment.length > 120 ||
+      reason.length < 5 ||
+      reason.length > 500
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Provide a valid floor, room and reassignment reason (5–500 characters).'
+      });
+    }
+
+    let connection = null;
+    let transactionStarted = false;
+    let committed = false;
+    let previous = null;
+    let reqRow = null;
+
+    try {
+   
+      connection = await db.promise().getConnection();
+
+      await connection.beginTransaction();
+      transactionStarted = true;
+
+      const [requests] = await connection.query(
+        `SELECT
+           status,
+           arrived,
+           returned,
+           no_show,
+           email,
+           first_name,
+           last_name
+         FROM visitor_requests
+         WHERE id = ?
+         FOR UPDATE`,
+        [id]
+      );
+
+      if (!requests.length) {
+        await connection.rollback();
+        transactionStarted = false;
+
+        return res.status(404).json({
+          success: false,
+          message: 'Appointment not found.'
+        });
+      }
+
+      reqRow = requests[0];
+
+      if (
+        reqRow.status !== 'APPROVED' ||
+        Number(reqRow.arrived) === 1 ||
+        Number(reqRow.returned) === 1 ||
+        Number(reqRow.no_show) === 1
+      ) {
+        await connection.rollback();
+        transactionStarted = false;
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'Only approved appointments that have not checked in may be reassigned.'
+        });
+      }
+
+      // 5. Retrieve the existing destination.
+      const [old] = await connection.query(
+        `SELECT
+           floor,
+           room,
+           host_department
+         FROM appointment_destinations
+         WHERE appointment_id = ?
+         FOR UPDATE`,
+        [id]
+      );
+
+      previous = old[0] || null;
+
+      // 6. Prevent reassignment when no information changed.
+      if (
+        previous?.floor === floor &&
+        previous?.room === room &&
+        (previous?.host_department || '') === hostDepartment
+      ) {
+        await connection.rollback();
+        transactionStarted = false;
+
+        return res.status(409).json({
+          success: false,
+          message: 'The approved destination has not changed.'
+        });
+      }
+
+      // 7. Insert or update the approved destination.
+      await connection.query(
+        `INSERT INTO appointment_destinations
+          (
+            appointment_id,
+            floor,
+            room,
+            host_department,
+            assigned_by
+          )
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           floor = VALUES(floor),
+           room = VALUES(room),
+           host_department = VALUES(host_department),
+           assigned_by = VALUES(assigned_by),
+           assigned_at = CURRENT_TIMESTAMP`,
+        [
+          id,
+          floor,
+          room,
+          hostDepartment || null,
+          req.user.id
+        ]
+      );
+
+      const forwardedIp = req.headers['x-forwarded-for'];
+      const rawIp =
+        forwardedIp || req.socket?.remoteAddress || null;
+
+      const ipAddress = rawIp
+        ? String(rawIp).split(',')[0].trim()
+        : null;
+
+      const newAuditValue = {
+        floor,
+        room,
+        hostDepartment: hostDepartment || null,
+        reason
+      };
+
+      await connection.query(
+        `INSERT INTO audit_logs
+          (
+            user_id,
+            action,
+            target_type,
+            target_id,
+            old_value,
+            new_value,
+            ip_address,
+            user_agent,
+            created_at
+          )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user.id,
+          'REASSIGN_APPOINTMENT_DESTINATION',
+          'visitor_request',
+          id,
+          previous ? JSON.stringify(previous) : null,
+          JSON.stringify(newAuditValue),
+          ipAddress,
+          req.headers['user-agent'] || null,
+          getPHDateTime()
+        ]
+      );
+
+      await connection.commit();
+
+      committed = true;
+      transactionStarted = false;
+
+    } catch (err) {
+     
+      if (connection && transactionStarted && !committed) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error(
+            'Destination reassignment rollback failed:',
+            rollbackError
+          );
+        }
+      }
+
+      console.error(
+        'Appointment destination reassignment failed:',
+        err
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          'Unable to update approved destination.'
+      });
+
+    } finally {
+     
+      if (connection) {
+        connection.release();
+      }
+    }
+
+    try {
+      await transporter.sendMail({
+        from: process.env.MAIL_USER,
+        to: reqRow.email,
+        subject: 'Updated Visit Destination - HCT Academy',
+        text:
+          `Dear ${reqRow.first_name} ${reqRow.last_name},\n\n` +
+          `The destination for your approved visit has been updated.\n\n` +
+          `New Destination: ${floor === '3' ? '3rd' : '5th'} Floor - ${room}\n` +
+          `Host / Department: ${hostDepartment || 'To be confirmed'}\n` +
+          `Reason: ${reason}\n\n` +
+          `Please proceed to the designated reception area upon arrival.\n\n` +
+          `Thank you.\n` +
+          `HCT Academy`
+      });
+
+    } catch (emailError) {
+      console.error(
+        'Destination reassignment saved, but email notification failed:',
+        emailError
+      );
+
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Approved destination updated successfully.',
+      destination: {
+        floor,
+        room,
+        host_department: hostDepartment || null
+      }
+    });
+  }
+);
+
 
 app.put('/api/appointments/:id', authenticateToken, requireAction('visitors:approve'), async (req, res) => {
   if (req.user.role !== 'admin') {
@@ -9299,14 +10711,26 @@ app.put('/api/appointments/:id', authenticateToken, requireAction('visitors:appr
     connection = await db.promise().getConnection();
     lockKey = await lockAppointmentSlot(connection, visit_date, visit_time);
     await connection.beginTransaction();
-    const [rows] = await connection.query('SELECT * FROM visitor_requests WHERE id = ? FOR UPDATE', [id]);
+    const [rows] = await connection.query(
+  `SELECT
+     vr.*,
+     DATE_FORMAT(vr.visit_date, '%Y-%m-%d') AS visit_date_iso,
+     TIME_FORMAT(vr.visit_time, '%H:%i') AS visit_time_hm
+   FROM visitor_requests vr
+   WHERE vr.id = ?
+   FOR UPDATE`,
+  [id]
+);
     if (!rows.length) { await connection.rollback(); return res.status(404).json({ success: false, message: 'Appointment not found.' }); }
     previous = rows[0];
     if (!['PENDING', 'APPROVED', 'RESCHEDULED'].includes(previous.status) || previous.arrived || previous.returned || previous.no_show) {
       await connection.rollback();
       return res.status(409).json({ success: false, message: 'Only active, unvisited appointment requests can be rescheduled.' });
     }
-    if (String(previous.visit_date).slice(0, 10) === visit_date && String(previous.visit_time).slice(0, 5) === visit_time.slice(0, 5)) {
+    if (
+  previous.visit_date_iso === visit_date &&
+  previous.visit_time_hm === visit_time.slice(0, 5)
+) {
       await connection.rollback();
       return res.status(409).json({ success: false, message: 'Choose a different date or time to reschedule.' });
     }
@@ -9330,21 +10754,48 @@ app.put('/api/appointments/:id', authenticateToken, requireAction('visitors:appr
     if (connection) connection.release();
   }
   logAction(req.user.id, 'RESCHEDULE_APPOINTMENT', 'visitor_request', id, req);
-  const emailBody = `Dear ${previous.first_name} ${previous.last_name},\n\nYour campus visit schedule has been updated.\n\nDate: ${visit_date}\nTime: ${visit_time}\n${admin_notes ? `Reason: ${admin_notes}\n` : ''}\nHCT Academy`;
+  
+const emailBody =
+  `Dear ${previous.first_name} ${previous.last_name},\n\n` +
+  `Your campus visit schedule has been updated.\n\n` +
+  `Date: ${visit_date}\n` +
+  `Time: ${formatTo12Hour(visit_time)}\n` +
+  (admin_notes
+    ? `Reason: ${admin_notes}\n`
+    : '') +
+  `\nHCT Academy`;
+
   transporter.sendMail({ from: process.env.MAIL_USER, to: previous.email, subject: 'Appointment Schedule Updated - HCT Academy', text: emailBody },
     error => { if (error) console.error('Reschedule email error:', error); });
   return res.json({ success: true, message: 'Appointment successfully rescheduled.' });
 });
 
 app.get('/api/appointments/pending', authenticateToken, allowRoles('admin','security'), (req, res) => {
-  db.query("SELECT * FROM visitor_requests WHERE status = 'PENDING'", (err, results) => {
+  db.query(`SELECT
+   vr.*,
+   ad.floor AS approved_floor,
+   ad.room AS approved_room,
+   ad.host_department
+ FROM visitor_requests vr
+ LEFT JOIN appointment_destinations ad
+   ON ad.appointment_id = vr.id
+ WHERE vr.status = 'PENDING'`, (err, results) => {
     if (err) return res.status(500).json({ success: false, message: "Failed to fetch pending requests." });
     res.json(results || []);
   });
 });
 
 app.get('/api/appointments/history', authenticateToken, allowRoles('admin','security'), (req, res) => {
-  db.query("SELECT * FROM visitor_requests WHERE status != 'PENDING' ORDER BY visit_date DESC", (err, results) => {
+  db.query(`SELECT
+   vr.*,
+   ad.floor AS approved_floor,
+   ad.room AS approved_room,
+   ad.host_department
+ FROM visitor_requests vr
+ LEFT JOIN appointment_destinations ad
+   ON ad.appointment_id = vr.id
+ WHERE vr.status != 'PENDING'
+ ORDER BY vr.visit_date DESC`, (err, results) => {
     if (err) return res.status(500).json({ success: false, message: "Failed to fetch history." });
     res.json(results || []);
   });
@@ -15128,11 +16579,34 @@ app.put(
 
 app.get('/api/visitor-requests', authenticateToken, allowRoles('admin','security'), (req, res) => {
   const { date, status } = req.query;
-  let sql = "SELECT * FROM visitor_requests WHERE 1=1";
+  let sql = `
+  SELECT
+    vr.*,
+    ad.floor AS approved_floor,
+    ad.room AS approved_room,
+    ad.host_department,
+    (
+      SELECT COUNT(*)
+      FROM appointment_visitors av
+      WHERE av.appointment_id = vr.id
+    ) AS companion_count
+  FROM visitor_requests vr
+  LEFT JOIN appointment_destinations ad
+    ON ad.appointment_id = vr.id
+  WHERE 1=1
+`;
   const params = [];
-  if (date) { sql += " AND visit_date = ?"; params.push(date); }
-  if (status) { sql += " AND status = ?"; params.push(status); }
-  sql += " ORDER BY visit_time ASC";
+  if (date) {
+  sql += " AND vr.visit_date = ?";
+  params.push(date);
+}
+
+if (status) {
+  sql += " AND vr.status = ?";
+  params.push(status);
+}
+
+sql += " ORDER BY vr.visit_time ASC";
   db.query(sql, params, (err, results) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json(results);
@@ -15242,6 +16716,35 @@ app.put('/api/visitor-requests/:id/arrive', authenticateToken, requireAction('vi
       });
     }
 
+
+// Verify the destination against the approved appointment assignment.
+const [destinationRows] = await connection.query(
+  `SELECT floor, room
+   FROM appointment_destinations
+   WHERE appointment_id = ?
+   LIMIT 1`,
+  [requestId]
+);
+
+// An approved assignment is authoritative.
+// Previously approved appointments without a destination remain compatible.
+if (
+  destinationRows.length &&
+  (
+    destinationRows[0].floor !== cleanFloor ||
+    destinationRows[0].room !== cleanRoom
+  )
+) {
+  await connection.rollback();
+
+  return res.status(409).json({
+    success: false,
+    message:
+      'Destination differs from the approved assignment. Refresh the visit or request an authorized reassignment.'
+  });
+}
+
+
     const [activeWithTag] = await connection.query(
       `SELECT id, first_name, last_name
        FROM visitor_requests
@@ -15260,6 +16763,39 @@ app.put('/api/visitor-requests/:id/arrive', authenticateToken, requireAction('vi
         message: `Tag '${cleanBleId}' is currently in use by ${activeWithTag[0].first_name} ${activeWithTag[0].last_name}.`
       });
     }
+
+
+// Require companion verification for group appointments.
+const [[groupCheck]] = await connection.query(
+  `SELECT
+     COUNT(*) AS total,
+     SUM(
+       CASE
+         WHEN ga.status IN ('present', 'absent')
+         THEN 1 ELSE 0
+       END
+     ) AS verified
+   FROM appointment_visitors av
+   LEFT JOIN appointment_group_attendance ga
+     ON ga.appointment_visitor_id = av.id
+   WHERE av.appointment_id = ?`,
+  [requestId]
+);
+
+if (
+  Number(groupCheck.total) >= 1 &&
+  Number(groupCheck.verified || 0) !==
+    Number(groupCheck.total)
+) {
+  await connection.rollback();
+
+  return res.status(409).json({
+    success: false,
+    message:
+      'Verify all group companions before checking in the representative.'
+  });
+}
+
 
     const [updated] = await connection.query(
       `UPDATE visitor_requests
@@ -18036,12 +19572,8 @@ app.get('/api/visitor-requests/history', authenticateToken, allowRoles('admin','
       } else {
         r.duration = '—';
       }
-      r.arrived_time = r.arrived_at
-        ? new Date(r.arrived_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : '—';
-      r.returned_time = r.returned_at
-        ? new Date(r.returned_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : '—';
+      r.arrived_time = formatVisitorDateTime(r.arrived_at);
+      r.returned_time = formatVisitorDateTime(r.returned_at);
     });
 
     res.json(results);

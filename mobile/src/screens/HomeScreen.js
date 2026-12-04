@@ -1703,11 +1703,11 @@ const canClockOutNow =
           <View style={styles.modulesGrid}>
             <TouchableOpacity style={styles.moduleCard} onPress={() => navigation.navigate('Requests')} activeOpacity={0.8}>
               <View style={styles.moduleTopRow}><View style={styles.moduleIconWrapper}><FileText size={22} color={isLight ? "#334155" : colors.textPrimary} strokeWidth={1.5} /></View><ArrowUpRight size={18} color={isLight ? "#94A3B8" : colors.textSecondary} /></View>
-              <Text style={styles.moduleText}>My{'\n'}Requests</Text>
+              <Text style={styles.moduleText}>My Requests</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.moduleCard} onPress={() => navigation.navigate('MyPayroll')} activeOpacity={0.8}>
               <View style={styles.moduleTopRow}><View style={styles.moduleIconWrapper}><TrendingUp size={22} color={isLight ? "#334155" : colors.textPrimary} strokeWidth={1.5} /></View><ArrowUpRight size={18} color={isLight ? "#94A3B8" : colors.textSecondary} /></View>
-              <Text style={styles.moduleText}>My{'\n'}Payroll</Text>
+              <Text style={styles.moduleText}>My Payroll</Text>
             </TouchableOpacity>
           </View>
 

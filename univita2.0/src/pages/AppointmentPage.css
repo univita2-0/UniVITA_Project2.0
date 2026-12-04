@@ -1029,3 +1029,13 @@ html { scroll-behavior: smooth; }
   .ap-landing .ap-custom-visit-reason { padding: 13px; }
   .ap-landing .ap-custom-visit-reason-footer { font-size: 11px; }
 }
+
+/* Protected CSV attachment selection summary */
+.ap-csv-summary { display:flex; align-items:center; gap:12px; padding:14px;
+  border:1px solid #99F6E4; background:#F0FDFA; border-radius:9px; color:#0F766E; }
+.ap-csv-summary-info { min-width:0; flex:1; display:flex; flex-direction:column; gap:3px; }
+.ap-csv-summary-info strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+.ap-csv-summary-info span { font-size:12px; color:#475569; }
+.ap-csv-remove { border:1px solid #CBD5E1; border-radius:6px; padding:7px 10px;
+  background:white; color:#B91C1C; font-size:12px; font-weight:600; cursor:pointer; }
+@media(max-width:600px) { .ap-csv-summary { flex-wrap:wrap; } }

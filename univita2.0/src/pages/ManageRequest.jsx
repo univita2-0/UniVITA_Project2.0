@@ -43,6 +43,11 @@ const getStatusTone = (value) => {
   return 'pending';
 };
 
+const DESTINATION_ROOMS = {
+  '3': ['Classroom', 'AHA Room', 'Private Room', 'Operating Room', 'Delivery Room', 'NICU', 'ICU', 'Library', 'Breakout Room 1', 'Breakout Room 2', 'Breakout Room 3', 'Faculty Room', 'Main Entrance'],
+  '5': ['Lounge / IV Drip', 'Operating Room', 'Delivery Room', 'ICU', 'Educ Head', 'Executive', 'Conference', 'Creatives', 'Debrief Room', 'Lobby', 'Entrance', 'AHA Room', 'Classroom 1', 'Classroom 2', 'HR / Admin', 'Pantry', 'Toilet']
+};
+
 const ManageRequest = () => {
   const currentUserRole = getUserRole();
   const isAdmin = currentUserRole === 'admin';
@@ -60,7 +65,16 @@ const ManageRequest = () => {
   const [loadingPending, setLoadingPending] = useState(true);
 
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [approvedFloor, setApprovedFloor] = useState('');
+  const [approvedRoom, setApprovedRoom] = useState('');
+  const [hostDepartment, setHostDepartment] = useState('');
+  const [approving, setApproving] = useState(false);
+  const [showDestinationEdit, setShowDestinationEdit] = useState(false);
+  const [destinationEditReason, setDestinationEditReason] = useState('');
+  const [destinationSaving, setDestinationSaving] = useState(false);
   const [additionalVisitors, setAdditionalVisitors] = useState([]);
+  const [companionFile, setCompanionFile] = useState(null);
+  const [downloadingCsv, setDownloadingCsv] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [showPendingDetailsModal, setShowPendingDetailsModal] = useState(false);
   const [showHistoryDetailsModal, setShowHistoryDetailsModal] = useState(false);
@@ -122,9 +136,52 @@ const ManageRequest = () => {
     }
   };
 
+  const fetchCompanionFile = async (appointmentId) => {
+    setCompanionFile(null);
+    try {
+      const response = await axios.get(
+        `${API_BASE}/appointments/${appointmentId}/companion-file`, getAuthHeaders()
+      );
+      setCompanionFile(response.data?.file || null);
+    } catch (error) {
+      console.error('Could not load companion CSV metadata', error);
+      toast.error('Unable to load companion attachment details.');
+    }
+  };
+
+  const downloadCompanionFile = async () => {
+    if (!selectedRequest?.id || !companionFile || downloadingCsv) return;
+    setDownloadingCsv(true);
+    try {
+      const response = await axios.get(
+        `${API_BASE}/appointments/${selectedRequest.id}/companion-file/download`,
+        { ...getAuthHeaders(), responseType: 'blob' }
+      );
+      const url = URL.createObjectURL(response.data);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = companionFile.original_filename || 'Companion_Template.csv';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error('Failed companion CSV download', error);
+      toast.error('Unable to download companion CSV.');
+    } finally {
+      setDownloadingCsv(false);
+    }
+  };
+
   const openPendingDetails = async (request) => {
     setSelectedRequest(request);
-    const visitors = await fetchAdditionalVisitors(request.id);
+    setApprovedFloor(request.approved_floor || '');
+    setApprovedRoom(request.approved_room || '');
+    setHostDepartment(request.host_department || '');
+    const [visitors] = await Promise.all([
+      fetchAdditionalVisitors(request.id),
+      fetchCompanionFile(request.id)
+    ]);
     setAdditionalVisitors(visitors);
     setShowPendingDetailsModal(true);
   };
@@ -144,28 +201,38 @@ const ManageRequest = () => {
       toast.error('Only System Administrators can approve visit requests.');
       return;
     }
+    if (!approvedFloor || !DESTINATION_ROOMS[approvedFloor]?.includes(approvedRoom)) {
+      toast.warning('Select an approved floor and room before approving the appointment.');
+      return;
+    }
+    if (approving) return;
     const currentAdminId = localStorage.getItem('user_id');
     if (!currentAdminId) return toast.error("Session Error: Please logout and login again.");
 
-    setPendingData(prev => prev.filter(item => item.id !== req.id));
-    setShowPendingDetailsModal(false);
-    toast.info('Processing approval and notifying visitor...', { autoClose: 2500 });
+    setApproving(true);
 
     try {
       await axios.put(`${API_BASE}/appointments/${req.id}/status`, {
         status: 'APPROVED',
+        approvedFloor,
+        approvedRoom,
+        hostDepartment: hostDepartment.trim(),
         adminNotes: '',
         visitorEmail: req.email,
         visitorName: `${req.first_name || ''} ${req.last_name || ''}`,
         adminId: currentAdminId
       }, getAuthHeaders());
 
-      toast.success('Visit request approved successfully!');
+      setPendingData(prev => prev.filter(item => item.id !== req.id));
+      setShowPendingDetailsModal(false);
+      toast.success('Visit approved with an assigned destination.');
       fetchHistory();
     } catch (err) {
       console.error(err);
       toast.error('Failed to approve request.');
       fetchPending();
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -205,9 +272,42 @@ const ManageRequest = () => {
 
   const openHistoryDetails = async (appointment) => {
     setSelectedRequest(appointment);
-    const visitors = await fetchAdditionalVisitors(appointment.id);
+    const [visitors] = await Promise.all([
+      fetchAdditionalVisitors(appointment.id),
+      fetchCompanionFile(appointment.id)
+    ]);
     setAdditionalVisitors(visitors);
     setShowHistoryDetailsModal(true);
+  };
+
+  const openDestinationEdit = (appointment) => {
+    setSelectedRequest(appointment);
+    setApprovedFloor(appointment.approved_floor || '');
+    setApprovedRoom(appointment.approved_room || '');
+    setHostDepartment(appointment.host_department || '');
+    setDestinationEditReason('');
+    setShowDestinationEdit(true);
+  };
+
+  const saveDestinationEdit = async () => {
+    if (!selectedRequest?.id || destinationSaving || !approvedFloor ||
+        !DESTINATION_ROOMS[approvedFloor]?.includes(approvedRoom) ||
+        destinationEditReason.trim().length < 5) {
+      toast.warning('Select the approved destination and provide a reason (at least 5 characters).');
+      return;
+    }
+    setDestinationSaving(true);
+    try {
+      await axios.put(`${API_BASE}/appointments/${selectedRequest.id}/destination-assignment`, {
+        floor:approvedFloor, room:approvedRoom,
+        hostDepartment:hostDepartment.trim(), reason:destinationEditReason.trim()
+      }, getAuthHeaders());
+      toast.success('Approved destination reassigned.');
+      setShowDestinationEdit(false);
+      fetchHistory();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to reassign destination.');
+    } finally { setDestinationSaving(false); }
   };
 
   const openEditScheduleModal = async (appointment) => {
@@ -376,6 +476,9 @@ const ManageRequest = () => {
                             <button className="vm-btn-icon" onClick={() => openHistoryDetails(item)} title="View Details">
                               View
                             </button>
+                            {isAdmin && item.status === 'APPROVED' && !item.arrived && !item.returned && !item.no_show && (
+                              <button className="vm-btn-icon" onClick={() => openDestinationEdit(item)} title="Change Approved Destination">Destination</button>
+                            )}
                             {isAdmin && ['PENDING', 'APPROVED', 'RESCHEDULED'].includes(item.status) && !item.arrived && !item.returned && !item.no_show && (
                               <button className="vm-btn-icon" onClick={() => openEditScheduleModal(item)} title="Edit Schedule">
                                 Edit
@@ -473,7 +576,7 @@ const ManageRequest = () => {
                         {canWrite && isAdmin && (
                           <>
                             <button className="vm-btn-min-reject" onClick={() => openRejectModal(req)}>Reject</button>
-                            <button className="vm-btn-min-approve" onClick={() => handleApprove(req)}>Approve</button>
+                            <button className="vm-btn-min-approve" onClick={() => openPendingDetails(req)}>Assign Destination & Approve</button>
                           </>
                         )}
                         <button className="vm-btn-secondary" onClick={() => openPendingDetails(req)}>View</button>
@@ -515,7 +618,7 @@ const ManageRequest = () => {
             {canWrite && isAdmin && (
               <>
                 <button className="vm-btn-primary bg-red" onClick={() => { setShowPendingDetailsModal(false); openRejectModal(selectedRequest); }}>Reject</button>
-                <button className="vm-btn-primary" onClick={() => handleApprove(selectedRequest)}>Approve Request</button>
+                <button className="vm-btn-primary" onClick={() => handleApprove(selectedRequest)} disabled={approving || !approvedFloor || !approvedRoom}>{approving ? 'Approving...' : 'Approve with Destination'}</button>
               </>
             )}
           </>
@@ -555,15 +658,49 @@ const ManageRequest = () => {
               <div className="cf-label">Purpose of Visit</div>
               <div className="cf-value cf-letter-text">{selectedRequest.reason || '—'}</div>
             </div>
+            <div className="cf-row vertical">
+              <div className="cf-label">Approved Destination *</div>
+              <div className="vm-destination-controls">
+                <label>Floor
+                  <select value={approvedFloor} disabled={!isAdmin || approving}
+                    onChange={e => { setApprovedFloor(e.target.value); setApprovedRoom(''); }}>
+                    <option value="">Select floor</option>
+                    <option value="3">3rd Floor</option><option value="5">5th Floor</option>
+                  </select>
+                </label>
+                <label>Room
+                  <select value={approvedRoom} disabled={!isAdmin || !approvedFloor || approving} onChange={e => setApprovedRoom(e.target.value)}>
+                    <option value="">Select room</option>
+                    {(DESTINATION_ROOMS[approvedFloor] || []).map(r => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </label>
+                <label className="vm-destination-host">Host / Department (optional)
+                  <input maxLength={120} disabled={!isAdmin || approving} value={hostDepartment}
+                    onChange={e => setHostDepartment(e.target.value)} placeholder="Confirmed receiving department"/>
+                </label>
+              </div>
+              <small>Confirm the room with the receiving department before approving. Security will see this assignment at check-in.</small>
+            </div>
             {additionalVisitors.length > 0 && (
               <div className="cf-row vertical">
-                <div className="cf-label">Additional Visitors</div>
+                <div className="cf-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
                 <div className="cf-value">
                   <ul className="cf-list">
                     {additionalVisitors.map((v, idx) => (
                       <li key={idx}>{v.visitor_name}</li>
                     ))}
                   </ul>
+                </div>
+              </div>
+            )}
+            {companionFile && (
+              <div className="cf-row vertical">
+                <div className="cf-label">Companion CSV Attachment</div>
+                <div className="cf-value vm-companion-download">
+                  <span>{companionFile.original_filename} · {companionFile.companion_count} companions</span>
+                  <button type="button" className="vm-btn-secondary" onClick={downloadCompanionFile} disabled={downloadingCsv}>
+                    {downloadingCsv ? 'Downloading...' : 'Download CSV'}
+                  </button>
                 </div>
               </div>
             )}
@@ -612,15 +749,33 @@ const ManageRequest = () => {
               <div className="cf-label">Purpose of Visit</div>
               <div className="cf-value cf-letter-text">{selectedRequest.reason || '—'}</div>
             </div>
+            {selectedRequest.approved_floor && selectedRequest.approved_room && (
+              <div className="cf-row"><div className="cf-label">Approved Destination</div>
+                <div className="cf-value">{selectedRequest.approved_floor === '3' ? '3rd' : '5th'} Floor — {selectedRequest.approved_room}
+                  {selectedRequest.host_department && <div>Host: {selectedRequest.host_department}</div>}
+                </div>
+              </div>
+            )}
             {additionalVisitors.length > 0 && (
               <div className="cf-row vertical">
-                <div className="cf-label">Additional Visitors</div>
+                <div className="cf-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
                 <div className="cf-value">
                   <ul className="cf-list">
                     {additionalVisitors.map((v, idx) => (
                       <li key={idx}>{v.visitor_name}</li>
                     ))}
                   </ul>
+                </div>
+              </div>
+            )}
+            {companionFile && (
+              <div className="cf-row vertical">
+                <div className="cf-label">Companion CSV Attachment</div>
+                <div className="cf-value vm-companion-download">
+                  <span>{companionFile.original_filename} · {companionFile.companion_count} companions</span>
+                  <button type="button" className="vm-btn-secondary" onClick={downloadCompanionFile} disabled={downloadingCsv}>
+                    {downloadingCsv ? 'Downloading...' : 'Download CSV'}
+                  </button>
                 </div>
               </div>
             )}
@@ -632,6 +787,25 @@ const ManageRequest = () => {
             )}
           </div>
         )}
+      </FormalModal>
+
+      {/* APPROVED DESTINATION REASSIGNMENT */}
+      <FormalModal show={showDestinationEdit} title="Change Approved Destination"
+        onClose={() => !destinationSaving && setShowDestinationEdit(false)}
+        footer={<><button className="vm-btn-secondary" disabled={destinationSaving} onClick={() => setShowDestinationEdit(false)}>Cancel</button>
+          <button className="vm-btn-primary" disabled={destinationSaving || !approvedFloor || !approvedRoom || destinationEditReason.trim().length < 5} onClick={saveDestinationEdit}>
+            {destinationSaving ? 'Saving...' : 'Save Destination'}
+          </button></>}>
+        <div className="vm-destination-controls">
+          <label>Floor<select value={approvedFloor} onChange={e=>{setApprovedFloor(e.target.value);setApprovedRoom('');}}>
+            <option value="">Select floor</option><option value="3">3rd Floor</option><option value="5">5th Floor</option>
+          </select></label>
+          <label>Room<select value={approvedRoom} onChange={e=>setApprovedRoom(e.target.value)} disabled={!approvedFloor}>
+            <option value="">Select room</option>{(DESTINATION_ROOMS[approvedFloor]||[]).map(r=><option key={r} value={r}>{r}</option>)}
+          </select></label>
+          <label className="vm-destination-host">Host / Department<input value={hostDepartment} maxLength={120} onChange={e=>setHostDepartment(e.target.value)} /></label>
+          <label className="vm-destination-host">Reason for reassignment<textarea maxLength={500} rows={3} value={destinationEditReason} onChange={e=>setDestinationEditReason(e.target.value)} placeholder="Why was the approved destination changed?" /></label>
+        </div>
       </FormalModal>
 
       {/* EDIT SCHEDULE MODAL */}

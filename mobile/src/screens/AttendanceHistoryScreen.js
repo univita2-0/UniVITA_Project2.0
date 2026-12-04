@@ -261,7 +261,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} activeOpacity={0.7}>
           <ArrowLeft size={24} color={colors.textPrimary} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Attendance Summary</Text>
+        <Text style={styles.headerTitle}>Attendance History</Text>
         <View style={styles.headerSpacer} />
       </View>
 
