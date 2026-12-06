@@ -375,11 +375,9 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
   const filteredJobs = useMemo(() => {
     return jobs.filter(job => {
-      const matchesSearch =
-        job.title?.toLowerCase().includes(jobSearchTerm.toLowerCase()) ||
-        job.description?.toLowerCase().includes(jobSearchTerm.toLowerCase()) ||
-        job.department?.toLowerCase().includes(jobSearchTerm.toLowerCase()) ||
-        job.location?.toLowerCase().includes(jobSearchTerm.toLowerCase());
+      const query = jobSearchTerm.trim().toLowerCase();
+      const matchesSearch = !query || [job.title, job.description, job.requirements, job.department, job.location, job.location_type, job.employment_type]
+        .some(value => String(value ?? '').toLowerCase().includes(query));
 
       const matchesDept = jobDepartmentFilter === 'All' ||
         (job.department || 'General').toLowerCase() === jobDepartmentFilter.toLowerCase();
@@ -1077,65 +1075,37 @@ const AppointmentPage = ({ onAdminLogin }) => {
               </div>
             </section>
 
-{/* EXCLUSIVE INSTRUCTOR MOBILE APP DOWNLOAD SECTION */}
-            <section className="ap-section ap-bg-white" style={{ padding: '4rem 0' }}>
-              <div className="ap-container">
-                <div style={{
-                  background: '#0F172A',
-                  borderRadius: '20px',
-                  padding: '3rem 2.5rem',
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '2rem',
-                  border: '1px solid #1E293B',
-                  boxShadow: '0 20px 40px rgba(0,0,0,0.2)'
-                }}>
-                  <div style={{ maxWidth: '600px' }}>
-                    <span style={{
-                      background: 'rgba(13, 148, 136, 0.2)',
-                      color: '#2DD4BF',
-                      padding: '0.4rem 1rem',
-                      borderRadius: '99px',
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.05em',
-                      border: '1px solid rgba(45, 212, 191, 0.3)'
-                    }}>
-                      Authorized Faculty Only
-                    </span>
-                    <h2 style={{ fontSize: '1.85rem', fontWeight: 800, margin: '1rem 0 0.5rem 0', color: '#FFFFFF' }}>
-                      Mobile Application
-                    </h2>
-                    <p style={{ color: '#94A3B8', fontSize: '0.95rem', lineHeight: 1.6, margin: 0 }}>
-                      The UniVITA instructor app supports Android and iOS. The APK below is for Android only; iOS users should obtain installation guidance through HCT Academy. Institutional credentials are required.
-                    </p>
-                  </div>
-                  <div>
-                    <a
-                      href="https://github.com/univita2-0/UniVITA_Project2.0/releases/latest/download/UniVITA_Instructor_App_v1.2.0.apk"
-                      download="UniVITA_Instructor_App_v1.2.0.apk"
-                      style={{
-                        background: '#0F766E',
-                        color: '#FFFFFF',
-                        padding: '1rem 2rem',
-                        borderRadius: '12px',
-                        fontWeight: 700,
-                        fontSize: '0.95rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '0.75rem',
-                        textDecoration: 'none',
-                        boxShadow: '0 8px 20px rgba(13, 148, 136, 0.3)',
-                        transition: 'all 0.2s ease'
-                      }}
-                    >
-                      <Download size={18} /> Download APK
-                    </a>
-                  </div>
+            {/* TRAINING AND ADMISSIONS FAQ */}
+            <section className="ap-section ap-bg-white ap-training-faq" aria-labelledby="ap-training-faq-title">
+              <div className="ap-container ap-training-faq-layout">
+                <div className="ap-training-faq-intro">
+                  <span className="ap-tag">Training &amp; Admissions</span>
+                  <h2 id="ap-training-faq-title">Frequently Asked Questions</h2>
+                  <p>Find helpful information about choosing a course, preparing for enrollment, and continuing your professional development at HCT Academy.</p>
+                  <button type="button" className="ap-training-faq-contact" onClick={() => scrollToSection('contact')}>
+                    <Mail size={17} aria-hidden="true" /> Contact Admissions <ArrowRight size={17} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="ap-training-faq-list">
+                  <details className="ap-training-faq-item">
+                    <summary><span>What training programs are available?</span><Plus size={19} aria-hidden="true" /></summary>
+                    <div className="ap-training-faq-answer">
+                      <p>Explore the Courses section for the academy's current published programs and their individual course modules.</p>
+                      <button type="button" className="ap-training-faq-link" onClick={() => scrollToSection('courses')}>Explore courses <ArrowRight size={15} aria-hidden="true" /></button>
+                    </div>
+                  </details>
+                  <details className="ap-training-faq-item">
+                    <summary><span>How can I enroll in a training program?</span><Plus size={19} aria-hidden="true" /></summary>
+                    <div className="ap-training-faq-answer"><p>Contact the admissions team for enrollment instructions, eligibility requirements, and the documents needed for your chosen program.</p></div>
+                  </details>
+                  <details className="ap-training-faq-item">
+                    <summary><span>Where can I inquire about course fees and schedules?</span><Plus size={19} aria-hidden="true" /></summary>
+                    <div className="ap-training-faq-answer"><p>Get in touch with admissions to confirm current training schedules, course fees, and available slots before making arrangements.</p></div>
+                  </details>
+                  <details className="ap-training-faq-item">
+                    <summary><span>Do courses have specific qualifications or prerequisites?</span><Plus size={19} aria-hidden="true" /></summary>
+                    <div className="ap-training-faq-answer"><p>Requirements may depend on the program. Ask admissions to confirm any professional qualifications, prerequisites, or certification requirements before enrolling.</p></div>
+                  </details>
                 </div>
               </div>
             </section>
@@ -1220,70 +1190,75 @@ const AppointmentPage = ({ onAdminLogin }) => {
           </>
         )}
 
-        {/* CAREERS — focused recruitment workspace */}
+        {/* CAREERS — compact public recruitment directory */}
         {activePage === 'careers' && (
-          <div className="ap-careers-redesign">
-            <section className="ap-careers-banner">
+          <div className="ap-careers-redesign ap-careers-compact">
+            <section className="ap-careers-banner" aria-labelledby="ap-careers-title">
               <div className="ap-container ap-careers-banner-grid">
                 <div className="ap-careers-banner-copy">
-                  <span className="ap-careers-kicker"><Briefcase size={15}/> CAREERS AT HCT ACADEMY</span>
-                  <h1>{'Find Your Place in Healthcare Education'}</h1>
-                  <p>{'Explore career opportunities across our clinical, instructional, administrative, and support teams.'}</p>
-                  <button type="button" className="ap-careers-explore" onClick={() => document.getElementById('ap-open-positions')?.scrollIntoView({behavior:'smooth',block:'start'})}>
-                    Explore openings <ArrowRight size={17}/>
-                  </button>
+                  <span className="ap-careers-kicker"><Briefcase size={15} aria-hidden="true"/> CAREERS AT HCT ACADEMY</span>
+                  <h1 id="ap-careers-title">Build your career at HCT Academy</h1>
+                  <p>Explore opportunities in healthcare education, clinical training, administration, and support services.</p>
                 </div>
-                <div className="ap-careers-banner-side" aria-label="Recruitment information">
-                  <div className="ap-careers-side-icon"><Users size={23}/></div>
-                  <strong>Join our team</strong>
-                  <p>Review open positions, check the qualifications, and apply directly through UniVITA.</p>
-                  <div className="ap-careers-banner-stat"><span>Currently accepting applications</span><strong>{jobs.length} {jobs.length === 1 ? 'opening' : 'openings'}</strong></div>
-                </div>
+                <button type="button" className="ap-careers-explore" onClick={() => document.getElementById('ap-open-positions')?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start'})}>
+                  View open positions <ArrowRight size={17} aria-hidden="true"/>
+                </button>
               </div>
             </section>
 
-            <section id="ap-open-positions" className="ap-careers-main-section">
+            <section id="ap-open-positions" className="ap-careers-main-section" aria-labelledby="ap-open-positions-title">
               <div className="ap-container">
                 <div className="ap-careers-section-heading">
-                  <div><span className="ap-careers-section-eyebrow">OPPORTUNITIES</span><h2>Open Positions</h2><p>Browse current vacancies and review the qualifications before applying.</p></div>
-                  <span className="ap-careers-count"><Briefcase size={16}/>{filteredJobs.length} {filteredJobs.length === 1 ? 'position' : 'positions'}</span>
-                </div>
-                <div className="ap-careers-board">
-                  <div className="ap-careers-toolbar">
-                    <div className="ap-careers-search">
-                      <Search size={18}/>
-                      <input aria-label="Search job postings" type="search" placeholder="Search job title, skills, or location" value={jobSearchTerm} onChange={e => setJobSearchTerm(e.target.value)}/>
-                    </div>
-                    <div className="ap-careers-filter-label"><span>Department</span><select aria-label="Filter by department" value={jobDepartmentFilter} onChange={e => setJobDepartmentFilter(e.target.value)}>{uniqueDepartments.map(dept => <option key={dept} value={dept}>{dept}</option>)}</select></div>
+                  <div>
+                    <h2 id="ap-open-positions-title">Open Positions</h2>
+                    <p>Find a role that matches your skills and experience.</p>
                   </div>
-                  <div className="ap-careers-list">
-                    {filteredJobs.length === 0 ? (
-                      <div className="ap-careers-no-results"><Briefcase size={28}/><h3>No positions found</h3><p>{jobs.length ? 'Try another search or department.' : 'There are no published openings at the moment.'}</p><button type="button" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button></div>
-                    ) : filteredJobs.map(job => (
-                      <article key={job.id} className="ap-careers-position">
-                        <div className="ap-careers-position-content">
-                          <div className="ap-careers-position-top"><span className="ap-careers-department">{job.department || 'General'}</span><span className="ap-careers-open-status"><span/>Accepting applications</span></div>
-                          <h3>{job.title}</h3>
-                          <div className="ap-careers-position-meta"><span><Briefcase size={15}/>{job.employment_type || 'Full-time'}</span><span><MapPin size={15}/>{job.location_type || 'On-site'}{job.location ? ` · ${job.location}` : ''}</span>{jobRequiresPrc(job) && <span><ShieldCheck size={15}/>PRC required</span>}</div>
-                          <p className="ap-careers-position-description">{job.description?.length > 190 ? `${job.description.slice(0,190).trim()}…` : job.description}</p>
-                          {job.requirements && <div className="ap-careers-qualification"><strong>Key qualifications</strong><span>{job.requirements.length > 165 ? `${job.requirements.slice(0,165).trim()}…` : job.requirements}</span></div>}
+                  <span className="ap-careers-count" role="status"><Briefcase size={16} aria-hidden="true"/>{filteredJobs.length} {filteredJobs.length === 1 ? 'position' : 'positions'}{filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}</span>
+                </div>
+                <div className="ap-careers-toolbar">
+                  <label className="ap-careers-filter-label">
+                    <span>Search positions</span>
+                    <span className="ap-careers-search">
+                      <Search size={18} aria-hidden="true"/>
+                      <input aria-label="Search job postings" type="search" placeholder="Job title, skills, or location" value={jobSearchTerm} onChange={e => setJobSearchTerm(e.target.value)}/>
+                    </span>
+                  </label>
+                  <label className="ap-careers-filter-label"><span>Department</span><select aria-label="Filter by department" value={jobDepartmentFilter} onChange={e => setJobDepartmentFilter(e.target.value)}>{uniqueDepartments.map(dept => <option key={dept} value={dept}>{dept}</option>)}</select></label>
+                  {(jobSearchTerm || jobDepartmentFilter !== 'All') && <button type="button" className="ap-careers-clear" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}
+                </div>
+                <div className="ap-careers-list">
+                  {filteredJobs.length === 0 ? (
+                    <div className="ap-careers-no-results"><Briefcase size={28} aria-hidden="true"/><h3>{jobs.length ? 'No matching positions' : 'No open positions'}</h3><p>{jobs.length ? 'Try another search or department.' : 'There are no published openings at the moment.'}</p>{jobs.length > 0 && <button type="button" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}</div>
+                  ) : filteredJobs.map(job => (
+                    <article key={job.id} className="ap-careers-position">
+                      <div className="ap-careers-position-content">
+                        <div className="ap-careers-position-top"><span className="ap-careers-department">{job.department || 'General'}</span></div>
+                        <h3>{job.title}</h3>
+                        <div className="ap-careers-position-meta">
+                          <span><Briefcase size={15} aria-hidden="true"/>{job.employment_type || 'Not specified'}</span>
+                          {(job.location_type || job.location) && <span><MapPin size={15} aria-hidden="true"/>{[job.location_type, job.location].filter(Boolean).join(' · ')}</span>}
+                          {jobRequiresPrc(job) && <span><ShieldCheck size={15} aria-hidden="true"/>PRC required</span>}
                         </div>
-                        <div className="ap-careers-position-aside">
-                          <div className="ap-careers-salary"><small>Monthly salary</small><strong>{job.salary_min != null && job.salary_max != null ? `₱${Number(job.salary_min).toLocaleString()} – ₱${Number(job.salary_max).toLocaleString()}` : 'Not specified'}</strong></div>
-                          <button type="button" className="ap-careers-apply-btn" onClick={() => openApplyModal(job)}>Apply for Position <ArrowRight size={16}/></button>
-                          <button type="button" className="ap-careers-details-btn" onClick={() => {setSelectedJobDetails(job);setShowJobDetailsModal(true);}}>View position details</button>
+                        {job.description && <p className="ap-careers-position-description">{job.description.length > 190 ? `${job.description.slice(0,190).trim()}…` : job.description}</p>}
+                        {job.requirements && <div className="ap-careers-qualification"><strong>Key qualifications</strong><span>{job.requirements.length > 125 ? `${job.requirements.slice(0,125).trim()}…` : job.requirements}</span></div>}
+                      </div>
+                      <div className="ap-careers-position-aside">
+                        <div className="ap-careers-salary"><small>Monthly salary</small><strong>{job.salary_min != null && job.salary_max != null ? `₱${Number(job.salary_min).toLocaleString()} – ₱${Number(job.salary_max).toLocaleString()}` : job.salary_min != null ? `From ₱${Number(job.salary_min).toLocaleString()}` : job.salary_max != null ? `Up to ₱${Number(job.salary_max).toLocaleString()}` : 'Not specified'}</strong></div>
+                        <div className="ap-careers-card-actions">
+                          <button type="button" className="ap-careers-details-btn" onClick={() => {setSelectedJobDetails(job);setShowJobDetailsModal(true);}}>View details</button>
+                          <button type="button" className="ap-careers-apply-btn" onClick={() => openApplyModal(job)}>Apply now <ArrowRight size={16} aria-hidden="true"/></button>
                         </div>
-                      </article>
-                    ))}
-                  </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-                <div className="ap-careers-process">
-                  <div className="ap-careers-process-heading"><span className="ap-careers-section-eyebrow">APPLICATION GUIDE</span><h2>What happens after you apply?</h2><p>Our recruitment team reviews applications against the requirements of each position.</p></div>
-                  <div className="ap-careers-process-grid">
-                    {[['01','Submit your application','Complete the form and upload your resume.'],['02','Application screening','HR reviews the documents and qualifications.'],['03','Shortlisting and interview','Selected candidates are contacted for the next stage.'],['04','Hiring decision','The recruitment team records the outcome.']].map(([number,title,desc]) => <div className="ap-careers-process-item" key={number}><span>{number}</span><strong>{title}</strong><p>{desc}</p></div>)}
-                  </div>
-                  <p className="ap-careers-process-note"><AlertCircle size={16}/> Submission does not guarantee an interview or job offer. Please ensure your contact information is accurate.</p>
-                </div>
+                <section className="ap-careers-process" aria-labelledby="ap-careers-process-title">
+                  <div className="ap-careers-process-heading"><h2 id="ap-careers-process-title">Application Process</h2><p>What to expect after applying.</p></div>
+                  <ol className="ap-careers-process-grid">
+                    {[['01','Submit application','Complete the form and attach your resume.'],['02','HR screening','HR reviews your qualifications.'],['03','Interview','Shortlisted candidates are contacted.'],['04','Hiring decision','HR records the application outcome.']].map(([number,title,desc]) => <li className="ap-careers-process-item" key={number}><span aria-hidden="true">{number}</span><div><strong>{title}</strong><p>{desc}</p></div></li>)}
+                  </ol>
+                  <p className="ap-careers-process-note"><AlertCircle size={16} aria-hidden="true"/> Submission does not guarantee an interview or job offer. Please keep your contact information accurate.</p>
+                </section>
               </div>
             </section>
           </div>

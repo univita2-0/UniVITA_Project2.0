@@ -1,8 +1,8 @@
 // src/screens/ProfileScreen.js
-import React, { useState, useEffect, useMemo, useContext, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useContext, useCallback, useRef } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, TouchableOpacity, 
-  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter 
+  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter, AppState 
 } from 'react-native';
 import { Image } from 'expo-image'; // 👈 Using expo-image for better rendering
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,41 +21,64 @@ import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// An explicit date from the authenticated employee response takes precedence.
-// Older backend responses only provide password_last_changed. In that case,
-// the 365-day legacy policy is an estimate, NOT a verified admin setting.
+// Temporary credentials use Philippine calendar days, matching server.js.
+const TEMPORARY_PASSWORD_GRACE_DAYS = 7;
 const LEGACY_PASSWORD_EXPIRY_DAYS = 365;
-const getPasswordExpiryInfo = (employee) => {
-  const explicit = employee?.password_expires_at || employee?.password_expiry_date;
-  if (explicit) {
-    const expiry = new Date(explicit);
-    if (!Number.isNaN(expiry.getTime())) {
-      return {
-        days: Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86400000)),
-        estimated: false,
-        disabled: false,
-      };
+const DAY_MS = 86400000;
+const unknownExpiry = () => ({ days: null, estimated: false, disabled: false });
+const phCalendarDate = (value) => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date);
+  const part = type => parts.find(p => p.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+};
+const calendarDay = (value) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value
+    ? ms / DAY_MS : null;
+};
+const policyDate = (value) => {
+  if (value == null || value === '') return null;
+  if (typeof value === 'string') {
+    const raw = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return calendarDay(raw);
+    // SQL timestamps without offsets are Philippine local wall times.
+    if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw)) {
+      return calendarDay(raw.slice(0, 10));
     }
   }
-
-  const configured = employee?.password_expiry_days ?? employee?.password_policy_expiry_days;
-  const configuredDays = configured === undefined || configured === null || configured === ''
-    ? null : Number(configured);
+  return calendarDay(phCalendarDate(value));
+};
+const getPasswordExpiryInfo = (employee, now = Date.now()) => {
+  if (!employee) return unknownExpiry();
+  if (Number(employee.must_change_password) === 1) {
+    const today = calendarDay(phCalendarDate(now));
+    const explicit = policyDate(employee.password_expires_at || employee.password_expiry_date);
+    const issued = policyDate(employee.temporary_password_issued_date || employee.password_last_changed);
+    const deadline = explicit ?? (issued == null ? null : issued + TEMPORARY_PASSWORD_GRACE_DAYS);
+    if (deadline == null || today == null) return unknownExpiry();
+    return { days: Math.max(0, deadline - today), estimated: explicit == null && !employee.temporary_password_issued_date, disabled: false };
+  }
+  // Preserve regular-password policy; do not present a legacy estimate as verified.
+  const explicit = employee.password_expires_at || employee.password_expiry_date;
+  if (explicit) {
+    const expiry = new Date(explicit).getTime();
+    if (Number.isFinite(expiry)) return { days: Math.max(0, Math.ceil((expiry - now) / DAY_MS)), estimated: false, disabled: false };
+  }
+  const configured = employee.password_expiry_days ?? employee.password_policy_expiry_days;
+  const configuredDays = configured == null || configured === '' ? null : Number(configured);
   if (configuredDays === 0) return { days: null, estimated: false, disabled: true };
-
-  const lastChanged = employee?.password_last_changed || employee?.password_updated_at;
-  if (!lastChanged) return { days: null, estimated: false, disabled: false };
-  const changedDate = new Date(lastChanged);
-  if (Number.isNaN(changedDate.getTime())) return { days: null, estimated: false, disabled: false };
-
-  const verifiedPolicy = Number.isSafeInteger(configuredDays) && configuredDays > 0;
-  const policyDays = verifiedPolicy ? configuredDays : LEGACY_PASSWORD_EXPIRY_DAYS;
-  const expiryMs = changedDate.getTime() + policyDays * 86400000;
-  return {
-    days: Math.max(0, Math.ceil((expiryMs - Date.now()) / 86400000)),
-    estimated: !verifiedPolicy,
-    disabled: false,
-  };
+  const lastChanged = employee.password_last_changed || employee.password_updated_at;
+  if (!lastChanged) return unknownExpiry();
+  const changedMs = new Date(lastChanged).getTime();
+  if (!Number.isFinite(changedMs)) return unknownExpiry();
+  const verified = Number.isSafeInteger(configuredDays) && configuredDays > 0;
+  const expiryMs = changedMs + (verified ? configuredDays : LEGACY_PASSWORD_EXPIRY_DAYS) * DAY_MS;
+  return { days: Math.max(0, Math.ceil((expiryMs - now) / DAY_MS)), estimated: !verified, disabled: false };
 };
 
 export default function ProfileScreen({ navigation }) {
@@ -65,8 +88,42 @@ export default function ProfileScreen({ navigation }) {
   const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
   
   const [loading, setLoading] = useState(false);
-  const [expiryInfo, setExpiryInfo] = useState({ days: null, estimated: false, disabled: false });
-  const [temporaryPasswordActive, setTemporaryPasswordActive] = useState(false);
+  const [passwordPolicy, setPasswordPolicy] = useState(null);
+  const [passwordClock, setPasswordClock] = useState(Date.now);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
+  const expiryAlertShown = useRef(false);
+  const temporaryPasswordActive = passwordChangeRequired || Number(passwordPolicy?.must_change_password) === 1;
+  const expiryInfo = useMemo(() => passwordChangeRequired
+    ? { days: 0, estimated: false, disabled: false }
+    : getPasswordExpiryInfo(passwordPolicy, passwordClock),
+    [passwordPolicy, passwordClock, passwordChangeRequired]);
+
+  useEffect(() => {
+    const refreshClock = () => setPasswordClock(Date.now());
+    const timer = setInterval(refreshClock, 30000);
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') refreshClock();
+    });
+    return () => { clearInterval(timer); listener.remove(); };
+  }, []);
+
+  const handlePasswordChangeRequired = useCallback(() => {
+    setPasswordChangeRequired(true);
+    if (expiryAlertShown.current) return;
+    expiryAlertShown.current = true;
+    Alert.alert('Personal Password Required',
+      'Your temporary password period has ended. Sign in again to create your personal password.',
+      [{ text: 'Sign In', onPress: async () => {
+        try {
+          await AsyncStorage.multiRemove(['auth_token', 'user', 'employee_id', 'user_id', 'user_email', 'user_name', 'user_role']);
+          await AsyncStorage.setItem('@stay_logged_in', 'false');
+          DeviceEventEmitter.emit('univita:logout');
+        } catch {
+          expiryAlertShown.current = false;
+          Alert.alert('Unable to sign out', 'Please try signing out again.');
+        }
+      }}], { cancelable: false });
+  }, []);
   const [userData, setUserData] = useState({ id: '', name: 'Loading...', email: '', role: '' });
   
   // Profile Picture States
@@ -105,8 +162,12 @@ export default function ProfileScreen({ navigation }) {
   // Validations
   const hasLength = newPassword.length >= 8;
   const hasUppercase = /[A-Z]/.test(newPassword);
+  const hasLowercase = /[a-z]/.test(newPassword);
+  const hasNumber = /[0-9]/.test(newPassword);
   const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
+  const meetsPasswordPolicy = hasLength && hasUppercase && hasLowercase && hasNumber && hasSpecial;
+  const canUpdatePassword = Boolean(currentPassword && meetsPasswordPolicy && passwordsMatch && currentPassword !== newPassword && !loadingPwd && !passwordChangeRequired);
   const hasProfileChanges = editName.trim() !== userData.name || editEmail.trim().toLowerCase() !== String(userData.email || '').toLowerCase();
   const validProfileName = editName.trim().length >= 2 && editName.trim().length <= 150;
   const validProfileEmail = EMAIL_REGEX.test(editEmail.trim()) && editEmail.trim().length <= 254;
@@ -121,7 +182,7 @@ export default function ProfileScreen({ navigation }) {
 
   // Helper: Safely build the image URL
   const getFullImageUrl = (path) => {
-    if (!path) return null;
+    if (typeof path !== 'string' || !path.trim()) return null;
     if (path.startsWith('http')) return path;
     
     // Safely remove /api from the end of the URL if it exists
@@ -149,9 +210,12 @@ export default function ProfileScreen({ navigation }) {
           });
           
           const freshUser = response.data;
+          if (!freshUser || typeof freshUser !== 'object' || Array.isArray(freshUser) || freshUser.id == null) {
+            throw new Error('Invalid employee profile response.');
+          }
           setUserData({ 
-            id: freshUser.id, name: freshUser.full_name || freshUser.name, 
-            email: freshUser.email, role: freshUser.role 
+            id: freshUser.id, name: String(freshUser.full_name || freshUser.name || 'Employee'), 
+            email: String(freshUser.email || ''), role: freshUser.role || '' 
           });
 
           let parsedAdditional = {};
@@ -162,13 +226,15 @@ export default function ProfileScreen({ navigation }) {
             } catch (e) { parsedAdditional = {}; }
           }
 
+          if (!parsedAdditional || typeof parsedAdditional !== 'object') parsedAdditional = {};
+
           setFullDetails({
             employee_id: freshUser.employee_id || '—', full_name: freshUser.full_name || freshUser.name || '—',
             email: freshUser.email || '—', phone: freshUser.phone_number || freshUser.phone || '—',
             position: freshUser.position_level || freshUser.position || 'Simulationist',
             contract_type: freshUser.contract_type || freshUser.employment_type || 'Full-time',
-            date_of_joining: freshUser.date_of_joining ? freshUser.date_of_joining.split('T')[0] : '—',
-            date_of_birth: freshUser.date_of_birth ? freshUser.date_of_birth.split('T')[0] : '—',
+            date_of_joining: freshUser.date_of_joining ? String(freshUser.date_of_joining).split('T')[0] : '—',
+            date_of_birth: freshUser.date_of_birth ? String(freshUser.date_of_birth).split('T')[0] : '—',
             gender: freshUser.gender || 'Prefer not to say',
             emergency_contact_name: freshUser.emergency_contact_name || '—',
             emergency_contact_phone: freshUser.emergency_contact_phone || '—',
@@ -181,7 +247,7 @@ export default function ProfileScreen({ navigation }) {
             tin_number: freshUser.tin_number || parsedAdditional.tin_number || 'Not Provided',
           });
 
-          if (freshUser.profile_picture) {
+          if (typeof freshUser.profile_picture === 'string' && freshUser.profile_picture.trim()) {
             const fullUrl = getFullImageUrl(freshUser.profile_picture);
             console.log("🖼️ FETCHED PROFILE URL:", fullUrl); // 👈 CHECK YOUR TERMINAL FOR THIS
             setProfileImage(fullUrl);
@@ -190,12 +256,16 @@ export default function ProfileScreen({ navigation }) {
           }
 
           // Show verified expiry when available; clearly mark legacy estimates.
-          setExpiryInfo(getPasswordExpiryInfo(freshUser));
-          setTemporaryPasswordActive(Number(freshUser.must_change_password) === 1);
+          setPasswordPolicy(freshUser);
+          setPasswordClock(Date.now());
+          setPasswordChangeRequired(false);
+          expiryAlertShown.current = false;
         } catch (error) {
-          console.log("Profile fetch error:", error);
-          setExpiryInfo({ days: null, estimated: false, disabled: false });
-          setTemporaryPasswordActive(false);
+          console.warn('Profile fetch error:', error.response?.status || error.message);
+          setPasswordPolicy(null);
+          if (error.response?.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
+            handlePasswordChangeRequired();
+          }
           const id = await AsyncStorage.getItem('user_id');
           const name = await AsyncStorage.getItem('user_name');
           const email = await AsyncStorage.getItem('user_email');
@@ -206,7 +276,7 @@ export default function ProfileScreen({ navigation }) {
         }
       };
       fetchRealProfile();
-    }, [])
+    }, [handlePasswordChangeRequired])
   );
 
   const handlePickImage = async () => {
@@ -287,17 +357,20 @@ export default function ProfileScreen({ navigation }) {
   };
 
   const handleUpdatePassword = async () => {
+    if (loadingPwd) return;
+    if (passwordChangeRequired) return handlePasswordChangeRequired();
     if (!currentPassword || !newPassword || !confirmPassword) return Alert.alert("Validation Error", "Please complete all password fields.");
-    if (!hasLength || !hasUppercase || !hasSpecial) return Alert.alert("Security Requirement", "New password must meet all security criteria.");
+    if (!meetsPasswordPolicy) return Alert.alert("Security Requirement", "New password must contain at least 8 characters, an uppercase letter, a lowercase letter, a number and a special character.");
     if (currentPassword === newPassword) return Alert.alert("Validation Error", "New password must differ from current.");
     if (!passwordsMatch) return Alert.alert("Validation Error", "New passwords do not match.");
 
     setLoadingPwd(true);
     try {
       const token = await AsyncStorage.getItem('auth_token');
+      if (!token || !userData.id) return Alert.alert('Not Signed In', 'Please sign in again.');
       const empIdentifier = (fullDetails.employee_id && fullDetails.employee_id !== '—') ? fullDetails.employee_id : userData.id;
 
-      const res = await axios.put(`${API_URL}/users/${empIdentifier}/update-password`,
+      const res = await axios.put(`${API_URL}/users/${encodeURIComponent(empIdentifier)}/update-password`,
         { currentPassword, newPassword },
         { headers: { Authorization: `Bearer ${token}` } }
       );
@@ -322,7 +395,13 @@ export default function ProfileScreen({ navigation }) {
         Alert.alert("Error", res.data.message || "Password update failed.");
       }
     } catch (error) {
-      Alert.alert("Error", error.response?.data?.message || "Network error occurred.");
+      if (error.response?.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
+        setShowPasswordModal(false);
+        setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+        handlePasswordChangeRequired();
+      } else {
+        Alert.alert("Error", error.response?.data?.message || "Network error occurred.");
+      }
     } finally {
       setLoadingPwd(false);
     }
@@ -403,7 +482,7 @@ export default function ProfileScreen({ navigation }) {
                 {expiryInfo.disabled
                   ? 'Password expiration disabled'
                   : expiryInfo.days === null
-                    ? 'Password expiration date unavailable'
+                    ? (temporaryPasswordActive ? 'Temporary password expiration date unavailable' : 'Password expiration date unavailable')
                     : expiryInfo.days === 0
                       ? (temporaryPasswordActive ? 'Temporary password expired — change required' : 'Password expired — update required')
                       : `${expiryInfo.estimated ? 'Estimated · ' : ''}${temporaryPasswordActive ? 'Temporary password' : 'Password'} expires in ${expiryInfo.days} ${expiryInfo.days === 1 ? 'day' : 'days'}`}
@@ -418,7 +497,7 @@ export default function ProfileScreen({ navigation }) {
               <View style={styles.divider} />
               <MenuItem icon={User} title="Edit Profile" subtitle="Update your name and email" onPress={() => { setEditName(userData.name); setEditEmail(userData.email); setShowEditModal(true); }} />
               <View style={styles.divider} />
-              <MenuItem icon={Shield} title="Change Password" subtitle="Update your login credentials" onPress={() => { setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowPasswordModal(true); }} />
+              <MenuItem icon={Shield} title="Change Password" subtitle="Update your login credentials" onPress={() => { if (passwordChangeRequired) { handlePasswordChangeRequired(); return; } setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowCurrent(false); setShowNew(false); setShowConfirm(false); setShowPasswordModal(true); }} />
               <View style={styles.divider} />
               <MenuItem icon={HelpCircle} title="Help Center & Terms" subtitle="Read app instructions and privacy policy" onPress={() => navigation.navigate('HelpAndTerms')} />
             </View>
@@ -570,6 +649,8 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.secChecklistCard}>
                   <View style={styles.secCheckRow}>{hasLength ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLength && styles.secCheckPassed]}>At least 8 characters</Text></View>
                   <View style={styles.secCheckRow}>{hasUppercase ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasUppercase && styles.secCheckPassed]}>At least one uppercase letter</Text></View>
+                  <View style={styles.secCheckRow}>{hasLowercase ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLowercase && styles.secCheckPassed]}>At least one lowercase letter</Text></View>
+                  <View style={styles.secCheckRow}>{hasNumber ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasNumber && styles.secCheckPassed]}>At least one number</Text></View>
                   <View style={styles.secCheckRow}>{hasSpecial ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasSpecial && styles.secCheckPassed]}>At least one special character</Text></View>
                 </View>
                 <View style={styles.secInputGroup}>
@@ -581,12 +662,13 @@ export default function ProfileScreen({ navigation }) {
                       {showConfirm ? <EyeOff size={18} color={colors.textSecondary} /> : <Eye size={18} color={colors.textSecondary} />}
                     </TouchableOpacity>
                   </View>
+                  {currentPassword.length > 0 && newPassword.length > 0 && currentPassword === newPassword && <Text style={[styles.matchIndicator, styles.matchFailed]}>New password must differ from current password.</Text>}
                   {confirmPassword.length > 0 && <Text style={[styles.matchIndicator, passwordsMatch ? styles.matchPassed : styles.matchFailed]}>{passwordsMatch ? 'Passwords match' : 'Passwords do not match'}</Text>}
                 </View>
               </ScrollView>
               <View style={styles.passwordSheetFooter}>
                 <TouchableOpacity style={styles.modalBtnOutline} disabled={loadingPwd} onPress={() => setShowPasswordModal(false)}><Text style={styles.modalBtnTextOutline}>Cancel</Text></TouchableOpacity>
-                <TouchableOpacity style={[styles.modalBtnFill, (!currentPassword || !newPassword || !confirmPassword || !hasLength || !hasUppercase || !hasSpecial || !passwordsMatch || loadingPwd) && styles.disabledButton]} disabled={!currentPassword || !newPassword || !confirmPassword || !hasLength || !hasUppercase || !hasSpecial || !passwordsMatch || loadingPwd} onPress={handleUpdatePassword}>
+                <TouchableOpacity style={[styles.modalBtnFill, !canUpdatePassword && styles.disabledButton]} disabled={!canUpdatePassword} onPress={handleUpdatePassword}>
                   {loadingPwd ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={styles.modalBtnTextFill}>Update Password</Text>}
                 </TouchableOpacity>
               </View>
@@ -656,6 +738,9 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   eyeButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   passwordSheetFooter: { flexDirection: 'row', gap: 12, padding: 16, borderTopWidth: 1, borderTopColor: isLight ? '#E2E8F0' : colors.border, backgroundColor: isLight ? '#FFFFFF' : colors.surface },
   disabledButton: { opacity: 0.45 },
+  matchIndicator: { fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginTop: 8 },
+  matchPassed: { color: isLight ? '#047857' : '#6EE7B7' },
+  matchFailed: { color: isLight ? '#DC2626' : '#FCA5A5' },
   secInputGroup: { marginBottom: 16 },
   secInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: isLight ? '#F8FAFC' : colors.background, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border, borderRadius: 16, overflow: 'hidden' },
   secInput: { flex: 1, paddingVertical: 14, paddingHorizontal: 12, fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: isLight ? '#0F172A' : colors.textPrimary },
