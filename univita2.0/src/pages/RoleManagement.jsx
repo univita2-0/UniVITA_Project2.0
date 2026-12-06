@@ -8,7 +8,8 @@ import {
   UserCheck,
   ChevronLeft,
   ChevronRight,
-  ShieldAlert
+  ShieldAlert,
+  X, AlertTriangle
 } from 'lucide-react';
 import { API_BASE } from '../api';
 import { getUserRole, decodeJwtPayload } from '../permissions';
@@ -42,6 +43,7 @@ const RoleManagement = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(null);
+  const [pendingRoleChange, setPendingRoleChange] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [accountTab, setAccountTab] = useState('active');
@@ -109,18 +111,22 @@ const RoleManagement = () => {
       toast.error('Role changes require active employment and an active or pending-role account.');
       return;
     }
-    const getLabel = value => ROLE_OPTIONS.find(option => option.value === value)?.label || 'Not Specified';
-    const different = target.requested_role && target.requested_role !== newRole;
-    const confirmationMessage = [
-      `Employee: ${target.full_name}`,
-      `Requested by HR: ${getLabel(target.requested_role)}`,
-      `Current role: ${target.role ? getLabel(target.role) : 'Unassigned'}`,
-      `Selected role: ${getLabel(newRole)}`,
-      '',
-      different ? 'Warning: the selected role differs from HR’s recommendation.' : 'This applies the selected access level.',
-      'Confirm role assignment?'
-    ].join('\n');
-    if (!window.confirm(confirmationMessage)) return;
+    // Display a formal confirmation before changing any access privileges.
+    setPendingRoleChange({ userId, newRole, target });
+  };
+
+  const confirmRoleChange = async () => {
+    if (!pendingRoleChange || !isAdmin || updating !== null) return;
+    const { userId, newRole, target } = pendingRoleChange;
+    // Revalidate account state before executing the confirmed action.
+    const latest = users.find(u => String(u.id) === String(userId));
+    if (!latest || String(userId) === String(currentUserId) || latest.role === newRole ||
+        latest.employment_status !== 'active' ||
+        !['active', 'pending_role'].includes(latest.account_status)) {
+      setPendingRoleChange(null);
+      toast.error('This role assignment is no longer available. Refresh the directory.');
+      return;
+    }
     setUpdating(userId);
 
     try {
@@ -129,7 +135,8 @@ const RoleManagement = () => {
       if (res.data.success || res.status === 200) {
         // Refresh: first role assignment also activates a pending-role account on the backend.
         await fetchUsers();
-        toast.success(`Role updated for ${users.find(u => u.id === userId)?.full_name}`);
+        setPendingRoleChange(null);
+        toast.success(`Role updated for ${target.full_name}`);
       }
     } catch (err) {
       const errorMsg = err.response?.data?.message || err.response?.data?.error || 'Role update failed.';
@@ -423,6 +430,41 @@ const RoleManagement = () => {
           </div>
         )}
       </div>
+      {pendingRoleChange && (
+        <div className="rm-confirm-overlay" onMouseDown={event => {
+          if (event.target === event.currentTarget && updating === null) setPendingRoleChange(null);
+        }}>
+          <section className="rm-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="rm-confirm-title" aria-describedby="rm-confirm-description">
+            <header className="rm-confirm-header">
+              <div>
+                <h2 id="rm-confirm-title">Confirm Role Assignment</h2>
+                <p id="rm-confirm-description">Review the access change before applying it.</p>
+              </div>
+              <button type="button" className="rm-confirm-close" aria-label="Close confirmation" disabled={updating !== null} onClick={() => setPendingRoleChange(null)}><X size={18} /></button>
+            </header>
+            <div className="rm-confirm-body">
+              <div className="rm-confirm-person">
+                <strong>{pendingRoleChange.target.full_name}</strong>
+                <span>{pendingRoleChange.target.employee_id || '—'} · {pendingRoleChange.target.email || '—'}</span>
+              </div>
+              <dl className="rm-confirm-details">
+                <div><dt>HR Recommended Role</dt><dd>{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.target.requested_role)?.label || 'Not Specified'}</dd></div>
+                <div><dt>Current Role</dt><dd>{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.target.role)?.label || 'Unassigned'}</dd></div>
+                <div><dt>New Role</dt><dd className="rm-confirm-new-role">{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.newRole)?.label}</dd></div>
+              </dl>
+              {pendingRoleChange.target.requested_role && pendingRoleChange.target.requested_role !== pendingRoleChange.newRole ? (
+                <div className="rm-confirm-warning" role="status"><AlertTriangle size={17} /><span>The selected role differs from HR's recommendation. Confirm that the access level is appropriate.</span></div>
+              ) : (
+                <p className="rm-confirm-note">Confirming will apply the selected system access level. A first role assignment may activate the account.</p>
+              )}
+            </div>
+            <footer className="rm-confirm-footer">
+              <button type="button" className="rm-confirm-cancel" disabled={updating !== null} onClick={() => setPendingRoleChange(null)}>Cancel</button>
+              <button type="button" className="rm-confirm-submit" disabled={updating !== null} onClick={confirmRoleChange}>{updating !== null ? 'Applying…' : 'Confirm Assignment'}</button>
+            </footer>
+          </section>
+        </div>
+      )}
     </div>
   );
 };

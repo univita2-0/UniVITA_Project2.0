@@ -226,6 +226,7 @@ const LocationsManagement = () => {
       {canWrite && (
         <div className="expert-header facility-header-actions">
           <button className="expert-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+          <Plus size={16} aria-hidden="true" />
             Register New Location
           </button>
         </div>

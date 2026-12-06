@@ -167,6 +167,7 @@ const ProgramManagement = () => {
       {canWrite && (
         <div className="cm-header facility-header-actions">
           <button className="cm-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+            <Plus size={16} aria-hidden="true" />
             Add New Program
           </button>
         </div>

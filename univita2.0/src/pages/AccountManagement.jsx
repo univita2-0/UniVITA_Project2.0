@@ -381,15 +381,27 @@ const AccountManagement = () => {
 
     try {
       if (activeModal === 'provision') {
-        await axios.post(
+        const response = await axios.post(
           `${API_BASE}/accounts/${selectedAccount.id}/provision`,
           { password },
           getAuthHeaders()
         );
 
-        toast.success(
-          'Credentials provisioned. Assign a role from Role Management to activate login.'
+        if (response.data?.emailSent === false) {
+          toast.warning('Credentials saved, but email was NOT sent. Use Regenerate & Email Credentials to retry.', { autoClose: 10000 });
+        } else {
+          toast.success('Credentials provisioned. Email accepted by provider. Assign a role in Role Management.');
+        }
+      } else if (activeModal === 'resend') {
+        const response = await axios.post(
+          `${API_BASE}/accounts/${selectedAccount.id}/resend-credentials`,
+          { password }, getAuthHeaders()
         );
+        if (response.data?.emailSent === false) {
+          toast.warning('New credentials saved, but the email was NOT sent. Retry or contact the administrator.', { autoClose: 10000 });
+        } else {
+          toast.success('New temporary credentials accepted by email provider. Previous password invalidated.');
+        }
       } else if (activeModal === 'reset') {
         await axios.put(
           `${API_BASE}/users/${selectedAccount.id}/reset-password`,
@@ -648,6 +660,13 @@ const AccountManagement = () => {
                                 </button>
                               )}
 
+                            {isAdmin && activeEmployment && accountStatus === 'pending_role' && (
+                              <button type="button" role="menuitem" disabled={isBusy}
+                                onClick={() => openModal(account, 'resend')}>
+                                <KeyRound size={15} /> Regenerate & Email Credentials
+                              </button>
+                            )}
+
                             {isAdmin && activeEmployment && !isSelf &&
                               ['active', 'deactivated'].includes(accountStatus) && (
                                 <button
@@ -740,6 +759,8 @@ const AccountManagement = () => {
                 <h2>
                   {activeModal === 'provision'
                     ? 'Provision Account'
+                    : activeModal === 'resend'
+                      ? 'Regenerate & Email Credentials'
                     : activeModal === 'reset'
                       ? 'Reset Account Password'
                       : 'Account Details'}
@@ -782,20 +803,22 @@ const AccountManagement = () => {
                 <>
                   <p className="ac4-hint">
                     {activeModal === 'provision'
-                      ? 'Enter credentials for this employee. Role assignment in Role Management is required to enable login.'
-                      : 'Set a replacement password. The employee record and assigned role will be preserved.'}
+                      ? 'Generate credentials for this employee. They will be emailed after provisioning; assign a role to enable sign-in.'
+                      : activeModal === 'resend'
+                        ? 'Generate a new temporary password. The previous password will be invalidated and an email will be sent.'
+                        : 'Set a replacement password. The employee record and assigned role will be preserved.'}
                   </p>
 
-                  {activeModal === 'provision' && (
+                  {['provision', 'resend'].includes(activeModal) && (
                     <div className="ac4-generate-row">
                       <button type="button" className="ac4-button" disabled={busyId !== null} onClick={handleGeneratePassword}>
                         <KeyRound size={15} /> Generate Temporary Password
                       </button>
                     </div>
                   )}
-                  {activeModal === 'provision' && (
+                  {['provision', 'resend'].includes(activeModal) && (
                     <small className="ac4-temporary-hint">
-                      Format: Hctunivita + employee ID digits + ! + 12 random characters. Share credentials through an approved secure channel.
+                      Format: Hctunivita + employee ID digits + ! + 12 random characters. The system will attempt to email these credentials to the employee. The temporary-password period lasts seven calendar days.
                     </small>
                   )}
                   <label className="ac4-field">
@@ -857,7 +880,9 @@ const AccountManagement = () => {
                     ? 'Saving…'
                     : activeModal === 'provision'
                       ? 'Provision Account'
-                      : 'Reset Password'}
+                      : activeModal === 'resend'
+                        ? 'Regenerate & Email'
+                        : 'Reset Password'}
                 </button>
               )}
             </footer>

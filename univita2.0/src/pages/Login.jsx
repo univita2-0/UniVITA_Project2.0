@@ -16,6 +16,8 @@ const Login = ({ onBack }) => {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [firstLoginError, setFirstLoginError] = useState('');
   
   // Steps: 'login' | 'otp' | 'forgot-password' | 'reset-otp' | 'reset-new-password'
   const [step, setStep] = useState('login'); 
@@ -316,20 +318,21 @@ const handleVerifyOtp = async (e) => {
   const handleFirstLoginPasswordChange = async (event) => {
     event.preventDefault();
     if (!firstLoginToken) {
-      toast.error('Password setup expired. Please sign in again.');
+      setFirstLoginError('Password setup expired. Please sign in again.');
       setStep('login');
       return;
     }
     if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) ||
     !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword) ||
     !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
-  toast.warning('Use at least 8 characters with uppercase, lowercase, number and special character.');
+  setFirstLoginError('Minimum 8 characters with uppercase, lowercase, a number and a special character.');
   return;
 }
     if (newPassword !== confirmPassword) {
-      toast.warning('Passwords do not match.');
+      setFirstLoginError('Confirmation password does not match.');
       return;
     }
+    setFirstLoginError('');
     setOtpLoading(true);
     try {
       const response = await fetch(`${API_BASE}/auth/first-login-password`, {
@@ -342,7 +345,7 @@ const handleVerifyOtp = async (e) => {
       });
       const data = await response.json();
       if (!response.ok || !data?.success) {
-        toast.error(data?.message || 'Could not update your password.');
+        setFirstLoginError(data?.message || 'Could not update your password.');
         return;
       }
       setFirstLoginToken('');
@@ -353,7 +356,7 @@ const handleVerifyOtp = async (e) => {
       setStep('login');
       toast.success('Password created. Sign in again with your new password.');
     } catch (error) {
-      toast.error('Unable to update password. Check your connection.');
+      setFirstLoginError('Unable to update password. Check your connection.');
     } finally {
       setOtpLoading(false);
     }
@@ -656,7 +659,7 @@ const handleResendOtp = async () => {
           <div className="cl-form">
             <div className="cl-instruction">
               <h4>Create Your Personal Password</h4>
-              <p>Your temporary password must be replaced before UniVITA access is enabled. You will sign in again afterward.</p>
+              <p>Your seven-day temporary password period has ended. Create a personal password to continue using UniVITA.</p>
             </div>
             <form onSubmit={handleFirstLoginPasswordChange} className="cl-step-form">
               <div className="cl-form-group">
@@ -665,7 +668,7 @@ const handleResendOtp = async () => {
                   <Lock size={18} className="cl-input-icon" />
                   <input id="first-login-web-password" autoComplete="new-password"
                     type={showNewPassword ? 'text' : 'password'} className="cl-input"
-                    value={newPassword} onChange={e => setNewPassword(e.target.value)}
+                    value={newPassword} onChange={e => { setNewPassword(e.target.value); setFirstLoginError(''); }}
                     minLength={8} required placeholder="Create a personal password" />
                   <button type="button" className="cl-eye-btn"
                     aria-label={showNewPassword ? 'Hide password' : 'Show password'}
@@ -679,17 +682,24 @@ const handleResendOtp = async () => {
                 <div className="cl-input-wrap">
                   <KeyRound size={18} className="cl-input-icon" />
                   <input id="first-login-web-confirm" autoComplete="new-password"
-                    type={showNewPassword ? 'text' : 'password'} className="cl-input"
-                    value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)}
+                    type={showConfirmPassword ? 'text' : 'password'} className="cl-input"
+                    value={confirmPassword} onChange={e => { setConfirmPassword(e.target.value); setFirstLoginError(''); }}
                     minLength={8} required placeholder="Repeat new password" />
+                  <button type="button" className="cl-eye-btn"
+                    aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
+                    onClick={() => setShowConfirmPassword(value => !value)}>
+                    {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
               </div>
               <p className="cl-password-policy">
   Minimum 8 characters, with uppercase, lowercase, number, and special character.
   Do not reuse your temporary password.
 </p>
+              {confirmPassword && confirmPassword !== newPassword && <p className="cl-password-error" role="alert">Confirmation password does not match.</p>}
+              {firstLoginError && <p className="cl-password-error" role="alert">{firstLoginError}</p>}
               <button type="submit" className="cl-btn-primary"
-                disabled={otpLoading || newPassword.length < 8 || newPassword !== confirmPassword}>
+                disabled={otpLoading}>
                 {otpLoading ? 'Updating password...' : 'Set Password'}
               </button>
               <button type="button" className="cl-btn-secondary"

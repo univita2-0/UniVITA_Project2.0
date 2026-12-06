@@ -284,12 +284,18 @@ const JobPostings = () => {
     }
     setSaving(true);
     try {
-      await axios.put(`${API_BASE}/applicants/${applicantId}`,
+      const response = await axios.put(`${API_BASE}/applicants/${applicantId}`,
         { status: newStatus, decision_reason: reason.trim() || null }, getAuthHeaders());
       await refreshApplicant(applicantId);
       setShowCandidateDecision(false);
       setCandidateDecisionReason('');
-      toast.success(`Candidate status updated to ${newStatus}.`);
+      if (['hired', 'rejected'].includes(newStatus) && response.data?.emailSent === false) {
+        toast.warning('Candidate status saved, but notification email was not sent. Contact the applicant.');
+      } else if (['hired', 'rejected'].includes(newStatus) && response.data?.emailSent === true) {
+        toast.success(`Candidate status updated to ${newStatus}. Email accepted by provider.`);
+      } else {
+        toast.success(`Candidate status updated to ${newStatus}.`);
+      }
     } catch (err) {
       toast.error(getRecruitmentError(err, 'Failed to update candidate status.'));
     } finally {

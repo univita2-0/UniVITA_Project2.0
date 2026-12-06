@@ -66,6 +66,7 @@ export default function ProfileScreen({ navigation }) {
   
   const [loading, setLoading] = useState(false);
   const [expiryInfo, setExpiryInfo] = useState({ days: null, estimated: false, disabled: false });
+  const [temporaryPasswordActive, setTemporaryPasswordActive] = useState(false);
   const [userData, setUserData] = useState({ id: '', name: 'Loading...', email: '', role: '' });
   
   // Profile Picture States
@@ -190,9 +191,11 @@ export default function ProfileScreen({ navigation }) {
 
           // Show verified expiry when available; clearly mark legacy estimates.
           setExpiryInfo(getPasswordExpiryInfo(freshUser));
+          setTemporaryPasswordActive(Number(freshUser.must_change_password) === 1);
         } catch (error) {
           console.log("Profile fetch error:", error);
           setExpiryInfo({ days: null, estimated: false, disabled: false });
+          setTemporaryPasswordActive(false);
           const id = await AsyncStorage.getItem('user_id');
           const name = await AsyncStorage.getItem('user_name');
           const email = await AsyncStorage.getItem('user_email');
@@ -402,8 +405,8 @@ export default function ProfileScreen({ navigation }) {
                   : expiryInfo.days === null
                     ? 'Password expiration date unavailable'
                     : expiryInfo.days === 0
-                      ? 'Password expired — update required'
-                      : `${expiryInfo.estimated ? 'Estimated · ' : ''}Password expires in ${expiryInfo.days} ${expiryInfo.days === 1 ? 'day' : 'days'}`}
+                      ? (temporaryPasswordActive ? 'Temporary password expired — change required' : 'Password expired — update required')
+                      : `${expiryInfo.estimated ? 'Estimated · ' : ''}${temporaryPasswordActive ? 'Temporary password' : 'Password'} expires in ${expiryInfo.days} ${expiryInfo.days === 1 ? 'day' : 'days'}`}
               </Text>
             </View>
           </View>

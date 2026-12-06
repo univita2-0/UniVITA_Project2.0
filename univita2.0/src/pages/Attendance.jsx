@@ -480,6 +480,207 @@ const statCards = view === 'daily'
     ? currentDate.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
     : currentDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long' });
 
+  // Print a standalone report instead of printing the full SPA layout.
+  // The current page's layout and global @media print rules can otherwise
+  // hide the Attendance component and produce a blank print preview.
+  const handlePrintReport = () => {
+    if (loading || fetchError) return;
+
+    // Open synchronously from the click so popup blockers don't reject it.
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      window.alert('The report preview was blocked. Allow pop-ups for this site and try Print Report again.');
+      return;
+    }
+
+    const escapeHtml = (value) => String(value ?? '—').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+
+    const daily = view === 'daily';
+    const heading = daily ? 'Daily Attendance Report' : 'Monthly Attendance Summary';
+    const columns = daily
+      ? ['Employee', 'Employee ID', 'Status', 'Time In', 'Time Out', 'Total Hours']
+      : ['Employee', 'Employee ID', 'Working Days', 'Present', 'Absent', 'Late'];
+    const rows = filteredData.map(row => {
+      const cells = daily
+        ? [row.full_name, row.employee_id, row.status,
+           formatTo12Hour(row.time_in), formatTo12Hour(row.time_out),
+           `${Number(row.total_hours || 0).toFixed(2)} hrs${hasStoredHoursDiscrepancy(row) ? ' (Review)' : ''}`]
+        : [row.full_name, row.employee_id, row.total_working,
+           row.present_days, row.absent_days, row.late_days];
+      return `<tr>${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
+    }).join('');
+
+    const reportStats = daily
+      ? filteredData.reduce((totals, record) => {
+          if (isApprovedFullLeave(record)) return totals;
+          const status = String(record.status || '').toLowerCase();
+          if (status === 'present') totals.present++;
+          else if (status === 'absent') totals.absent++;
+          else if (status === 'late') totals.late++;
+          if (Number(record.total_hours) > 8) totals.overtime++;
+          return totals;
+        }, { present: 0, absent: 0, late: 0, overtime: 0 })
+      : filteredData.reduce((totals, record) => ({
+          present: totals.present + Number(record.present_days || 0),
+          absent: totals.absent + Number(record.absent_days || 0),
+          late: totals.late + Number(record.late_days || 0),
+          overtime: totals.overtime + Number(record.overtime_days || 0)
+        }), { present: 0, absent: 0, late: 0, overtime: 0 });
+
+    const generatedAt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Manila', year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true
+    }).format(new Date());
+    const statusLabel = daily && statusFilter !== 'All Status'
+      ? ` | Status: ${statusFilter}` : '';
+    const searchLabel = searchTerm.trim() ? ` | Search: ${searchTerm.trim()}` : '';
+
+    // The report is a printable A4 document in both browser preview and print.
+    // Printing remains an explicit user action so HR can review the figures.
+    const metrics = [
+      ['Employees', filteredData.length],
+      ['Present', reportStats.present],
+      ['Absent', reportStats.absent],
+      ['Late', reportStats.late],
+      ['Recorded shifts over 8h', reportStats.overtime]
+    ];
+    const visibleFilters = [
+      daily && statusFilter !== 'All Status' ? `Status: ${statusFilter}` : null,
+      searchTerm.trim() ? `Search: ${searchTerm.trim()}` : null
+    ].filter(Boolean).join(' · ');
+    // Use the selected month, not the day the user printed the report.
+    const monthlyStart = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+    const monthlyEnd = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0);
+    const monthRange = `${monthlyStart.toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}–${monthlyEnd.toLocaleDateString('en-US', { day: 'numeric', year: 'numeric' })}`;
+
+    const markup = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(heading)} - UniVITA</title>
+  <style>
+    @page { size: A4 portrait; margin: 15mm; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { background: #e9eef2; }
+    body { margin: 0; color: #15293c; background: #e9eef2; font: 11px/1.5 Arial, Helvetica, sans-serif; }
+    .print-toolbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
+      justify-content: space-between; gap: 12px; padding: 12px max(16px, calc((100vw - 840px)/2));
+      background: #fff; border-bottom: 1px solid #dbe4ea; }
+    .print-toolbar .toolbar-text { color: #64748b; font-size: 12px; }
+    .toolbar-actions { display: flex; align-items: center; gap: 8px; }
+    .print-toolbar button { padding: 9px 16px; min-height: 36px; font: 600 12px Arial, sans-serif;
+      border-radius: 5px; cursor: pointer; }
+    #uv-print-now { background: #0f766e; color: white; border: 1px solid #0f766e; }
+    #uv-close { background: white; color: #334155; border: 1px solid #cbd5e1; }
+    .sheet { width: 210mm; min-height: 297mm; margin: 24px auto; padding: 18mm;
+      background: white; box-shadow: 0 6px 25px rgba(15, 23, 42, .12); }
+    .document-header { display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 16px; border-bottom: 2px solid #0f766e; padding-bottom: 12px; }
+    .brand { font-size: 19px; font-weight: 800; letter-spacing: -.4px; line-height: 1.2; }
+    .brand span { color: #0d9488; }
+    .subbrand { margin-top: 4px; color: #64748b; font-size: 9px; letter-spacing: .07em; }
+    .header-right { max-width: 42%; text-align: right; color: #536579; font-size: 9px; }
+    .document-title { padding: 18px 0 14px; text-align: center; }
+    h1 { margin: 0 0 5px; color: #12283b; font-size: 16px; letter-spacing: .025em; }
+    .period { color: #586e80; font-size: 10px; }
+    .filters { color: #64748b; font-size: 9px; margin-top: 5px; }
+    .summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 4px 0 20px; }
+    .metric { border: 1px solid #dbe5eb; border-radius: 4px; padding: 9px 7px; min-width: 0; }
+    .metric strong { display: block; font-size: 16px; line-height: 1.1; color: #142435; }
+    .metric span { display: block; margin-top: 5px; font-size: 8px; line-height: 1.3; color: #607388; }
+    .section-title { margin: 0 0 8px; font-size: 11px; font-weight: 700; color: #23394b; }
+    table { width: 100%; border-collapse: collapse; font-size: 9px; }
+    thead { display: table-header-group; }
+    th { background: #eef3f6; color: #43566b; text-align: left; text-transform: uppercase;
+      font-size: 8px; letter-spacing: .025em; }
+    td, th { padding: 8px 6px; border-bottom: 1px solid #e3eaf0; vertical-align: top; overflow-wrap: anywhere; }
+    td:nth-child(n+3), th:nth-child(n+3) { text-align: center; }
+    td:first-child { font-weight: 600; }
+    tbody tr:nth-child(even) { background: #fbfcfd; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    .empty { color: #64748b; font-weight: 400 !important; text-align: center !important; padding: 18px 10px; }
+    .note { margin: 14px 0 0; color: #64748b; font-size: 8.5px; line-height: 1.55; }
+    .signatures { display: flex; justify-content: space-between; gap: 25px; margin-top: 46px; }
+    .signature { width: 45%; border-top: 1px solid #94a3b8; padding-top: 6px; color: #64748b; font-size: 9px; }
+    .document-footer { margin-top: 25px; padding-top: 10px; border-top: 1px solid #e2e8f0;
+      color: #8190a0; font-size: 8.5px; text-align: center; }
+    @media (max-width: 850px) {
+      .sheet { width: 100%; min-height: 0; margin: 0 auto; padding: 20px; box-shadow: none; }
+      .print-toolbar { padding: 12px 16px; }
+      .print-toolbar .toolbar-text { display: none; }
+    }
+    @media print {
+      html, body { background: white !important; }
+      body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .print-toolbar { display: none !important; }
+      .sheet { width: auto; min-height: 0; padding: 0; margin: 0; box-shadow: none; }
+      .signatures, .document-footer { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-toolbar">
+    <span class="toolbar-text">Review the report before printing or saving as PDF.</span>
+    <div class="toolbar-actions">
+      <button type="button" id="uv-close">Close</button>
+      <button type="button" id="uv-print-now">Print Report</button>
+    </div>
+  </div>
+  <main class="sheet">
+    <header class="document-header">
+      <div><div class="brand">Uni<span>VITA</span></div>
+        <div class="subbrand">HCT ACADEMY · ADMINISTRATION PORTAL</div>
+      </div>
+      <div class="header-right">ATTENDANCE MANAGEMENT<br />
+        Generated: ${escapeHtml(generatedAt)} (PHT)<br />
+        ${filteredData.length} record${filteredData.length === 1 ? '' : 's'}
+      </div>
+    </header>
+    <div class="document-title">
+      <h1>${escapeHtml(heading.toUpperCase())}</h1>
+      <div class="period">Reporting Period: ${escapeHtml(daily ? periodLabel : monthRange)}</div>
+      ${visibleFilters ? `<div class="filters">${escapeHtml(visibleFilters)}</div>` : ''}
+    </div>
+    <section class="summary" aria-label="Report summary">
+      ${metrics.map(([label, value]) => `<div class="metric"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`).join('')}
+    </section>
+    <h2 class="section-title">${daily ? 'Daily Attendance Records' : 'Monthly Employee Summary'}</h2>
+    <table>
+      <thead><tr>${columns.map(col => `<th>${escapeHtml(col)}</th>`).join('')}</tr></thead>
+      <tbody>${rows || `<tr><td class="empty" colspan="${columns.length}">No matching records for this report.</td></tr>`}</tbody>
+    </table>
+    <p class="note">Attendance information is based on the selected report period and active filters. Shifts over eight hours do not automatically qualify as approved overtime. Records flagged for hours review must be verified before payroll processing.</p>
+    <div class="signatures">
+      <div class="signature">Prepared by / HR Personnel</div>
+      <div class="signature">Date Generated: ${escapeHtml(generatedAt)} (PHT)</div>
+    </div>
+    <footer class="document-footer">UniVITA · HCT Academy · System-Generated Attendance Report</footer>
+  </main>
+</body></html>`;
+
+    try {
+      printWindow.document.open();
+      printWindow.document.write(markup);
+      printWindow.document.close();
+      printWindow.document.getElementById('uv-print-now').addEventListener('click', () => {
+        printWindow.focus();
+        printWindow.print();
+      });
+      printWindow.document.getElementById('uv-close').addEventListener('click', () => {
+        printWindow.close();
+      });
+      printWindow.focus();
+    } catch (error) {
+      console.error('Unable to prepare attendance report:', error);
+      printWindow.close();
+      window.alert('Unable to prepare the attendance report. Please try again.');
+    }
+  };
+
+
   return (
     <div className="att-container">
       <header className="att-header-row">
@@ -491,7 +692,7 @@ const statCards = view === 'daily'
           <button type="button" className="att-btn-neutral" onClick={retryFetch} disabled={loading}>
             <RefreshCw size={16} className={loading ? 'att-spinning' : ''} /> Refresh
           </button>
-          {attendanceTab === 'records' && <button type="button" className="att-btn-export" onClick={() => window.print()}>
+          {attendanceTab === 'records' && <button type="button" className="att-btn-export" onClick={handlePrintReport} disabled={loading || !!fetchError}>
             <Printer size={16} /> Print Report
           </button>}
         </div>

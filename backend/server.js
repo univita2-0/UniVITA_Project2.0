@@ -184,6 +184,144 @@ const recentAlertsCache = new Set();
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 
+const TEMPORARY_PASSWORD_GRACE_DAYS = 7;
+
+
+function isValidUniVitaPassword(password) {
+  return (
+    typeof password === 'string' &&
+    password.length >= 8 &&
+    /[A-Z]/.test(password) &&
+    /[a-z]/.test(password) &&
+    /[0-9]/.test(password) &&
+    /[!@#$%^&*(),.?":{}|<>]/.test(password)
+  );
+}
+
+
+// Current Philippine calendar date.
+function phTodayISO() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+}
+
+
+function temporaryPasswordDeadline(lastChanged) {
+  if (
+    typeof lastChanged !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(lastChanged)
+  ) {
+    return null;
+  }
+
+  const date = new Date(`${lastChanged}T00:00:00.000Z`);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  date.setUTCDate(
+    date.getUTCDate() + TEMPORARY_PASSWORD_GRACE_DAYS
+  );
+
+  return date.toISOString().slice(0, 10);
+}
+
+
+// Check whether password replacement is mandatory.
+function isTemporaryPasswordDue(user) {
+  if (Number(user?.must_change_password) !== 1) {
+    return false;
+  }
+
+  const deadline = temporaryPasswordDeadline(
+    user.temporary_password_issued_date
+  );
+
+  // Require setup if the provisioning date is unavailable.
+  return !deadline || phTodayISO() >= deadline;
+}
+
+// Send email using the configured email provider.
+// emailSent means provider acceptance, not confirmed inbox delivery.
+async function sendUniVitaAccountEmail({ to, subject, text }) {
+  const recipient = String(to || '').trim().toLowerCase();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return {
+      emailSent: false,
+      error: 'Invalid recipient address.'
+    };
+  }
+
+  const errors = [];
+
+  // Primary: configured Gmail SMTP account.
+  if (process.env.MAIL_USER && process.env.MAIL_PASS) {
+    try {
+      const result = await transporter.sendMail({
+        from: process.env.MAIL_USER,
+        to: recipient,
+        subject,
+        text
+      });
+
+      const accepted = (result.accepted || []).some(
+        address =>
+          String(address).toLowerCase() === recipient
+      );
+
+      if (accepted) {
+        return { emailSent: true, provider: 'smtp' };
+      }
+
+      throw new Error('Recipient was not accepted by SMTP.');
+    } catch (error) {
+      errors.push(`SMTP: ${error.message}`);
+    }
+  }
+
+  // Fallback: Resend.
+  if (process.env.RESEND_API_KEY) {
+    try {
+      const { data, error } = await resend.emails.send({
+        from: 'UniVITA HCT Academy <no-reply@univitahct.tech>',
+        to: [recipient],
+        subject,
+        text
+      });
+
+      if (error || !data?.id) {
+        throw new Error(
+          error?.message || 'Provider did not return a message ID.'
+        );
+      }
+
+      return { emailSent: true, provider: 'resend' };
+    } catch (error) {
+      errors.push(`Resend: ${error.message}`);
+    }
+  }
+
+  // Never log the password or complete email body.
+  console.error('[UNIVITA MAIL] Message was not accepted:', {
+    to: recipient,
+    subject,
+    errors
+  });
+
+  return {
+    emailSent: false,
+    error: 'No email provider accepted the message.'
+  };
+}
+
+
+
 // CONFIGURATION (from .env)
 
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -672,12 +810,20 @@ function authenticateToken(req, res, next) {
 
     try {
       const [rows] = await db.promise().query(
-        `SELECT id, role, status, employment_status,
-        must_change_password
- FROM users
- WHERE id = ?
- LIMIT 1`, [session.id]
-      );
+  `SELECT
+     id,
+     role,
+     status,
+     employment_status,
+     must_change_password,
+password_last_changed,
+DATE_FORMAT(password_last_changed, '%Y-%m-%d')
+  AS temporary_password_issued_date
+FROM users
+   WHERE id = ?
+   LIMIT 1`,
+  [session.id]
+);
       const account = rows[0];
       if (!account || account.status !== 'active' || account.employment_status !== 'active') {
         return res.status(401).json({ success: false, message: 'Account is inactive or no longer available. Please sign in again.' });
@@ -685,15 +831,17 @@ function authenticateToken(req, res, next) {
       if (account.role !== session.role) {
         return res.status(401).json({ success: false, message: 'Account permissions have changed. Please sign in again.' });
       }
-      if (Number(account.must_change_password) === 1) {
+      
+if (isTemporaryPasswordDue(account)) {
   return res.status(403).json({
     success: false,
     code: 'PASSWORD_CHANGE_REQUIRED',
     message:
-      'Your temporary password must be replaced. ' +
+      'Your seven-day temporary password period has ended. ' +
       'Please sign in again to complete password setup.'
   });
 }
+
       req.user = session;
       return next();
     } catch (databaseError) {
@@ -1284,10 +1432,12 @@ app.post(
     }
 
     db.query(
-      `SELECT *
-       FROM users
-       WHERE id = ? AND email = ? AND status = 'active'
-       LIMIT 1`,
+      `SELECT users.*,
+        DATE_FORMAT(password_last_changed, '%Y-%m-%d')
+          AS temporary_password_issued_date
+ FROM users
+ WHERE id = ? AND email = ? AND status = 'active'
+ LIMIT 1`,
       [req.pendingLogin.id, email],
       (err, results) => {
         if (err) {
@@ -1339,7 +1489,7 @@ app.post(
           });
         }
 
-if (Number(user.must_change_password) === 1) {
+if (isTemporaryPasswordDue(user)) {
   const passwordVersion = crypto
     .createHash('sha256')
     .update(String(user.password))
@@ -1356,12 +1506,16 @@ if (Number(user.must_change_password) === 1) {
     { expiresIn: '10m' }
   );
 
-  return res.json({
-    success: true,
-    requiresPasswordChange: true,
-    changeToken,
-    message: 'You must replace your temporary password.'
-  });
+  
+return res.json({
+  success: true,
+  requiresPasswordChange: true,
+  changeToken,
+  message:
+    'Your seven-day temporary password period has ended. ' +
+    'Create a personal password to continue.'
+});
+
 }
 
         const token = jwt.sign(
@@ -1552,12 +1706,7 @@ app.post('/api/auth/reset-password', otpLimiter, async (req, res) => {
   }
 
   // 2. Validate the password type and complexity
-  if (
-    typeof newPassword !== 'string' ||
-    newPassword.length < 8 ||
-    !/[A-Z]/.test(newPassword) ||
-    !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)
-  ) {
+  if (!isValidUniVitaPassword(newPassword)) {
     return res.status(400).json({
       success: false,
       message: 'Your password must be at least 8 characters long, contain 1 uppercase letter, and 1 special character.'
@@ -1677,14 +1826,7 @@ app.post(
 
     const newPassword = req.body?.newPassword;
 
-    if (
-  typeof newPassword !== 'string' ||
-  newPassword.length < 8 ||
-  !/[A-Z]/.test(newPassword) ||
-  !/[a-z]/.test(newPassword) ||
-  !/[0-9]/.test(newPassword) ||
-  !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)
-) {
+    if (!isValidUniVitaPassword(newPassword)) {
   return res.status(400).json({
     success: false,
     message:
@@ -1863,7 +2005,13 @@ app.post('/api/login', loginLimiter, async (req, res) => {
     }
   }
 
-  db.query("SELECT * FROM users WHERE email = ? AND status = 'active' AND employment_status = 'active'", [cleanEmail], async (err, results) => {
+  db.query(`SELECT users.*,
+        DATE_FORMAT(password_last_changed, '%Y-%m-%d')
+          AS temporary_password_issued_date
+ FROM users
+ WHERE email = ?
+   AND status = 'active'
+   AND employment_status = 'active'`, [cleanEmail], async (err, results) => {
     if (err) return res.status(500).json({ success: false, message: 'Database connection error.' });
     
     // 1. Email is incorrect or inactive:
@@ -1951,13 +2099,33 @@ const tempToken = jwt.sign(
   { expiresIn: '5m' }
 );
 
-    res.json({
+    
+res.json({
   success: true,
   message: 'Login successful.',
   requiresOtp: true,
+
+  temporaryPasswordDaysRemaining:
+    Number(user.must_change_password) === 1
+      ? Math.max(
+          0,
+          Math.ceil(
+            (
+              new Date(
+                `${temporaryPasswordDeadline(
+                  user.temporary_password_issued_date
+                ) || phTodayISO()}T00:00:00Z`
+              ).getTime() -
+              new Date(`${phTodayISO()}T00:00:00Z`).getTime()
+            ) / 86400000
+          )
+        )
+      : null,
+
   tempToken,
   email: user.email
 });
+
   });
 });
 
@@ -2014,7 +2182,7 @@ app.put('/api/users/:identifier/update-password', authenticateToken, verifyOwner
     return res.status(400).json({ success: false, message: 'Current and new passwords are required.' });
   }
   
-  if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
+  if (!isValidUniVitaPassword(newPassword)) {
     return res.status(400).json({ success: false, message: 'New password must be at least 8 characters, contain 1 uppercase letter, and 1 special character.' });
   }
 
@@ -2025,7 +2193,7 @@ app.put('/api/users/:identifier/update-password', authenticateToken, verifyOwner
     const user = results[0];
     let match = false;
     try {
-      match = await verifyAccountPassword(user, currentPassword.trim());
+      match = await verifyAccountPassword(user, currentPassword);
     } catch (passwordError) {
       console.error('Password verification error:', passwordError);
       return res.status(503).json({ success: false, message: 'Unable to verify credentials at this time.' });
@@ -2035,11 +2203,30 @@ app.put('/api/users/:identifier/update-password', authenticateToken, verifyOwner
     }
 
     try {
-      const hashedPassword = await bcrypt.hash(newPassword.trim(), 10);
-      db.query("UPDATE users SET password = ?, password_last_changed = CURRENT_DATE WHERE id = ?", [hashedPassword, user.id], (err) => {
-        if (err) return res.status(500).json({ success: false, message: "Failed to update password in database." });
-        res.json({ success: true, message: "Password updated successfully." });
+      const hashedPassword = await bcrypt.hash(newPassword, 12);
+      
+db.query(
+  `UPDATE users
+   SET password = ?,
+       password_last_changed = CURRENT_DATE,
+       must_change_password = 0
+   WHERE id = ?`,
+  [hashedPassword, user.id],
+  (err) => {
+    if (err) {
+      return res.status(500).json({
+        success: false,
+        message: 'Failed to update password in database.'
       });
+    }
+
+    return res.json({
+      success: true,
+      message: 'Password updated successfully.'
+    });
+  }
+);
+
     } catch (error) {
       res.status(500).json({ success: false, message: 'Error encrypting new password.' });
     }
@@ -2057,7 +2244,7 @@ app.put('/api/users/:id/reset-password', authenticateToken, async (req, res) => 
   const { newPassword } = req.body;
   const userId = req.params.id;
 
-  if (!newPassword || newPassword.trim().length < 8 || !/[A-Z]/.test(newPassword) || !/[!@#$%^&*(),.?":{}|<>]/.test(newPassword)) {
+  if (!isValidUniVitaPassword(newPassword)) {
     return res.status(400).json({ success: false, message: 'Password must be at least 8 characters, contain 1 uppercase letter, and 1 special character.' });
   }
   
@@ -2070,8 +2257,15 @@ app.put('/api/users/:id/reset-password', authenticateToken, async (req, res) => 
     if (String(req.user.id)===String(userId)) {
       return res.status(403).json({success:false,message:'Use your personal password-change flow for your own account.'});
     }
-    const hashedPassword = await bcrypt.hash(newPassword.trim(), 10);
-    db.query("UPDATE users SET password = ?, password_last_changed = CURRENT_DATE, must_change_password = 1 WHERE id = ?", [hashedPassword, userId], (err, result) => {
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    db.query(
+  `UPDATE users
+   SET password = ?,
+       password_last_changed = DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR),
+       must_change_password = 1
+   WHERE id = ?`,
+  [hashedPassword, userId],
+  (err, result) => {
       if (err) return res.status(500).json({ success: false, message: err.message });
       if (result.affectedRows === 0) return res.status(404).json({ success: false, message: 'User not found.' });
       
@@ -2846,11 +3040,20 @@ const [schedRows] = await connection.query(
     }
     const { place: schedulePlace, start_time: scheduledStartTime, end_time: scheduledEndTime } = schedRows[0];
 
-    // 🚨 STEP 2 & 3: Explicit Approved Leave Check & Half-Day Logic
-    const [leaveCheck] = await connection.query(
-      "SELECT duration FROM leave_requests WHERE (user_id = ? OR user_id = ?) AND request_date = ? AND status = 'Approved'",
-      [employee_id, userId, todayDate]
-    );
+    
+const [leaveCheck] = await connection.query(
+  `SELECT duration
+   FROM leave_requests
+   WHERE (user_id = ? OR user_id = ?)
+     AND request_date = ?
+     AND status = 'Approved'`,
+  [
+    String(employee_id),
+    String(userId),
+    todayDate
+  ]
+);
+
 
     if (leaveCheck.length > 0) {
       // Convert current PHT time (HH:mm:ss) to total minutes once
@@ -3057,15 +3260,23 @@ if (distance > schoolGeo.radius) {
        `${schedulePlace} (${parsedLat.toFixed(6)}, ${parsedLon.toFixed(6)})`]
     );
 
-    // 🚨 Auto-cancel pending leave if they clock in
-    await connection.query(
-      `UPDATE leave_requests 
-       SET status = 'Cancelled', 
-           admin_remarks = '[Auto-cancelled by system: Employee clocked in]',
-           reviewed_at = ?
-       WHERE (user_id = ? OR user_id = ?) AND request_date = ? AND status = 'Pending'`,
-      [getPHDateTime(), employee_id, userId, todayDate]
-    );
+    
+await connection.query(
+  `UPDATE leave_requests
+   SET status = 'Cancelled',
+       admin_remarks = '[Auto-cancelled by system: Employee clocked in]',
+       reviewed_at = ?
+   WHERE (user_id = ? OR user_id = ?)
+     AND request_date = ?
+     AND status = 'Pending'`,
+  [
+    getPHDateTime(),
+    String(employee_id),
+    String(userId),
+    todayDate
+  ]
+);
+
 
     await connection.query(
       `INSERT INTO instructor_location_tracking 
@@ -7046,13 +7257,12 @@ app.get('/api/accounts', authenticateToken, requireAction('accounts:view'), asyn
 app.post('/api/accounts/:id/provision', authenticateToken,
   requireAction('accounts:provision'), async(req,res) => {
   const password = req.body?.password;
-  if (typeof password !== 'string' || password.length < 8 ||
-      !/[A-Z]/.test(password) || !/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
+  if (!isValidUniVitaPassword(password)) {
     return res.status(400).json({success:false,message:'Password must be at least 8 characters, with an uppercase letter and special character.'});
   }
   try {
     const [rows] = await db.promise().query(
-      'SELECT id,email,password,role,status,employment_status FROM users WHERE id=? LIMIT 1',[req.params.id]);
+      'SELECT id,full_name,email,password,role,status,employment_status FROM users WHERE id=? LIMIT 1',[req.params.id]);
     if (!rows.length) return res.status(404).json({success:false,message:'Employee not found.'});
     const target=rows[0];
     if (target.employment_status !== 'active' || target.status !== 'not_provisioned' || target.password !== null || target.role !== null) {
@@ -7064,7 +7274,7 @@ app.post('/api/accounts/:id/provision', authenticateToken,
     const [result]=await db.promise().query(
       `UPDATE users
  SET password = ?,
-     password_last_changed = CURRENT_DATE,
+     password_last_changed = DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00')),
      must_change_password = 1,
      status = 'pending_role'
  WHERE id = ?
@@ -7073,11 +7283,281 @@ app.post('/api/accounts/:id/provision', authenticateToken,
    AND role IS NULL
    AND employment_status = 'active'`,
       [hash,target.id]);
-    if (result.affectedRows!==1) return res.status(409).json({success:false,message:'Account provisioning state changed. Reload and retry.'});
-    logAction(req.user.id,'PROVISION_ACCOUNT','user',target.id,req);
-    return res.json({success:true,account_status:'pending_role',message:'Credentials provisioned. Assign a role to enable login.'});
+    
+if (result.affectedRows !== 1) {
+  return res.status(409).json({
+    success: false,
+    message:
+      'Account provisioning state changed. Reload and retry.'
+  });
+}
+
+logAction(
+  req.user.id,
+  'PROVISION_ACCOUNT',
+  'user',
+  target.id,
+  req
+);
+
+
+
+let credentialEmail = { emailSent: false };
+
+try {
+  credentialEmail = await sendUniVitaAccountEmail({
+
+  to: target.email,
+  subject: 'Your UniVITA Temporary Account Credentials - HCT Academy',
+  text: [
+    `Dear ${target.full_name || 'Employee'},`,
+    '',
+    'Your UniVITA account has been successfully provisioned by the System Administrator.',
+    '',
+    'ACCOUNT CREDENTIALS',
+    '----------------------------------------',
+    `Registered Email: ${target.email}`,
+    `Temporary Password: ${password}`,
+    '',
+    'TEMPORARY PASSWORD POLICY',
+    '----------------------------------------',
+    'Your temporary password is valid for seven (7) days from the date of account provisioning.',
+    'You may use your temporary password during this period.',
+    'After seven days, you will be required to create a personal password before continuing to access UniVITA.',
+    '',
+    'Your personal password must meet the following requirements:',
+    '- At least 8 characters',
+    '- At least one uppercase letter',
+    '- At least one lowercase letter',
+    '- At least one number',
+    '- At least one special character',
+    '',
+    'ACCOUNT ACTIVATION',
+    '----------------------------------------',
+    'Your System Administrator must assign your account role before you can sign in.',
+    'If your account is not yet accessible, please contact HCT Academy Administration.',
+    '',
+    'DOWNLOAD THE UNIVITA INSTRUCTOR APP',
+    '----------------------------------------',
+    'For instructors using Android, download the UniVITA application using the link below:',
+    'https://github.com/univita2-0/UniVITA_Project2.0/releases/latest/download/UniVITA_Instructor_App_v1.2.0.apk',
+    '',
+    'SIGN-IN INSTRUCTIONS',
+    '----------------------------------------',
+    '1. Download and install the UniVITA Instructor App.',
+    '2. Open the application.',
+    '3. Enter your registered email and temporary password.',
+    '4. Complete the email OTP verification during sign-in.',
+    '5. Use your temporary password during the seven-day validity period.',
+    '6. When prompted after seven days, create your personal password.',
+    '7. Sign in again using your new personal password.',
+    '',
+    'IMPORTANT SECURITY REMINDERS',
+    '----------------------------------------',
+    'Do not share your temporary password or OTP verification codes with anyone.',
+    'If you did not expect this account or encounter difficulties signing in, please contact HCT Academy Administration.',
+    '',
+    'Thank you.',
+    '',
+    'Best regards,',
+    'HCT Academy Administration',
+    'UniVITA System'
+  
+  ].join('\n')
+  });
+
+} catch (emailError) {
+  console.error(
+    'Account provisioned, but credential email failed:',
+    emailError
+  );
+}
+
+
+return res.json({
+  success: true,
+  account_status: 'pending_role',
+  emailSent: credentialEmail.emailSent,
+
+  message: credentialEmail.emailSent
+    ? 'Credentials provisioned. Email accepted by provider. Assign a role to enable login.'
+    : 'Credentials provisioned, but the credential email was not sent. Contact the administrator; do not assume delivery.'
+});
+
   }catch(err){console.error('Provision account:',err);return res.status(500).json({success:false,message:'Account provisioning failed.'});}
 });
+
+
+app.post(
+  '/api/accounts/:id/resend-credentials',
+  authenticateToken,
+  requireAction('accounts:provision'),
+  async (req, res) => {
+    const password = req.body?.password;
+
+    if (!isValidUniVitaPassword(password)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Generate a password with at least eight characters, uppercase and lowercase letters, a number, and a special character.'
+      });
+    }
+
+    try {
+      const [rows] = await db.promise().query(
+        `SELECT id, full_name, email
+         FROM users
+         WHERE id = ?
+           AND status = 'pending_role'
+           AND role IS NULL
+           AND employment_status = 'active'
+           AND must_change_password = 1
+         LIMIT 1`,
+        [req.params.id]
+      );
+
+      if (!rows.length) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'This account is no longer eligible to regenerate provisioning credentials.'
+        });
+      }
+
+      const target = rows[0];
+
+      const hash = await bcrypt.hash(password, 12);
+
+      const [result] = await db.promise().query(
+        `UPDATE users
+         SET password = ?,
+             password_last_changed =
+               DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00')),
+             must_change_password = 1
+         WHERE id = ?
+           AND status = 'pending_role'
+           AND role IS NULL
+           AND employment_status = 'active'
+           AND must_change_password = 1`,
+        [hash, target.id]
+      );
+
+      if (result.affectedRows !== 1) {
+        return res.status(409).json({
+          success: false,
+          message:
+            'Account state changed. Refresh and retry.'
+        });
+      }
+
+      logAction(
+        req.user.id,
+        'REGENERATE_PROVISIONING_CREDENTIALS',
+        'user',
+        target.id,
+        req
+      );
+
+      
+let emailResult = { emailSent: false };
+
+try {
+  emailResult = await sendUniVitaAccountEmail({
+  to: target.email,
+  subject: 'Updated UniVITA Temporary Account Credentials - HCT Academy',
+  text: [
+    `Dear ${target.full_name || 'Employee'},`,
+    '',
+    'Your UniVITA temporary account credentials have been updated by the System Administrator.',
+    '',
+    'Please note that your previous temporary password is no longer valid. Use the updated credentials provided below.',
+    '',
+    'UPDATED ACCOUNT CREDENTIALS',
+    '----------------------------------------',
+    `Registered Email: ${target.email}`,
+    `New Temporary Password: ${password}`,
+    '',
+    'TEMPORARY PASSWORD POLICY',
+    '----------------------------------------',
+    'Your new temporary password is valid for seven (7) days from the date it was regenerated.',
+    'You may use this temporary password during the seven-day validity period.',
+    'After seven days, you will be required to create a personal password before continuing to access UniVITA.',
+    '',
+    'Your personal password must meet the following requirements:',
+    '- At least 8 characters',
+    '- At least one uppercase letter',
+    '- At least one lowercase letter',
+    '- At least one number',
+    '- At least one special character',
+    '',
+    'ACCOUNT ACTIVATION',
+    '----------------------------------------',
+    'Your System Administrator must assign your account role before you can sign in.',
+    'If your account is not yet accessible, please contact HCT Academy Administration.',
+    '',
+    'DOWNLOAD THE UNIVITA INSTRUCTOR APP',
+    '----------------------------------------',
+    'For instructors using Android, download the UniVITA application using the link below:',
+    'https://github.com/univita2-0/UniVITA_Project2.0/releases/latest/download/UniVITA_Instructor_App_v1.2.0.apk',
+    '',
+    'SIGN-IN INSTRUCTIONS',
+    '----------------------------------------',
+    '1. Download and install the UniVITA Instructor App.',
+    '2. Open the application.',
+    '3. Enter your registered email and new temporary password.',
+    '4. Complete the email OTP verification during sign-in.',
+    '5. Use your temporary password during the seven-day validity period.',
+    '6. When prompted after seven days, create your personal password.',
+    '7. Sign in again using your new personal password.',
+    '',
+    'IMPORTANT SECURITY REMINDERS',
+    '----------------------------------------',
+    'Your previous temporary password has been invalidated.',
+    'Do not share your new temporary password or OTP verification codes with anyone.',
+    'If you did not request this credential update or encounter difficulties signing in, please contact HCT Academy Administration immediately.',
+    '',
+    'Thank you.',
+    '',
+    'Best regards,',
+    'HCT Academy Administration',
+    'UniVITA System'
+  
+  ].join('\n')
+  });
+
+} catch (emailError) {
+  console.error(
+    'Credentials regenerated, but notification email failed:',
+    emailError
+  );
+}
+
+
+
+      return res.json({
+        success: true,
+        emailSent: emailResult.emailSent,
+
+        message: emailResult.emailSent
+          ? 'Temporary credentials regenerated. Email accepted by provider.'
+          : 'Temporary credentials regenerated, but email was not sent. Retry with a new password or contact the administrator.'
+      });
+
+    } catch (error) {
+      console.error(
+        'Regenerate provisioning credentials:',
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message:
+          'Unable to regenerate provisioning credentials.'
+      });
+    }
+  }
+);
+
 
 app.put('/api/accounts/:id/status', authenticateToken, async(req,res) => {
   const {status}=req.body||{};
@@ -7875,12 +8355,42 @@ app.get('/api/employees/last-id', authenticateToken, (req, res) => {
 app.get('/api/employees/:id', authenticateToken, verifyOwnership, (req, res) => {
   db.query(
     
-    "SELECT id, employee_id, full_name, email, role, phone_number, position_level, position, status, profile_picture, password_last_changed FROM users WHERE id = ?", 
-    [req.params.id], 
+    `SELECT
+   id, employee_id, full_name, email, role,
+   phone_number, position_level, position,
+   status, profile_picture,
+   password_last_changed,
+must_change_password,
+DATE_FORMAT(password_last_changed, '%Y-%m-%d')
+  AS temporary_password_issued_date
+
+FROM users
+WHERE CAST(id AS CHAR) = ?
+   OR employee_id = ?
+LIMIT 1`,
+[
+  String(req.params.id),
+  String(req.params.id)
+],
+
     (err, results) => {
       if (err) return res.status(500).json({ success: false, message: 'Database error loading profile.' });
       if (results.length === 0) return res.status(404).json({ success: false, message: 'Employee not found.' });
-      res.json(results[0]);
+      
+const employee = results[0];
+
+if (Number(employee.must_change_password) === 1) {
+  const deadline = temporaryPasswordDeadline(
+    employee.temporary_password_issued_date
+  );
+
+  employee.password_expires_at = deadline
+    ? `${deadline}T00:00:00+08:00`
+    : null;
+}
+
+return res.json(employee);
+
     }
   );
 });
@@ -13544,13 +14054,14 @@ app.put(
     }
 
     let connection;
+    let committed = false;
 
     try {
       connection = await db.promise().getConnection();
       await connection.beginTransaction();
 
       const [rows] = await connection.query(
-        `SELECT id, status
+        `SELECT id, status, full_name, email, job_id
          FROM job_applicants
          WHERE id = ?
          FOR UPDATE`,
@@ -13608,6 +14119,85 @@ app.put(
       );
 
       await connection.commit();
+      committed = true;
+
+
+// The hiring decision has been committed.
+// Sending email is a separate operation.
+
+const decisionRecord = rows[0];
+let decisionEmail = { emailSent: false };
+try {
+
+if (status === 'hired' || status === 'rejected') {
+  const [jobRows] = await db.promise().query(
+    `SELECT title
+     FROM job_postings
+     WHERE id = ?
+     LIMIT 1`,
+    [decisionRecord.job_id]
+  ).catch(error => {
+    console.error(
+      'Unable to retrieve job title for decision notification:',
+      error
+    );
+
+    return [[]];
+  });
+
+  const jobTitle =
+    jobRows[0]?.title || 'your applied position';
+
+  const hired = status === 'hired';
+
+  decisionEmail = await sendUniVitaAccountEmail({
+    to: decisionRecord.email,
+
+    subject: hired
+      ? 'Application Update - Hired - HCT Academy'
+      : 'Application Update - HCT Academy',
+
+    text: hired
+      ? [
+          `Dear ${decisionRecord.full_name},`,
+          '',
+          `Congratulations! Your application for ${jobTitle} at HCT Academy has been marked Hired.`,
+          '',
+          'The System Administrator will provision your UniVITA account separately.',
+          '',
+          'Once provisioned, you will receive another email containing your temporary password and sign-in instructions.',
+          '',
+          'The temporary password can be used for seven days after provisioning.',
+          'After that, you will be required to create a personal password.',
+          '',
+          'Please wait for your account email before attempting to sign in.',
+          '',
+          'Best regards,',
+          'Human Resources Department',
+          'HCT Academy'
+        ].join('\n')
+      : [
+          `Dear ${decisionRecord.full_name},`,
+          '',
+          `Thank you for applying for ${jobTitle} at HCT Academy.`,
+          '',
+          'After careful consideration, we regret to inform you that your application was not selected.',
+          '',
+          'We appreciate your interest and wish you success in your future endeavors.',
+          '',
+          'Best regards,',
+          'Human Resources Department',
+          'HCT Academy'
+        ].join('\n')
+  });
+}
+} catch (emailError) {
+  console.error(
+    'Applicant status saved, but notification failed:',
+    emailError
+  );
+}
+
 
       logAction(
         req.user.id,
@@ -13619,26 +14209,55 @@ app.put(
         { status, decision_reason: reason || null }
       );
 
-      return res.json({
-        success: true,
-        message: 'Applicant status updated successfully.'
-      });
-    } catch (err) {
-      if (connection) {
-        try {
-          await connection.rollback();
-        } catch (_) {}
-      }
+      
+return res.json({
+  success: true,
 
-      console.error('Applicant status update error:', err);
+  emailSent:
+    status === 'hired' || status === 'rejected'
+      ? decisionEmail.emailSent
+      : null,
 
-      return res.status(500).json({
-        success: false,
-        message: 'Unable to update applicant status.'
-      });
-    } finally {
-      if (connection) connection.release();
+  message:
+    (status === 'hired' || status === 'rejected') &&
+    !decisionEmail.emailSent
+      ? 'Applicant status saved, but notification email was not sent.'
+      : 'Applicant status updated successfully.'
+});
+
+    
+} catch (err) {
+  // A committed hiring decision must not be rolled back.
+  if (connection && !committed) {
+    try {
+      await connection.rollback();
+    } catch (rollbackError) {
+      console.error(
+        'Applicant rollback error:',
+        rollbackError
+      );
     }
+  }
+
+  console.error('Applicant status update error:', err);
+
+  if (committed) {
+    return res.status(200).json({
+      success: true,
+      emailSent: false,
+      message:
+        'Applicant status was saved, but a follow-up operation failed.'
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: 'Unable to update applicant status.'
+  });
+} finally {
+  if (connection) connection.release();
+}
+
   }
 );
 
@@ -18173,95 +18792,176 @@ WHEN u.location_tracking_enabled = 0
 });
 
 
+app.get(
+  '/api/location-tracking/instructor-timeline/:employeeId',
+  authenticateToken,
+  async (req, res) => {
+    if (!['admin', 'hr_admin'].includes(req.user.role)) {
+      return res.status(403).json({
+        error: 'Forbidden'
+      });
+    }
 
-app.get('/api/location-tracking/instructor-timeline/:employeeId', authenticateToken, async (req, res) => {
-  if (!['admin', 'hr_admin'].includes(req.user.role)) {
-    return res.status(403).json({ error: 'Forbidden' });
+    const { employeeId } = req.params;
+
+    const targetDate = req.query.date || getPHTime().date;
+
+    const rawScheduleId = req.query.schedule_id;
+
+    const scheduleId =
+      rawScheduleId == null || rawScheduleId === ''
+        ? null
+        : Number(rawScheduleId);
+
+    // Validate selected date.
+    if (!isValidISOCalendarDate(targetDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid timeline date.'
+      });
+    }
+
+    // Validate optional schedule ID.
+    if (
+      scheduleId !== null &&
+      (!Number.isSafeInteger(scheduleId) || scheduleId < 1)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid schedule ID.'
+      });
+    }
+
+    try {
+      // Retrieve GPS observations only for attendance
+      // records with a valid clock-in.
+      const [rows] = await db.promise().query(
+        `
+        SELECT
+          t.id,
+          t.schedule_id,
+          t.ping_time,
+          t.location_enabled,
+          t.is_inside_campus,
+          t.location_name,
+          t.latitude,
+          t.longitude
+
+        FROM instructor_location_tracking t
+
+        INNER JOIN schedules s
+          ON s.id = t.schedule_id
+
+        INNER JOIN attendance a
+          ON a.schedule_id = s.id
+          AND DATE(a.date) = DATE(s.date)
+          AND a.time_in IS NOT NULL
+          AND t.ping_time >= CONCAT(
+            DATE_FORMAT(s.date, '%Y-%m-%d'),
+            ' ',
+            a.time_in
+          )
+
+        WHERE t.employee_id = ?
+          AND s.date = ?
+          AND (? IS NULL OR s.id = ?)
+
+        ORDER BY t.id ASC
+
+        LIMIT 5000
+        `,
+        [employeeId, targetDate, scheduleId, scheduleId]
+      );
+
+      // Retrieve GPS/geofence alerts only after
+      // the instructor has clocked in.
+      const [alerts] = await db.promise().query(
+        `
+        SELECT
+          la.id,
+          la.schedule_id,
+          la.alert_message,
+
+          DATE_FORMAT(
+            la.created_at,
+            '%Y-%m-%d %H:%i:%s'
+          ) AS created_at
+
+        FROM location_alerts la
+
+        INNER JOIN schedules s
+          ON s.id = la.schedule_id
+
+        INNER JOIN attendance a
+          ON a.schedule_id = s.id
+          AND DATE(a.date) = DATE(s.date)
+          AND a.time_in IS NOT NULL
+          AND la.created_at >= CONCAT(
+            DATE_FORMAT(s.date, '%Y-%m-%d'),
+            ' ',
+            a.time_in
+          )
+
+        WHERE la.employee_id = ?
+          AND s.date = ?
+          AND (? IS NULL OR la.schedule_id = ?)
+
+        ORDER BY la.id ASC
+
+        LIMIT 5000
+        `,
+        [employeeId, targetDate, scheduleId, scheduleId]
+      );
+
+      // Preserve schedule information for the modal.
+      const [schedules] = await db.promise().query(
+        `
+        SELECT
+          s.id,
+          s.start_time,
+          s.end_time
+
+        FROM schedules s
+
+        INNER JOIN users u
+          ON (
+            s.user_id = u.employee_id
+            OR s.user_id = u.id
+          )
+
+        WHERE u.employee_id = ?
+          AND s.date = ?
+          AND (? IS NULL OR s.id = ?)
+
+        ORDER BY s.start_time ASC
+
+        LIMIT 1
+        `,
+        [employeeId, targetDate, scheduleId, scheduleId]
+      );
+
+      return res.json({
+        timeline: rows,
+
+        alerts: alerts.map(alert => ({
+          ...alert,
+          ...classifyLocationAlert(alert.alert_message)
+        })),
+
+        start_time: schedules[0]?.start_time ?? null,
+        end_time: schedules[0]?.end_time ?? null
+      });
+
+    } catch (err) {
+      console.error('Location timeline error:', err);
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to load location timeline.'
+      });
+    }
   }
-
-  const { employeeId } = req.params;
-  const targetDate = req.query.date || getPHTime().date;
-  const rawScheduleId = req.query.schedule_id;
-  const scheduleId = rawScheduleId == null || rawScheduleId === ''
-    ? null
-    : Number(rawScheduleId);
-
-  if (!isValidISOCalendarDate(targetDate)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid timeline date.'
-    });
-  }
-
-  if (
-    scheduleId !== null &&
-    (!Number.isSafeInteger(scheduleId) || scheduleId < 1)
-  ) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid schedule ID.'
-    });
-  }
-
-  try {
-    // Associate telemetry with the assigned schedule date,
-    // not simply the calendar date when a ping arrived.
-    const [rows] = await db.promise().query(`
-      SELECT
-        t.id, t.schedule_id, t.ping_time,
-        t.location_enabled, t.is_inside_campus,
-        t.location_name, t.latitude, t.longitude
-      FROM instructor_location_tracking t
-      INNER JOIN schedules s ON s.id = t.schedule_id
-      WHERE t.employee_id = ?
-        AND s.date = ?
-        AND (? IS NULL OR s.id = ?)
-      ORDER BY t.id ASC
-      LIMIT 5000
-    `, [employeeId, targetDate, scheduleId, scheduleId]);
-
-    const [alerts] = await db.promise().query(`
-      SELECT
-        la.id, la.schedule_id, la.alert_message,
-        DATE_FORMAT(la.created_at, '%Y-%m-%d %H:%i:%s') AS created_at
-      FROM location_alerts la
-      INNER JOIN schedules s ON s.id = la.schedule_id
-      WHERE la.employee_id = ?
-        AND s.date = ?
-        AND (? IS NULL OR la.schedule_id = ?)
-      ORDER BY la.id ASC
-      LIMIT 5000
-    `, [employeeId, targetDate, scheduleId, scheduleId]);
-
-    const [schedules] = await db.promise().query(`
-      SELECT s.id, s.start_time, s.end_time
-      FROM schedules s
-      INNER JOIN users u
-        ON (s.user_id = u.employee_id OR s.user_id = u.id)
-      WHERE u.employee_id = ?
-        AND s.date = ?
-        AND (? IS NULL OR s.id = ?)
-      ORDER BY s.start_time ASC
-      LIMIT 1
-    `, [employeeId, targetDate, scheduleId, scheduleId]);
-
-    return res.json({
-      timeline: rows,
-      alerts: alerts.map(alert => ({
-        ...alert,
-        ...classifyLocationAlert(alert.alert_message)
-      })),
-      start_time: schedules[0]?.start_time ?? null,
-      end_time: schedules[0]?.end_time ?? null
-    });
-  } catch (err) {
-    console.error('Location timeline error:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'Unable to load location timeline.'
-    });
-  }
-});
+);
 
 
 app.get('/api/location-tracking/alerts', authenticateToken, async (req, res) => {

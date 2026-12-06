@@ -32,6 +32,9 @@ export default function LoginScreen({ navigation }) {
   const [showFirstLoginModal, setShowFirstLoginModal] = useState(false);
   const [firstLoginPassword, setFirstLoginPassword] = useState('');
   const [firstLoginConfirm, setFirstLoginConfirm] = useState('');
+  const [showFirstLoginPassword, setShowFirstLoginPassword] = useState(false);
+  const [showFirstLoginConfirm, setShowFirstLoginConfirm] = useState(false);
+  const [firstLoginError, setFirstLoginError] = useState('');
   const [firstLoginSaving, setFirstLoginSaving] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
@@ -398,20 +401,21 @@ const handleVerifyOtp = async () => {
   
 const handleFirstLoginPasswordChange = async () => {
   if (!firstLoginToken) {
-    showToast('Password setup has expired. Sign in again.', 'error');
+    setFirstLoginError('Password setup has expired. Sign in again.');
     setShowFirstLoginModal(false);
     return;
   }
   if (firstLoginPassword.length < 8 || !/[A-Z]/.test(firstLoginPassword) ||
     !/[a-z]/.test(firstLoginPassword) || !/[0-9]/.test(firstLoginPassword) ||
     !/[!@#$%^&*(),.?":{}|<>]/.test(firstLoginPassword)) {
-  showToast('Use at least 8 characters with uppercase, lowercase, number and special character.', 'error');
+  setFirstLoginError('Use at least 8 characters with uppercase, lowercase, a number and a special character.');
   return;
 }
   if (firstLoginPassword !== firstLoginConfirm) {
-    showToast('Passwords do not match.', 'error');
+    setFirstLoginError('Confirmation password does not match.');
     return;
   }
+  setFirstLoginError('');
   setFirstLoginSaving(true);
   Keyboard.dismiss();
   try {
@@ -428,7 +432,7 @@ const handleFirstLoginPasswordChange = async () => {
     setShowFirstLoginModal(false);
     Alert.alert('Password Created', 'Sign in again with your new personal password.');
   } catch (error) {
-    showToast(error.response?.data?.message || error.message || 'Unable to change password.', 'error');
+    setFirstLoginError(error.response?.data?.message || error.message || 'Unable to change password.');
   } finally {
     setFirstLoginSaving(false);
   }
@@ -729,34 +733,54 @@ const handleResendOtp = async () => {
         </View>
       </Modal>
 
-      {/* Mandatory first-login password replacement. No app session is stored. */}
+      {/* Temporary-password deadline reached after seven calendar days. */}
       <Modal visible={showFirstLoginModal} transparent animationType="fade" onRequestClose={() => {}}>
         <View style={styles.modalOverlay}>
-          {renderToast()}
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxWidth: 390 }]}>
             <Text style={styles.modalTitle}>Create Your Personal Password</Text>
-            <Text style={styles.modalSubtitle}>Replace your temporary password before accessing UniVITA. Sign in again afterward.</Text>
-            <TextInput style={styles.resetInput} secureTextEntry
-              placeholder="New password (8+ characters)"
-              placeholderTextColor="#64748B"
-              value={firstLoginPassword} onChangeText={setFirstLoginPassword}
-              autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
-            <TextInput style={styles.resetInput} secureTextEntry
-              placeholder="Confirm personal password"
-              placeholderTextColor="#64748B"
-              value={firstLoginConfirm} onChangeText={setFirstLoginConfirm}
-              autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
+            <Text style={styles.modalSubtitle}>
+              Your seven-day temporary password period has ended. Set a personal password to continue using UniVITA.
+            </Text>
+            <Text style={styles.firstLoginHelp}>New password</Text>
+            <View style={styles.firstLoginPasswordRow}>
+              <TextInput style={styles.firstLoginPasswordInput}
+                secureTextEntry={!showFirstLoginPassword}
+                placeholder="Enter new password" placeholderTextColor="#64748B"
+                value={firstLoginPassword}
+                onChangeText={value => { setFirstLoginPassword(value); setFirstLoginError(''); }}
+                autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
+              <TouchableOpacity accessibilityRole="button"
+                accessibilityLabel={showFirstLoginPassword ? 'Hide new password' : 'Show new password'}
+                onPress={() => setShowFirstLoginPassword(value => !value)}>
+                {showFirstLoginPassword ? <EyeOff color="#94A3B8" size={20} /> : <Eye color="#94A3B8" size={20} />}
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.firstLoginHelp}>Confirm password</Text>
+            <View style={styles.firstLoginPasswordRow}>
+              <TextInput style={styles.firstLoginPasswordInput}
+                secureTextEntry={!showFirstLoginConfirm}
+                placeholder="Confirm new password" placeholderTextColor="#64748B"
+                value={firstLoginConfirm}
+                onChangeText={value => { setFirstLoginConfirm(value); setFirstLoginError(''); }}
+                autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
+              <TouchableOpacity accessibilityRole="button"
+                accessibilityLabel={showFirstLoginConfirm ? 'Hide confirmation password' : 'Show confirmation password'}
+                onPress={() => setShowFirstLoginConfirm(value => !value)}>
+                {showFirstLoginConfirm ? <EyeOff color="#94A3B8" size={20} /> : <Eye color="#94A3B8" size={20} />}
+              </TouchableOpacity>
+            </View>
             <Text style={styles.firstLoginHelp}>
-  At least 8 characters including uppercase, lowercase, number and special character.
-</Text>
-            <TouchableOpacity
-              style={[styles.modalButton, firstLoginSaving && styles.buttonDisabled]}
-              disabled={firstLoginSaving || firstLoginPassword.length < 8 || firstLoginPassword !== firstLoginConfirm}
-              onPress={handleFirstLoginPasswordChange}>
-              <Text style={styles.modalButtonText}>{firstLoginSaving ? 'Updating...' : 'Set Password'}</Text>
+              Minimum 8 characters, uppercase and lowercase letters, a number, and a special character.
+            </Text>
+            {!!firstLoginConfirm && firstLoginPassword !== firstLoginConfirm &&
+              <Text style={styles.firstLoginError}>Confirmation password does not match.</Text>}
+            {!!firstLoginError && <Text style={styles.firstLoginError}>{firstLoginError}</Text>}
+            <TouchableOpacity style={[styles.modalButton, firstLoginSaving && styles.buttonDisabled]}
+              disabled={firstLoginSaving} onPress={handleFirstLoginPasswordChange}>
+              <Text style={styles.modalButtonText}>{firstLoginSaving ? 'Updating...' : 'Set Personal Password'}</Text>
             </TouchableOpacity>
             <TouchableOpacity disabled={firstLoginSaving}
-              onPress={() => { setShowFirstLoginModal(false); setFirstLoginToken(''); setFirstLoginPassword(''); setFirstLoginConfirm(''); }}
+              onPress={() => { setShowFirstLoginModal(false); setFirstLoginToken(''); setFirstLoginPassword(''); setFirstLoginConfirm(''); setFirstLoginError(''); }}
               style={{ marginTop: 16 }}>
               <Text style={styles.cancelText}>Cancel and Return to Sign In</Text>
             </TouchableOpacity>
@@ -919,7 +943,10 @@ const styles = StyleSheet.create({
   modalSubtitle: { fontFamily: 'Inter_18pt-Regular', fontSize: 13, color: '#94A3B8', textAlign: 'center', marginBottom: 20, lineHeight: 18 },
   
   otpInput: { width: '100%', height: 52, borderWidth: 1, encrypted: true, borderColor: '#1E293B', borderRadius: 12, paddingHorizontal: 16, fontFamily: 'Inter_18pt-Bold', fontSize: 24, letterSpacing: 8, backgroundColor: '#060913', marginBottom: 20, color: '#FFFFFF' },
-  firstLoginHelp: { color: '#94A3B8', fontSize: 12, lineHeight: 18, marginBottom: 16 },
+  firstLoginHelp: { color: '#94A3B8', fontSize: 12, lineHeight: 18, marginBottom: 10 },
+  firstLoginError: { color: '#FDA4AF', fontSize: 12, lineHeight: 18, marginBottom: 12 },
+  firstLoginPasswordRow: { flexDirection: 'row', alignItems: 'center', width: '100%', borderWidth: 1, borderColor: '#334155', borderRadius: 12, backgroundColor: '#060913', paddingRight: 14, marginBottom: 14 },
+  firstLoginPasswordInput: { flex: 1, color: '#FFFFFF', fontSize: 14, height: 48, paddingHorizontal: 14 },
   resetInput: { width: '100%', height: 48, borderWidth: 1, borderColor: '#1E293B', borderRadius: 12, paddingHorizontal: 16, fontFamily: 'Inter_18pt-Regular', fontSize: 14, backgroundColor: '#060913', color: '#FFFFFF', marginBottom: 16 },
   
   modalButton: { backgroundColor: '#FFFFFF', width: '100%', height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },

@@ -488,6 +488,13 @@ const filteredAlertHistory = useMemo(() => {
   }, []);
 
   const unifiedEvents = useMemo(() => {
+    // An assigned shift is not proof that attendance began.
+    // Do not show GPS or geofence telemetry before a recorded clock-in.
+    const clockedIn = selectedInstructor?.time_in != null &&
+      selectedInstructor.time_in !== '--:--' &&
+      selectedInstructor.time_in !== '00:00:00';
+    if (!clockedIn) return [];
+
     const events = [];
     const timeline = timelineData.timeline || [];
 
@@ -533,18 +540,24 @@ const filteredAlertHistory = useMemo(() => {
       stableSegments.forEach(seg => {
         events.push({
           time: seg.startTime,
-          type: 'GPS Status',
-          severity: seg.location_enabled ? 'information' : 'warning',
-          detail: seg.location_enabled ? 'GPS location observation recorded' : (seg.location_name === 'Location Disabled' ? 'Location disabled (reported by device)' : 'GPS-disabled observation recorded'),
+                     type: 'GPS Reading',
+           severity: seg.location_enabled ? 'information' : 'warning',
+           classification: 'Observation',
+           detail: seg.location_enabled
+             ? 'Device location reading received.'
+             : (seg.location_name === 'Location Disabled'
+               ? 'Device reported that location services were disabled.'
+               : 'Device reported that GPS tracking was unavailable.'),
         });
         if (seg.location_enabled) {
           events.push({
             time: seg.startTime,
-            type: 'Geofence',
-            severity: seg.is_inside_campus ? 'information' : 'warning',
-            detail: seg.is_inside_campus
-              ? `Position inside perimeter — Zone: ${seg.location_name || 'Designated Area'}`
-              : `Position outside perimeter — Zone: ${seg.location_name || 'Outside Campus'}`,
+                         type: 'Geofence Reading',
+             severity: seg.is_inside_campus ? 'information' : 'warning',
+             classification: 'Observation',
+             detail: seg.is_inside_campus
+               ? `Device position recorded within the perimeter${seg.location_name ? ` (${seg.location_name})` : ''}.`
+               : `Device position recorded outside the perimeter${seg.location_name ? ` (${seg.location_name})` : ''}.`,
           });
         }
       });
@@ -554,15 +567,18 @@ const filteredAlertHistory = useMemo(() => {
       const meta = getLocationAlertMeta(alert);
       events.push({
         time: alert.created_at,
-        type: meta.category,
-        severity: meta.severity,
-        detail: alert.alert_message || 'Location event',
+                 type: meta.category,
+         severity: meta.severity,
+         classification: meta.severity === 'requires_review'
+           ? 'Review Required'
+           : meta.severity === 'warning' ? 'Warning' : 'System Notice',
+         detail: alert.alert_message || 'Location event',
       });
     });
 
     events.sort((a, b) => toTimestamp(a.time) - toTimestamp(b.time));
     return events;
-  }, [timelineData, toTimestamp]);
+  }, [timelineData, toTimestamp, selectedInstructor]);
 
   const totalTimelinePages = Math.max(1, Math.ceil(unifiedEvents.length / TIMELINE_PAGE_SIZE));
   const safeTimelinePage = Math.min(timelinePage, totalTimelinePages);
@@ -750,9 +766,9 @@ const filteredAlertHistory = useMemo(() => {
                   <tr>
                     <th>Instructor</th>
                     <th>Assignment</th>
-                    <th className="text-center">Attendance</th>
-                    <th className="text-center">GPS</th>
-                    <th className="text-center">Location</th>
+                    <th className="lt-table-status-head">Attendance</th>
+                    <th className="lt-table-status-head">GPS</th>
+                    <th className="lt-table-status-head">Location</th>
                     <th className="text-center">Timeline</th>
                   </tr>
                 </thead>
@@ -764,25 +780,21 @@ const filteredAlertHistory = useMemo(() => {
                   ) : (
                     pageRows.map(inst => {
                       const attStatus = inst.attendance_status || 'Unknown';
-                      let attBadgeClass = 'gps-off';
-
-                      const isMissed =
-  attStatus.toLowerCase().includes('miss') ||
-  attStatus.toLowerCase().includes('absent') ||
-  attStatus.toLowerCase().includes('not clocked in'); // Add this
-
-if (attStatus.toLowerCase().includes('absent') || attStatus.toLowerCase().includes('miss')) {
-  attBadgeClass = 'outside'; // Red for actual misses/absences
-} 
-else if (attStatus.toLowerCase().includes('not clocked in')) {
-  attBadgeClass = 'warning'; // Orange/Yellow for ongoing shifts without clock-in
-}
-else if (attStatus.toLowerCase().includes('present')) {
-  attBadgeClass = 'inside';
-}
-else if (attStatus.toLowerCase().includes('late')) {
-  attBadgeClass = 'warning';
-}
+                      const normalizedAttendance = String(attStatus).trim().toLowerCase();
+                      const isMissed = normalizedAttendance.includes('miss') || normalizedAttendance.includes('absent');
+                      const attendanceLabel = isMissed ? 'Missed shift'
+                        : normalizedAttendance.includes('not clocked in') ? 'Not clocked in'
+                        : normalizedAttendance === 'scheduled' ? 'Scheduled'
+                        : normalizedAttendance.includes('late') ? 'Late'
+                        : normalizedAttendance.includes('present') ? 'Present'
+                        : normalizedAttendance.includes('completed') ? 'Completed'
+                        : normalizedAttendance.includes('leave') ? 'On leave'
+                        : attStatus === 'Unknown' ? 'Not recorded'
+                        : String(attStatus).replace(/[_-]+/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase());
+                      const attendanceTone = isMissed ? 'negative'
+                        : normalizedAttendance.includes('late') || normalizedAttendance.includes('not clocked in') ? 'caution'
+                        : normalizedAttendance.includes('present') || normalizedAttendance.includes('completed') ? 'positive'
+                        : 'neutral';
 
                       const gpsLastPing = inst.last_ping_time
                         ? toTimestamp(inst.last_ping_time)
@@ -807,6 +819,23 @@ else if (attStatus.toLowerCase().includes('late')) {
                        const displayLocation = displayGpsOn ? Number(inst.last_is_inside) : null;
                        const trackingBadgeClass = trackingLabel === 'ON' ? 'gps-on'
                          : trackingLabel === 'LOCATION DISABLED' ? 'location-disabled' : trackingLabel === 'GPS DISABLED' || trackingLabel === 'SIGNAL LOST' ? 'warning' : 'gps-off';
+
+                      const gpsLabel = !isToday ? 'Historical'
+                        : !hasOpenAttendance ? 'Not tracking'
+                        : trackingLabel === 'ON' ? 'Active'
+                        : trackingLabel === 'LOCATION DISABLED' ? 'Location disabled'
+                        : trackingLabel === 'GPS DISABLED' ? 'GPS disabled'
+                        : trackingLabel === 'SIGNAL LOST' ? 'Signal lost'
+                        : trackingLabel === 'NO SIGNAL' ? 'No signal'
+                        : 'Inactive';
+                      const gpsTone = !isToday || !hasOpenAttendance ? 'neutral'
+                        : trackingLabel === 'ON' ? 'positive'
+                        : ['LOCATION DISABLED', 'GPS DISABLED', 'SIGNAL LOST', 'NO SIGNAL'].includes(trackingLabel) ? 'caution'
+                        : 'neutral';
+                      const locationLabel = !displayGpsOn || displayLocation === null ? 'Not available'
+                        : displayLocation === 1 ? 'On campus' : 'Off campus';
+                      const locationTone = !displayGpsOn || displayLocation === null ? 'neutral'
+                        : displayLocation === 1 ? 'positive' : 'negative';
 
                       const hasClockedIn =
                         inst.time_in !== null &&
@@ -865,45 +894,32 @@ else if (attStatus.toLowerCase().includes('late')) {
                             )}
                           </td>
 
-                          <td className="text-center">
-                            <span
-                              className={`lt-status-badge ${attBadgeClass}`}
-                              style={
-                                attStatus === 'Scheduled'
-                                  ? { backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }
-                                  : {}
-                              }
-                            >
-                              {attStatus.toUpperCase()}
+                          <td className="lt-table-status-cell">
+                            <span className={`lt-state-text ${attendanceTone}`}>
+                              <span className="lt-state-dot" aria-hidden="true" />
+                              {attendanceLabel}
                             </span>
                           </td>
 
-                          <td className="text-center">
-                            <span className={`lt-status-badge ${trackingBadgeClass}`}>
-                              {trackingLabel}
+                          <td className="lt-table-status-cell">
+                            <span className={`lt-state-text ${gpsTone}`}>
+                              <span className="lt-state-dot" aria-hidden="true" />
+                              {gpsLabel}
                             </span>
                           </td>
 
-                          <td className="text-center">
-                            {!displayGpsOn || displayLocation === null ? (
-                              <span
-                                className="lt-status-badge"
-                                style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1' }}
-                              >
-                                UNAVAILABLE
-                              </span>
-                            ) : displayLocation === 1 ? (
-                              <span className="lt-status-badge inside">INSIDE</span>
-                            ) : (
-                              <span className="lt-status-badge outside">OUTSIDE</span>
-                            )}
+                          <td className="lt-table-status-cell">
+                            <span className={`lt-state-text ${locationTone}`}>
+                              <span className="lt-state-dot" aria-hidden="true" />
+                              {locationLabel}
+                            </span>
                           </td>
 
                           <td className="text-center">
                             <button
                               className="lt-btn-icon"
                               onClick={() => openTimelineModal(inst)}
-                              title="View Timeline & Details"
+                              title="View location details"
                               aria-label={`View timeline for ${inst.full_name || inst.employee_id}`}
                             >
                               <Eye size={16} />
@@ -1123,14 +1139,18 @@ else if (attStatus.toLowerCase().includes('late')) {
                 </div>
               </div>
               <span className={`lt-status-badge ${selectedInstructor?.gps_status === 'GPS ON' ? 'gps-on' : selectedInstructor?.gps_status === 'Location Disabled' ? 'location-disabled' : 'gps-off'}`}>
-                {selectedInstructor?.gps_status || 'STATUS N/A'}
+                                 {selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
+                   ? 'Not Clocked In'
+                   : (selectedInstructor?.gps_status || 'Unavailable')}
               </span>
             </div>
 
             <div className="lt-modal-info">
-              <span>
-                Displaying location summaries, boundary transitions, and system alerts for <strong>{selectedDate}</strong>.
-              </span>
+                             <span>
+                 {selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
+                   ? <>No attendance clock-in is recorded for <strong>{selectedDate}</strong>. Location monitoring activity is available only after the instructor clocks in.</>
+                   : <>Recorded device readings and confirmed system alerts for <strong>{selectedDate}</strong>.</>}
+               </span>
             </div>
 
             <div className="lt-timeline-summary">
@@ -1148,36 +1168,38 @@ else if (attStatus.toLowerCase().includes('late')) {
               </div>
             </div>
 
-            <p className="lt-alert-description">Telemetry observations describe the recorded location state. Only system-generated alerts confirm a GPS or geofence transition after the configured confirmation period.</p>
+                         <p className="lt-alert-description">Device readings are observations, not confirmed campus entry or exit events. System notices and warnings are identified separately.</p>
             <div className="lt-table-wrapper" style={{ maxHeight: '40vh', overflowY: 'auto' }}>
               <table className="lt-table unified-timeline">
                 <thead>
                   <tr>
                     <th>Timestamp</th>
                     <th>Event Category</th>
-                    <th>Classification</th>
-                    <th>Details</th>
+                                         <th>Record Type</th>
+                     <th>Description</th>
                   </tr>
                 </thead>
                 <tbody>
                   {unifiedEvents.length === 0 ? (
-                    <tr className="lt-empty-row"><td colSpan="4">No telemetry events recorded during this shift.</td></tr>
+                                         <tr className="lt-empty-row"><td colSpan="4">{selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
+                       ? 'No location activity available. The instructor has not clocked in for this shift.'
+                       : 'No location readings or system alerts were recorded for this shift.'}</td></tr>
                   ) : (
                     timelinePageEvents.map((ev, idx) => (
                       <tr
                         key={idx}
-                        className={ev.severity === 'warning' ? 'bg-yellow-50' : 'bg-blue-50'}
+                                                 className={ev.severity === 'warning' ? 'lt-timeline-warning' : ''}
                       >
                         <td className="lt-mono-text">{renderEventTime(ev.time)}</td>
                         <td>
-                          <span className="lt-category-label">{ev.type}</span>
+                                                     <span className="lt-category-label lt-timeline-category">{ev.type}</span>
                         </td>
                         <td>
-                          <span className={`lt-severity-badge ${ev.severity || 'information'}`}>
-                            {severityLabel[ev.severity] || 'Information'}
-                          </span>
+                                                     <span className={`lt-record-type ${ev.classification === 'Observation' ? 'observation' : ev.severity === 'warning' ? 'warning' : 'notice'}`}>
+                             {ev.classification || 'System Notice'}
+                           </span>
                         </td>
-                        <td className="text-dark">{ev.detail}</td>
+                        <td className="lt-event-description">{ev.detail}</td>
                       </tr>
                     ))
                   )}

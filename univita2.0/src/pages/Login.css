@@ -371,3 +371,5 @@ input::-webkit-credentials-auto-fill-button {
 }
 /* Mandatory first-login password setup */
 .cl-password-policy { color: #64748b; font-size: 0.78rem; line-height: 1.5; margin: 0; }
+
+.cl-password-error { color: #b91c1c; font-size: 12px; line-height: 1.4; margin: 0; }
