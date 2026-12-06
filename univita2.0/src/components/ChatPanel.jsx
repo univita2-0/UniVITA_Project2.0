@@ -249,7 +249,7 @@ ws.onclose = (event) => {
       .then(async response => {
         const data = await response.json();
         if (!response.ok || !Array.isArray(data)) {
-          throw new Error(data?.message || 'Could not load this conversation.');
+          throw new Error(data?.message || 'Could not load this conversations.');
         }
         return data;
       })
