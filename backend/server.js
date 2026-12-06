@@ -19163,7 +19163,13 @@ async function insertAndBroadcastAlert(
 // Missing telemetry is NOT proof that GPS was disabled.
 
 
+let locationWatchdogRunning = false;
+
 setInterval(async () => {
+  if (locationWatchdogRunning) return;
+
+  locationWatchdogRunning = true;
+
   try {
     const phNow = getPHDateTime();
     const { date: today, time: currentTime } = getPHTime();
@@ -19173,31 +19179,56 @@ setInterval(async () => {
          u.id,
          u.employee_id,
          u.full_name,
-         u.last_location_ping,
          s.id AS schedule_id,
-         s.place
+         s.place,
+         COALESCE(
+           ilt.ping_time,
+           CONCAT(s.date, ' ', a.time_in)
+         ) AS last_signal_at
+
        FROM users u
+
        INNER JOIN schedules s
          ON (
            u.employee_id = s.user_id
            OR u.id = s.user_id
          )
          AND s.date = ?
+
        INNER JOIN attendance a
          ON a.schedule_id = s.id
          AND a.date = s.date
+
+       LEFT JOIN instructor_location_tracking ilt
+         ON ilt.id = (
+           SELECT MAX(t.id)
+           FROM instructor_location_tracking t
+           WHERE t.employee_id = u.employee_id
+             AND t.schedule_id = s.id
+         )
+
        WHERE u.role = 'instructor'
          AND u.status = 'active'
-         AND u.location_tracking_enabled = 1
+         AND u.employment_status = 'active'
          AND a.time_in IS NOT NULL
          AND a.time_out IS NULL
-         AND u.last_location_ping IS NOT NULL
          AND s.end_time >= ?
+
+         AND NOT (
+           COALESCE(ilt.location_enabled, 1) = 0
+           AND COALESCE(ilt.location_name, '') =
+             'Location Disabled'
+         )
+
          AND TIMESTAMPDIFF(
            SECOND,
-           u.last_location_ping,
+           COALESCE(
+             ilt.ping_time,
+             CONCAT(s.date, ' ', a.time_in)
+           ),
            ?
          ) > ?`,
+
       [
         today,
         currentTime,
@@ -19207,24 +19238,24 @@ setInterval(async () => {
     );
 
     for (const instructor of offlineInstructors) {
-      // Create at most one signal-loss event for
-      // the uninterrupted outage after the last ping.
+
       const [existing] = await db.promise().query(
         `SELECT id
          FROM location_alerts
          WHERE employee_id = ?
+           AND schedule_id = ?
            AND alert_message = 'Location signal lost'
            AND created_at >= ?
          LIMIT 1`,
+
         [
           instructor.employee_id,
-          instructor.last_location_ping
+          instructor.schedule_id,
+          instructor.last_signal_at
         ]
       );
 
-      if (existing.length > 0) {
-        continue;
-      }
+      if (existing.length > 0) continue;
 
       await insertAndBroadcastAlert(
         'Location signal lost',
@@ -19242,12 +19273,17 @@ setInterval(async () => {
         instructor.employee_id
       );
     }
+
   } catch (error) {
     console.error(
       'Location signal watchdog error:',
       error
     );
+
+  } finally {
+    locationWatchdogRunning = false;
   }
+
 }, 20000);
 
 

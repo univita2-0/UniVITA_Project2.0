@@ -53,7 +53,32 @@ SplashScreen.preventAutoHideAsync();
 const LOCATION_TASK_NAME = 'background-location-task';
 
 TaskManager.defineTask(LOCATION_TASK_NAME, async ({ data, error }) => {
-  if (error) return;
+  // A task error or empty reading is not proof that GPS was disabled.
+  // Only report an explicit OS state when the OS allows this task to run.
+  try {
+    const servicesEnabled = await Location.hasServicesEnabledAsync();
+    const { status } = await Location.getForegroundPermissionsAsync();
+    const reason = !servicesEnabled ? 'services_disabled'
+      : status === 'denied' ? 'permission_denied' : null;
+    if (reason) {
+      const observed_at = new Date().toISOString();
+      const token = await AsyncStorage.getItem('auth_token');
+      if (token) {
+        await axios.post(`${API_URL}/instructor/location-permission`,
+          { state: 'disabled', reason, observed_at },
+          { headers: { Authorization: `Bearer ${token}` }, timeout: 12000 });
+      }
+      return;
+    }
+    if (status !== 'granted') return;
+  } catch (stateError) {
+    console.warn('Background location state check/report failed:', stateError?.message);
+    return;
+  }
+  if (error) {
+    console.warn('Background location task error:', error.message);
+    return;
+  }
   if (!data || !data.locations || data.locations.length === 0) return;
 
   // Background reports are lower-trust than an authenticated attendance check.

@@ -251,30 +251,33 @@ const filteredAlertHistory = useMemo(() => {
     return `${displayHours}:${minutes} ${ampm}`;
   };
 
-  const fetchData = useCallback(async (date = selectedDate, signal) => {
-    setLoading(true);
-    setError('');
+  const fetchSequence = useRef(0);
+  const fetchData = useCallback(async (date = selectedDate, signal, quiet = false) => {
+    const requestId = ++fetchSequence.current;
+    if (!quiet) { setLoading(true); setError(''); }
     try {
       const [statusRes, alertsRes, suspiciousRes] = await Promise.all([
         axios.get(`${API_BASE}/location-tracking/status?date=${date}`, { ...getAuthHeaders(), signal }),
         axios.get(`${API_BASE}/location-tracking/alerts?date=${date}`, { ...getAuthHeaders(), signal }),
         axios.get(`${API_BASE}/location-tracking/suspicious?date=${date}`, { ...getAuthHeaders(), signal }),
       ]);
-      if (signal?.aborted) return;
+      if (signal?.aborted || requestId !== fetchSequence.current || date !== selectedDateRef.current) return;
+      setError('');
       setInstructors(Array.isArray(statusRes.data) ? statusRes.data : []);
       setAlerts(Array.isArray(alertsRes.data) ? alertsRes.data : []);
       setSuspiciousEvents(Array.isArray(suspiciousRes.data) ? suspiciousRes.data : []);
       setLastSyncedAt(Date.now());
     } catch (err) {
-      if (isAbortError(err, signal)) return;
+      if (isAbortError(err, signal) || requestId !== fetchSequence.current || date !== selectedDateRef.current) return;
       console.error('fetchData error:', err);
+      if (quiet) return; // Keep last known data and last successful sync time.
       setInstructors([]);
       setAlerts([]);
       setSuspiciousEvents([]);
       setError('Failed to load tracking data.');
       toast.error('Failed to load tracking data.');
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted && requestId === fetchSequence.current) setLoading(false);
     }
   }, [selectedDate]);
 
@@ -292,6 +295,27 @@ const filteredAlertHistory = useMemo(() => {
 
   const fetchDataRef = useRef(fetchData);
   useEffect(() => { fetchDataRef.current = fetchData; }, [fetchData]);
+
+  // Poll today's data when push delivery is interrupted; do not flash the table.
+  useEffect(() => {
+    if (selectedDate !== toLocalISODate()) return undefined;
+    let pending = false;
+    const controller = new AbortController();
+    const refresh = async () => {
+      if (pending || document.visibilityState === 'hidden' ||
+          selectedDateRef.current !== toLocalISODate()) return;
+      pending = true;
+      try { await fetchDataRef.current(selectedDate, controller.signal, true); }
+      finally { pending = false; }
+    };
+    const timer = setInterval(refresh, 20000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      controller.abort();
+    };
+  }, [selectedDate]);
 
   const fetchAlertHistory = useCallback(async (date, signal) => {
     setHistoryLoading(true);
@@ -386,12 +410,12 @@ const filteredAlertHistory = useMemo(() => {
           // push may omit attendance data or refer to another same-day shift.
           clearTimeout(statusRefreshTimer);
           statusRefreshTimer = setTimeout(() => {
-            if (selectedDateRef.current === today) fetchDataRef.current(today);
+            if (selectedDateRef.current === today) fetchDataRef.current(today, undefined, true);
           }, 350);
         } else if (data.type === 'new_alert') {
           clearTimeout(statusRefreshTimer);
           statusRefreshTimer = setTimeout(() => {
-            if (selectedDateRef.current === today) fetchDataRef.current(today);
+            if (selectedDateRef.current === today) fetchDataRef.current(today, undefined, true);
           }, 350);
         } else if (data.type === 'suspicious_location') {
           const ev = data.event || {};
@@ -414,7 +438,7 @@ const filteredAlertHistory = useMemo(() => {
           suspiciousTimer = setTimeout(() => {
             if (selectedDateRef.current !== today) return;
             fetchSuspiciousRef.current?.(today);
-            if (isSevere) fetchDataRef.current(today);
+            if (isSevere) fetchDataRef.current(today, undefined, true);
           }, 400);
         }
       };
@@ -807,16 +831,17 @@ const filteredAlertHistory = useMemo(() => {
                       const hasOpenAttendance = inst.time_in != null && inst.time_in !== '--:--'
                         && (inst.time_out == null || inst.time_out === '--:--');
                       const reportedGps = String(inst.gps_status || '');
-                       const isExplicitlyDisabled = reportedGps === 'GPS Disabled' ||
-                         inst.last_position_name === 'GPS Disabled';
+                       const isExplicitlyDisabled = reportedGps === 'Location Disabled' ||
+                         inst.last_position_name === 'Location Disabled';
                        const trackingLabel = !isToday ? 'HISTORICAL'
                          : !hasOpenAttendance ? 'INACTIVE'
-                         : isExplicitlyDisabled ? (reportedGps === 'Location Disabled' || inst.last_position_name === 'Location Disabled' ? 'LOCATION DISABLED' : 'GPS DISABLED')
+                         : isExplicitlyDisabled && reportedGps !== 'GPS OFF' ? 'LOCATION DISABLED'
+                         : reportedGps === 'GPS OFF' ? 'INACTIVE'
                          : reportedGps === 'Signal Lost' || (gpsIsStale && gpsLastPing !== null) ? 'SIGNAL LOST'
                          : gpsIsStale ? 'NO SIGNAL'
-                         : reportedGps === 'GPS ON' ? 'ON' : 'OFF';
+                         : reportedGps === 'GPS ON' ? 'ON' : 'NO SIGNAL';
                        const displayGpsOn = trackingLabel === 'ON';
-                       const displayLocation = displayGpsOn ? Number(inst.last_is_inside) : null;
+                       const displayLocation = displayGpsOn && inst.last_is_inside != null ? Number(inst.last_is_inside) : null;
                        const trackingBadgeClass = trackingLabel === 'ON' ? 'gps-on'
                          : trackingLabel === 'LOCATION DISABLED' ? 'location-disabled' : trackingLabel === 'GPS DISABLED' || trackingLabel === 'SIGNAL LOST' ? 'warning' : 'gps-off';
 
@@ -848,11 +873,10 @@ const filteredAlertHistory = useMemo(() => {
                         isToday &&
                         !isMissed &&
                         hasClockedIn &&
-                        !gpsIsStale &&
                         shiftIsOpen &&
                         (
-                          ['GPS Disabled', 'Location Disabled'].includes(reportedGps) ||
-                           (displayGpsOn && Number(inst.last_is_inside) === 0)
+                          trackingLabel === 'LOCATION DISABLED' ||
+                          (displayGpsOn && displayLocation === 0)
                         );
 
                       return (

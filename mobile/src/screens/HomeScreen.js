@@ -630,8 +630,8 @@ let permissionObservedAt = null;
         try {
           const gpsHardwareOn = await Location.hasServicesEnabledAsync();
           const { status: fgStatus } = await Location.getForegroundPermissionsAsync();
-          if (fgStatus === 'denied') permissionFailureReason = 'permission_denied';
-          else if (!gpsHardwareOn) permissionFailureReason = 'services_disabled';
+          if (!gpsHardwareOn) permissionFailureReason = 'services_disabled';
+          else if (fgStatus === 'denied') permissionFailureReason = 'permission_denied';
           else if (fgStatus !== 'granted') permissionFailureReason = 'permission_undetermined';
         } catch (permErr) {
           // A native API failure is not evidence of disabled location permission.
@@ -647,10 +647,12 @@ let permissionObservedAt = null;
 }
 
         if (permissionFailureReason) {
-          const isRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
-          if (isRegistered) await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+          // Report first; a native task-stop error must not prevent reporting.
+          if (forceRestart) locationDisabledReportedRef.current = false;
           // Do not falsely classify an unknown permission state as disabled.
-          if (permissionFailureReason !== 'permission_undetermined') {
+          const hasOpenShift = allTodaySchedules.some(shift =>
+            shift.isClockedIn && !shift.isClockedOut && currentMinutes <= shift.endMins);
+          if (hasOpenShift && permissionFailureReason !== 'permission_undetermined') {
             try {
               await reportLocationDisabled(
   permissionFailureReason,
@@ -660,6 +662,13 @@ let permissionObservedAt = null;
               console.warn('Location-disabled report could not be delivered:', reportError?.message);
               // The server retains Signal Lost when device state is unknown.
             }
+          }
+          try {
+            if (await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME)) {
+              await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
+            }
+          } catch (stopError) {
+            console.warn('Unable to stop location task:', stopError?.message);
           }
           return;
         }
@@ -708,6 +717,7 @@ let permissionObservedAt = null;
           }
         }
       } else {
+        locationDisabledReportedRef.current = false;
         const isRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
         if (isRegistered) {
           await Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME);
