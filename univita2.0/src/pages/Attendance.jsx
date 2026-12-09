@@ -1,11 +1,13 @@
 // src/pages/Attendance.jsx
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { timeLabel } from '../utils/employeeRequests';
 import './Attendance.css';
+import './AttendanceRefinement.css';
 import { Printer, ChevronLeft, ChevronRight, Search, CalendarDays, Eye, X, Maximize2, RefreshCw, Users, UserCheck, UserX, Clock3, Timer, ClipboardList } from 'lucide-react';
 import axios from 'axios';
 import FormalModal from '../components/FormalModal';
+import { toast } from 'react-toastify';
 import { API_BASE, fetchC12WebRecovery, fetchC13RecoveryQueue } from '../api';
-import { useRole } from '../permissions';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
@@ -52,18 +54,22 @@ const parseDateInput = (value, mode) => {
   return d;
 };
 
-const formatTo12Hour = (timeStr) => {
-  if (!timeStr || timeStr === '--:--') return '—';
-  let timePart = timeStr;
-  if (timeStr.includes(':')) {
-    const parts = timeStr.split(':');
-    timePart = `${parts[0]}:${parts[1]}`;
-  }
-  const [hour, minute] = timePart.split(':');
-  let h = parseInt(hour, 10);
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12 || 12;
-  return `${h}:${minute} ${ampm}`;
+const formatTo12Hour = timeLabel;
+// Missing or invalid hours are not equivalent to a recorded zero.
+const formatReportedHours = value => {
+  if (typeof value !== 'number' && typeof value !== 'string') return '—';
+  if (typeof value === 'string' && value.trim() === '') return '—';
+  const hours = Number(value);
+  return Number.isFinite(hours) ? `${hours.toFixed(2)} hrs` : '—';
+};
+const formalDate = value => {
+  const d = parseDateInput(String(value || '').slice(0,10), 'daily');
+  return d ? d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'}) : '—';
+};
+const recordedCoordinates = (lat,lon) => {
+  if (lat == null || lon == null || String(lat).trim() === '' || String(lon).trim() === '') return 'Not recorded';
+  const a=Number(lat), b=Number(lon);
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a)<=90 && Math.abs(b)<=180 && (a!==0 || b!==0) ? `${a.toFixed(6)}, ${b.toFixed(6)}` : 'Not recorded';
 };
 
 const addMinutes = (timeStr, minutes) => {
@@ -132,7 +138,6 @@ const getHrRecoveryGuidance = (row) => {
 
 
 const Attendance = () => {
-  useRole(); // Attendance access is guarded by the existing route permissions.
   const [view, setView] = useState('daily');
   const [currentDate, setCurrentDate] = useState(new Date());
   const [attendanceData, setAttendanceData] = useState([]);
@@ -146,13 +151,20 @@ const Attendance = () => {
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [stats, setStats] = useState({ present: 0, absent: 0, late: 0, overtime: 0 });
 
-  const [loading, setLoading] = useState(false);
+  const [requestPending, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState(null);
   const [fetchError, setFetchError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  // Prevent a new report view from rendering rows belonging to the old request.
+  const requestKey = `${view}:${currentDate.getTime()}:${reloadKey}`;
+  const loading = requestPending || loadedKey !== requestKey;
 
   const dateInputRef = useRef(null);
 
   const [selectedRecord, setSelectedRecord] = useState(null);
+  const [detailKind, setDetailKind] = useState('daily');
+  const [recoveryDetail, setRecoveryDetail] = useState(null);
+  const [recoverySearch, setRecoverySearch] = useState('');
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [expandedSelfie, setExpandedSelfie] = useState(null);
 
@@ -169,12 +181,17 @@ const Attendance = () => {
   const isFuture = isFutureDate(currentDate);
 
   const fetchAttendance = useCallback(async (signal) => {
+    if (signal?.aborted) return;
     setLoading(true);
     setFetchError('');
 
     if (view === 'daily' && isFuture) {
       setAttendanceData([]);
       setStats({ present: 0, absent: 0, late: 0, overtime: 0 });
+      setC12Recovery([]);
+      setC13Queue([]);
+      setC13QueueError('');
+      setLoadedKey(requestKey);
       setLoading(false);
       return;
     }
@@ -188,6 +205,7 @@ const Attendance = () => {
         : `${API_BASE}/attendance-report?date=${dateStr}`;
 
       const response = await axios.get(endpoint, { ...getAuthHeaders(), signal });
+      if (signal?.aborted) return;
       const rawData = Array.isArray(response.data) ? response.data : [];
       // Recovery monitoring is best-effort; never suppress the existing report if unavailable.
       let recoveryRows = [];
@@ -198,6 +216,7 @@ const Attendance = () => {
         recoveryRows = Array.isArray(recovery?.data) ? recovery.data : [];
         if (!signal?.aborted) setC12Recovery(recoveryRows);
       } catch { if (!signal?.aborted) setC12Recovery([]); }
+      if (signal?.aborted) return;
       // C13: Read-only HR recovery queue; never hide attendance if unavailable.
       try {
         const rangeStart = view === 'daily' ? dateStr : `${monthStr}-01`;
@@ -214,6 +233,7 @@ const Attendance = () => {
         }
       }
 
+      if (signal?.aborted) return;
       if (view === 'daily') {
         const nowInner = new Date();
         const currentTimeStr = nowInner.toTimeString().split(' ')[0];
@@ -239,7 +259,7 @@ const Attendance = () => {
               : calcStatus,
             start_time: sStart,
             end_time: sEnd,
-            location: (record.time_in && record.time_in !== '--:--') ? (record.location || 'Main Campus') : '--',
+            location: (record.time_in && record.time_in !== '--:--') ? (record.location || '--') : '--',
             time_in: record.time_in || '--:--',
             time_out: record.time_out || '--:--',
             total_hours: record.total_hours || '0.00',
@@ -263,13 +283,17 @@ const Attendance = () => {
               absent_days: 0,
               late_days: 0,
               overtime_days: 0,
+              reported_hours: 0,
             });
           }
           const emp = summaryMap.get(empId);
           emp.total_working += 1;
 
           const hours = Number.parseFloat(record.total_hours);
-          if (Number.isFinite(hours) && hours > 8) emp.overtime_days += 1;
+          if (Number.isFinite(hours)) {
+            emp.reported_hours += hours;
+            if (hours > 8) emp.overtime_days += 1;
+          }
 
           const hasClockedIn = record.time_in && record.time_in !== '--:--';
           const approvedFullLeave = isApprovedFullLeave(record);
@@ -326,15 +350,25 @@ const Attendance = () => {
       setStats({ present: 0, absent: 0, late: 0, overtime: 0 });
       setFetchError('Unable to load attendance records. Please try again.');
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      if (!signal?.aborted) {
+        setLoadedKey(requestKey);
+        setLoading(false);
+      }
     }
-  }, [currentDate, view, isFuture]);
+  }, [currentDate, view, isFuture, requestKey]);
 
   useEffect(() => {
     const controller = new AbortController();
     fetchAttendance(controller.signal);
     return () => controller.abort();
   }, [fetchAttendance, reloadKey]);
+
+  useEffect(() => {
+    setShowDetailModal(false);
+    setSelectedRecord(null);
+    setRecoveryDetail(null);
+    setExpandedSelfie(null);
+  }, [requestKey]);
 
   useEffect(() => {
     if (!expandedSelfie) return undefined;
@@ -389,29 +423,31 @@ const Attendance = () => {
   const handleViewDetails = (record) => {
     if (!record) return;
     setSelectedRecord(record);
+    setDetailKind(view);
     setShowDetailModal(true);
   };
 
   const retryFetch = () => setReloadKey(k => k + 1);
 
   const filteredData = useMemo(() => {
+    if (loading) return [];
     const term = debouncedSearch.toLowerCase();
     return attendanceData.filter(row => {
-      const nameMatch = (row.full_name || '').toLowerCase().includes(term);
+      const nameMatch = [row.full_name, row.employee_id].some(value => String(value ?? '').toLowerCase().includes(term));
       const statusMatch = view === 'monthly' || statusFilter === 'All Status' || row.status === statusFilter;
       return nameMatch && statusMatch;
     });
-  }, [attendanceData, debouncedSearch, statusFilter, view]);
+  }, [attendanceData, debouncedSearch, statusFilter, view, loading]);
 
   // C13.1: Clicking a recovery counter opens the queue. Selecting a record
   // also focuses its day and employee in existing attendance management.
   const c13Missing = c13Queue.filter(r => r.recovery_state === 'NEEDS_CORRECTION');
   const c13Pending = c13Queue.filter(r => r.recovery_state === 'AWAITING_HR');
-  const c13Filtered = c13Queue.filter(r => c13Filter === 'all' ||
+  const c13Filtered = c13Queue.filter(r => (c13Filter === 'all' ||
     (c13Filter === 'open' && ['NEEDS_CORRECTION', 'NEEDS_REVIEW', 'AWAITING_HR'].includes(r.recovery_state)) ||
     (c13Filter === 'missing' && r.recovery_state === 'NEEDS_CORRECTION') ||
     (c13Filter === 'pending' && r.recovery_state === 'AWAITING_HR') ||
-    (c13Filter === 'resolved' && r.recovery_state === 'RESOLVED'));
+    (c13Filter === 'resolved' && r.recovery_state === 'RESOLVED')) && [r.full_name,r.employee_id].some(v => String(v ?? '').toLowerCase().includes(recoverySearch.trim().toLowerCase())));
   const c13Focus = row => {
     const match = /^\d{4}-\d{2}-\d{2}$/.test(String(row.date || ''));
     if (!match) return;
@@ -425,18 +461,18 @@ const Attendance = () => {
   const c13OpenQueue = filter => { setAttendanceTab('recovery'); setC13Filter(filter); };
 
   const canGoForward = view === 'daily' ? startOfDay(currentDate) < maxDaily : startOfMonth(currentDate) < maxMonthly;
-  const colSpan = view === 'daily' ? 6 : 5;
+  const colSpan = view === 'daily' ? 6 : 7;
 
   
 const statCards = view === 'daily'
   ? [
       {
-        label: 'Present Today',
+        label: 'Present',
         value: isFuture ? 0 : stats.present,
         color: 'green'
       },
       {
-        label: 'Absent Today',
+        label: 'Absent',
         value: isFuture ? 0 : stats.absent,
         color: 'red'
       },
@@ -446,7 +482,7 @@ const statCards = view === 'daily'
         color: 'orange'
       },
       {
-        label: 'Recorded Shifts Over 8h',
+        label: 'Shifts Over 8 Hours',
         value: isFuture ? 0 : stats.overtime,
         color: 'purple'
       }
@@ -468,7 +504,7 @@ const statCards = view === 'daily'
         color: 'orange'
       },
       {
-        label: 'Recorded Days Over 8h',
+        label: 'Shifts Over 8 Hours',
         value: stats.overtime,
         color: 'purple'
       }
@@ -489,7 +525,7 @@ const statCards = view === 'daily'
     // Open synchronously from the click so popup blockers don't reject it.
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
-      window.alert('The report preview was blocked. Allow pop-ups for this site and try Print Report again.');
+      toast.error('Allow pop-ups to print the report.');
       return;
     }
 
@@ -501,14 +537,14 @@ const statCards = view === 'daily'
     const heading = daily ? 'Daily Attendance Report' : 'Monthly Attendance Summary';
     const columns = daily
       ? ['Employee', 'Employee ID', 'Status', 'Time In', 'Time Out', 'Total Hours']
-      : ['Employee', 'Employee ID', 'Working Days', 'Present', 'Absent', 'Late'];
+      : ['Employee', 'Employee ID', 'Scheduled Shifts', 'Present', 'Absent', 'Late', 'Reported Hours'];
     const rows = filteredData.map(row => {
       const cells = daily
         ? [row.full_name, row.employee_id, row.status,
            formatTo12Hour(row.time_in), formatTo12Hour(row.time_out),
            `${Number(row.total_hours || 0).toFixed(2)} hrs${hasStoredHoursDiscrepancy(row) ? ' (Review)' : ''}`]
         : [row.full_name, row.employee_id, row.total_working,
-           row.present_days, row.absent_days, row.late_days];
+           row.present_days, row.absent_days, row.late_days, formatReportedHours(row.reported_hours)];
       return `<tr>${cells.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
     }).join('');
 
@@ -676,7 +712,7 @@ const statCards = view === 'daily'
     } catch (error) {
       console.error('Unable to prepare attendance report:', error);
       printWindow.close();
-      window.alert('Unable to prepare the attendance report. Please try again.');
+      toast.error('Unable to prepare the report.');
     }
   };
 
@@ -686,7 +722,7 @@ const statCards = view === 'daily'
       <header className="att-header-row">
         <div className="att-page-heading">
           
-          <p className="att-page-subtitle">Review daily time logs, monthly attendance summaries, and employee clock-in evidence.</p>
+          <p className="att-page-subtitle">Attendance records and recovery cases.</p>
         </div>
         <div className="att-header-actions">
           <button type="button" className="att-btn-neutral" onClick={retryFetch} disabled={loading}>
@@ -709,7 +745,9 @@ const statCards = view === 'daily'
           onClick={() => setAttendanceTab('recovery')}>
            Attendance Recovery
         </button>
+
       </div>
+
 
       {attendanceTab === 'records' && <div id="att-panel-records" role="tabpanel" aria-labelledby="att-tab-records" className="att-tab-panel">
       <div className="att-stats-row" aria-label="Attendance metrics">
@@ -718,26 +756,19 @@ const statCards = view === 'daily'
           return (
             <section key={stat.label} className={`att-stat-card border-${stat.color}`}>
               <div className="att-stat-top"><span className="att-stat-label">{stat.label}</span><Icon size={17} aria-hidden="true" /></div>
-              <p className="att-stat-value">{loading ? '—' : stat.value}</p>
-              <p className="att-stat-caption">{view === 'daily' ? 'Selected day' : 'Selected month'}</p>
+              <p className="att-stat-value">{loading || fetchError ? '—' : stat.value}</p>
+
             </section>
           );
         })}
       </div>
 
+      <p className="att-period-note">{view === 'daily' ? 'Long shifts are not approved overtime.' : 'Reported hours are not payroll-approved hours.'}</p>
       <section className="att-main-card" aria-label="Attendance records">
-        <div className="att-workspace-header">
-          <div className="att-workspace-title">
-           
-            <div><h2>Attendance Records</h2><p>{view === 'daily' ? 'Daily clock-in and clock-out records (long shifts are not automatically approved overtime)' : 'Monthly attendance totals by employee'}</p></div>
-          </div>
-          <span className="att-record-count">{loading ? 'Loading' : `${filteredData.length} record${filteredData.length === 1 ? '' : 's'}`}</span>
-        </div>
-
         <div className="att-controls">
           <div className="att-view-toggles" role="group" aria-label="Attendance report period">
-            <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily records</button>
-            <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly summary</button>
+            <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily Records</button>
+            <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly Summary</button>
           </div>
           <div className="att-date-nav" aria-label="Select report date">
             <button type="button" className="att-nav-arrow" aria-label={view === 'daily' ? 'Previous day' : 'Previous month'} onClick={() => changeDate(-1)}><ChevronLeft size={17} /></button>
@@ -753,14 +784,14 @@ const statCards = view === 'daily'
         </div>
 
         <div className="att-filter-bar">
-          <div className="att-search"><Search size={16} className="att-search-icon" /><input type="search" placeholder="Search employee name" maxLength={100}
+          <div className="att-search"><Search size={16} className="att-search-icon" /><input type="search" placeholder="Search name or ID" maxLength={100}
             value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="att-input" aria-label="Search employee" /></div>
           {view === 'daily' && <select className="att-select" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="All Status">All statuses</option><option value="Present">Present</option><option value="Late">Late</option>
             <option value="Absent">Absent</option><option value="Missing Clock-Out">Missing Clock-Out</option><option value="In Progress">In Progress</option><option value="Pending HR Review">Pending HR Review</option><option value="On Leave">On Leave</option><option value="Partial Leave">Partial Leave</option><option value="Scheduled">Scheduled</option><option value="No Schedule">No Schedule</option>
           </select>}
           <div className="att-filter-spacer" />
-          <span className="att-filter-hint">Showing {filteredData.length} of {attendanceData.length} employees</span>
+          <span className="att-filter-hint">{loading ? "Loading records…" : `Showing ${filteredData.length} of ${attendanceData.length} employees`}</span>
         </div>
 
         <div className="att-table-container">
@@ -770,18 +801,20 @@ const statCards = view === 'daily'
                 <tr>
                   <th>Employee</th>
                   <th>Status</th>
-                  <th>Time In</th>
-                  <th>Time Out</th>
+                  <th>Clock In</th>
+                  <th>Clock Out</th>
                   <th>Total Hours</th>
                   <th className="text-center">Action</th>
                 </tr>
               ) : (
                 <tr>
                   <th>Employee</th>
-                  <th className="text-center">Working Days</th>
+                  <th className="text-center">Scheduled Shifts</th>
                   <th className="text-center">Present</th>
                   <th className="text-center">Absent</th>
                   <th className="text-center">Late</th>
+                  <th className="text-center">Reported Hours</th>
+                  <th className="text-center">Action</th>
                 </tr>
               )}
             </thead>
@@ -818,7 +851,7 @@ const statCards = view === 'daily'
                             type="button" aria-label={`View attendance details for ${row.full_name || row.employee_id}`} title="View record"
                             onClick={() => handleViewDetails(row)}
                           >
-                            <Eye size={16} />
+                            View
                           </button>
                         </td>
                       </>
@@ -832,6 +865,8 @@ const statCards = view === 'daily'
                         <td className="text-center text-emerald font-semibold">{row.present_days}</td>
                         <td className="text-center text-rose font-semibold">{row.absent_days}</td>
                         <td className="text-center text-amber font-semibold">{row.late_days}</td>
+                        <td className="text-center">{formatReportedHours(row.reported_hours)}</td>
+                        <td className="text-center"><button type="button" className="att-btn-view" onClick={() => handleViewDetails(row)}>View</button></td>
                       </>
                     )}
                   </tr>
@@ -846,12 +881,12 @@ const statCards = view === 'daily'
       {attendanceTab === 'recovery' && <div id="att-panel-recovery" role="tabpanel" aria-labelledby="att-tab-recovery" className="att-tab-panel">
       <section className="c13-monitor" aria-label="Attendance recovery monitoring">
         <div className="c13-monitor-heading">
-          <div><p>Monitor missing Clock-Outs and requests awaiting HR review. Approvals remain in Attendance Corrections and Appeals.</p></div>
+          <div><p>Read-only recovery monitoring. Review requests in Employee Requests.</p></div>
         </div>
         <div className="att-controls c13-period-controls">
           <div className="att-view-toggles" role="group" aria-label="Recovery report period">
-            <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily records</button>
-            <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly summary</button>
+            <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily Records</button>
+            <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly Summary</button>
           </div>
           <div className="att-date-nav" aria-label="Select recovery date">
             <button type="button" className="att-nav-arrow" aria-label={view === 'daily' ? 'Previous day' : 'Previous month'} onClick={() => changeDate(-1)}><ChevronLeft size={17} /></button>
@@ -876,27 +911,28 @@ const statCards = view === 'daily'
         {c13QueueError && <p role="alert" className="c13-note">{c13QueueError}</p>}
         <div className="c13-queue">
           <div className="c13-queue-top">
-            <strong>Recovery Cases</strong>
+            <strong>Recovery Cases</strong><span className="att-recovery-count">{loading || c13QueueError ? '—' : `${c13Filtered.length} records`}</span>
+            <input className="att-recovery-search" aria-label="Search recovery cases" placeholder="Search name or ID" value={recoverySearch} onChange={e => setRecoverySearch(e.target.value)}/>
             <select aria-label="Recovery queue filter" value={c13Filter} onChange={event => setC13Filter(event.target.value)}>
               <option value="open">Needs Attention</option><option value="missing">Missing Clock-Out</option>
               <option value="pending">Pending HR Review</option><option value="resolved">Resolved</option><option value="all">All Records</option>
             </select>
           </div>
-          <div className="c13-queue-scroll"><table className="c13-table"><thead><tr><th>Employee</th><th className="c13-date-col">Date</th><th>Issue / State</th><th>Attendance</th></tr></thead><tbody>
-            {loading ? <tr><td colSpan="5">Loading recovery cases…</td></tr> : c13QueueError ? <tr><td colSpan="5">Unable to verify recovery cases for this period.</td></tr> : c13Filtered.length ? c13Filtered.map(row => <tr key={`c13-${row.schedule_id}`}>
+          <div className="c13-queue-scroll"><table className="c13-table"><thead><tr><th>Employee</th><th className="c13-date-col">Date</th><th>Recovery Status</th><th>Action</th></tr></thead><tbody>
+            {loading ? <tr><td colSpan="4">Loading recovery cases…</td></tr> : c13QueueError ? <tr><td colSpan="4">Unable to verify recovery cases for this period.</td></tr> : c13Filtered.length ? c13Filtered.map(row => <tr key={`c13-${row.schedule_id}`}>
               <td><strong>{row.full_name || row.employee_id}</strong><small>{row.employee_id}</small></td>
-              <td className="c13-date-col">{row.date}</td>
-              <td><span className="c13-state">{getHrRecoveryStateLabel(row)}</span><small>{getHrRecoveryGuidance(row)}</small></td>
+              <td className="c13-date-col">{formalDate(row.date)}</td>
+              <td><span className="c13-state">{getHrRecoveryStateLabel(row).toLowerCase().replace(/^./, c => c.toUpperCase())}</span></td>
               
-              <td><button className="att-btn-neutral" type="button" onClick={() => c13Focus(row)}>View day</button></td>
-            </tr>) : <tr><td colSpan="5">No matching recovery cases for this period.</td></tr>}
+              <td><button className="att-btn-neutral" type="button" onClick={() => setRecoveryDetail(row)}>View</button></td>
+            </tr>) : <tr><td colSpan="4">No matching recovery cases for this period.</td></tr>}
           </tbody></table></div>
-          <p className="c13-note">This is a read-only monitoring list, not another approval page. 'No attendance recorded' may indicate an ordinary absence and does not mean an HR request is pending. Review approvals only on Attendance Corrections or Attendance Appeals. Phone-only offline events are not visible until submitted.</p>
+          <p className="c13-note">No attendance recorded does not imply a pending request. Offline events appear after submission.</p>
         </div>
       </section>
       </div>}
 
-      <FormalModal show={showDetailModal} onClose={() => setShowDetailModal(false)} title="Attendance Details" footer={<button type="button" className="btn-modal-cancel" onClick={() => setShowDetailModal(false)}>Close</button>}>
+      <div className="att-refine-drawer"><FormalModal show={showDetailModal} onClose={() => setShowDetailModal(false)} title={detailKind === 'monthly' ? 'Monthly Attendance Summary' : 'Attendance Details'} footer={<button type="button" className="btn-modal-cancel" onClick={() => setShowDetailModal(false)}>Close</button>}>
         {selectedRecord && (
           <div className="att-modal-wrapper">
             <div className="att-user-header">
@@ -909,12 +945,13 @@ const statCards = view === 'daily'
                   <span className="att-user-id">{selectedRecord.employee_id}</span>
                 </div>
               </div>
-              <span className={`att-status-badge inline-flex ${selectedRecord.status?.toLowerCase().replace(' ', '-')}`}>
-                {selectedRecord.status}
-              </span>
+              {detailKind !== 'monthly' && <span className={`att-status-badge inline-flex ${selectedRecord.status?.toLowerCase().replace(' ', '-')}`}>{selectedRecord.status}</span>}
             </div>
 
+            {detailKind === 'monthly' ? <><h3 className="att-section-title">Monthly Totals</h3><div className="att-detail-grid">{[['Period', periodLabel], ['Scheduled Shifts', selectedRecord.total_working], ['Present', selectedRecord.present_days], ['Absent', selectedRecord.absent_days], ['Late', selectedRecord.late_days], ['Shifts Over 8 Hours', selectedRecord.overtime_days], ['Reported Hours', formatReportedHours(selectedRecord.reported_hours)]].map(([label,value]) => <div className="att-detail-field" key={label}><span className="att-detail-label">{label}</span><span className="att-detail-value">{value ?? '—'}</span></div>)}</div><p className="att-refine-note">Recorded long shifts are not approved overtime.</p></> : <>
+            <h3 className="att-section-title">Attendance Information</h3>
             <div className="att-detail-grid">
+              <div className="att-detail-field"><span className="att-detail-label">Attendance Date</span><span className="att-detail-value">{formalDate(selectedRecord.attendance_date || toISODate(currentDate))}</span></div>
               <div className="att-detail-field">
                 <span className="att-detail-label">Status</span>
                 <span className="att-detail-value">{selectedRecord.status}</span>
@@ -925,23 +962,26 @@ const statCards = view === 'daily'
                 <span className="att-detail-value">{selectedRecord.total_hours} hrs{hasStoredHoursDiscrepancy(selectedRecord) && <small style={{ display: 'block', color: '#b45309' }}>Stored hours need review; do not assume payable hours.</small>}</span>
               </div>
               <div className="att-detail-field">
-                <span className="att-detail-label">Time In</span>
+                <span className="att-detail-label">Clock In</span>
                 <span className="att-detail-value">{formatTo12Hour(selectedRecord.time_in)}</span>
               </div>
               <div className="att-detail-field">
-                <span className="att-detail-label">Time Out</span>
+                <span className="att-detail-label">Clock Out</span>
                 <span className="att-detail-value">{formatTo12Hour(selectedRecord.time_out)}</span>
               </div>
+            </div>
+            <h3 className="att-section-title">Schedule and Location</h3>
+            <div className="att-detail-grid">
+              <div className="att-detail-field"><span className="att-detail-label">Scheduled Hours</span><span className="att-detail-value">{formatTo12Hour(selectedRecord.start_time)} – {formatTo12Hour(selectedRecord.end_time)}</span></div>
+              <div className="att-detail-field"><span className="att-detail-label">Recorded Location</span><span className="att-detail-value">{selectedRecord.location && selectedRecord.location !== '--' ? selectedRecord.location : '—'}</span></div>
+              <div className="att-detail-field"><span className="att-detail-label">Course</span><span className="att-detail-value">{selectedRecord.course || '—'}</span></div>
+            </div>
+            <h3 className="att-section-title">Location Evidence</h3>
+            <div className="att-detail-grid">{[['Clock-in Coordinates', recordedCoordinates(selectedRecord.clock_in_latitude, selectedRecord.clock_in_longitude)], ['Clock-out Coordinates', recordedCoordinates(selectedRecord.clock_out_latitude, selectedRecord.clock_out_longitude)]].map(([label,value]) => <div className="att-detail-field" key={label}><span className="att-detail-label">{label}</span><span className="att-detail-value">{value}</span></div>)}</div>
+            <h3 className="att-section-title">Attendance Evidence</h3>
+            <div className="att-detail-grid">
               <div className="att-detail-field">
-                <span className="att-detail-label">Clock In Location</span>
-                <span className="att-detail-value">{selectedRecord.location ? selectedRecord.location.split('(')[0] : '—'}</span>
-              </div>
-              <div className="att-detail-field">
-                <span className="att-detail-label">Clock Out Location</span>
-                <span className="att-detail-value">{selectedRecord.location && selectedRecord.time_out !== '--:--' ? selectedRecord.location.split('(')[0] : '—'}</span>
-              </div>
-              <div className="att-detail-field">
-                <span className="att-detail-label">Clock In Selfie</span>
+                <span className="att-detail-label">Clock-in Evidence</span>
                 {selectedRecord.clock_in_selfie ? (
                   <button className="att-selfie-btn" type="button" onClick={() => setExpandedSelfie(selectedRecord.clock_in_selfie)}>
                     <Eye size={14} /> View Photo
@@ -951,7 +991,7 @@ const statCards = view === 'daily'
                 )}
               </div>
               <div className="att-detail-field">
-                <span className="att-detail-label">Clock Out Selfie</span>
+                <span className="att-detail-label">Clock-out Evidence</span>
                 {selectedRecord.clock_out_selfie ? (
                   <button className="att-selfie-btn" type="button" onClick={() => setExpandedSelfie(selectedRecord.clock_out_selfie)}>
                     <Eye size={14} /> View Photo
@@ -961,9 +1001,14 @@ const statCards = view === 'daily'
                 )}
               </div>
             </div>
+            <h3 className="att-section-title">Recovery Status</h3>
+            <div className="att-refine-note">{c13QueueError ? 'Recovery status unavailable.' : (() => { const match = c13Queue.find(r => String(r.schedule_id) === String(selectedRecord.schedule_id)); return match ? getHrRecoveryGuidance(match) : 'No matching recovery record in this period.'; })()} Review submitted requests in Employee Requests.</div>
+            </>}
           </div>
         )}
-      </FormalModal>
+      </FormalModal></div>
+
+      <div className="att-refine-drawer"><FormalModal show={Boolean(recoveryDetail)} onClose={() => setRecoveryDetail(null)} title="Recovery Details" footer={<><button type="button" className="btn-modal-cancel" onClick={() => setRecoveryDetail(null)}>Close</button><button type="button" className="btn-modal-submit" onClick={() => { c13Focus(recoveryDetail); setRecoveryDetail(null); }}>View Attendance</button></>}>{recoveryDetail && <div className="att-modal-wrapper"><div className="att-detail-grid">{[['Employee', recoveryDetail.full_name || recoveryDetail.employee_id], ['Employee ID', recoveryDetail.employee_id], ['Attendance Date', formalDate(recoveryDetail.date)], ['Recovery Status', getHrRecoveryStateLabel(recoveryDetail).toLowerCase().replace(/^./, c => c.toUpperCase())]].map(([label,value]) => <div key={label} className="att-detail-field"><span className="att-detail-label">{label}</span><span className="att-detail-value">{value || '—'}</span></div>)}</div><h3 className="att-section-title">Recovery Information</h3><p className="att-refine-note">{getHrRecoveryGuidance(recoveryDetail)}</p></div>}</FormalModal></div>
 
       {expandedSelfie && (
         <div

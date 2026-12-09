@@ -55,60 +55,6 @@
 .ir-preview-content .ir-review-warning { color:#92400E; background:#FFFBEB; padding:12px; border:1px solid #FDE68A; border-radius:5px; line-height:1.6; }
 .ir-print-only { display:none; }
 @media(max-width:700px) { .ir-heading { align-items:flex-start; flex-direction:column; } .ir-stats { grid-template-columns:1fr; } .ir-preview-content dl { grid-template-columns:1fr; } .ir-preview-content dd { border-bottom:1px solid var(--ir-border); } }
-@media print {
-  @page { size: A4 portrait; margin: 15mm 16mm; }
-  body * { visibility: hidden !important; }
-  .ir-print-only, .ir-print-only * { visibility: visible !important; }
-  .ir-print-only {
-    display: block !important;
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
-    margin: 0;
-    padding: 0;
-    background: #fff;
-    color: #172638;
-    font: 9pt/1.45 Arial, Helvetica, sans-serif;
-  }
-  .ir-document-header {
-    display: flex;
-    justify-content: space-between;
-    gap: 18px;
-    padding-bottom: 12px;
-    border-bottom: 2px solid #173D46;
-  }
-  .ir-letterhead, .ir-document-control { display: flex; flex-direction: column; gap: 2px; }
-  .ir-letterhead { max-width: 57%; }
-  .ir-letterhead strong { font-size: 15pt; letter-spacing: .02em; color: #102A3A; }
-  .ir-letterhead span { color: #475569; font-size: 7.5pt; }
-  .ir-document-control { align-items: flex-end; text-align: right; font-size: 7pt; color: #475569; }
-  .ir-document-control strong { color: #0F766E; letter-spacing: .06em; font-size: 8pt; }
-  .ir-document-title { text-align: center; padding: 19px 0 17px; }
-  .ir-document-title p { font-size: 7.5pt; letter-spacing: .1em; color: #475569; margin: 0 0 4px; font-weight: bold; }
-  .ir-document-title h1 { font-size: 15pt; margin: 0 0 4px; font-weight: bold; letter-spacing: -.02em; }
-  .ir-document-title span { color: #64748B; font-size: 8pt; }
-  .ir-document-section { margin: 0 0 15px; break-inside: avoid; }
-  .ir-document-section h2 { font-size: 9pt; color: #173D46; margin: 0 0 7px; padding-bottom: 5px; border-bottom: 1px solid #CBD5E1; }
-  .ir-document-metadata { border-collapse: collapse; width: 100%; table-layout: fixed; }
-  .ir-document-metadata th, .ir-document-metadata td {
-    border: 1px solid #D6DFE7;
-    padding: 7px 9px;
-    text-align: left;
-    vertical-align: top;
-    overflow-wrap: anywhere;
-    font-size: 8pt;
-  }
-  .ir-document-metadata th { width: 19%; background: #F5F7F9 !important; color: #475569; font-weight: bold; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .ir-document-metadata td { width: 31%; }
-  .ir-document-description { min-height: 53px; border: 1px solid #D6DFE7; padding: 10px 11px; overflow-wrap: anywhere; white-space: pre-wrap; }
-  .ir-document-caption { font-size: 7.5pt; color: #64748B; margin: 5px 0 0; line-height: 1.4; }
-  .ir-document-paragraph { margin: 0 0 7px; font-size: 8.3pt; line-height: 1.55; }
-  .ir-review-section { margin-top: 20px; }
-  .ir-signature-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 19px; margin-top: 29px; }
-  .ir-signature-grid > div { text-align: center; display: flex; flex-direction: column; gap: 3px; break-inside: avoid; }
-  .ir-signature-line { border-bottom: 1px solid #475569; height: 14px; }
-  .ir-signature-grid strong { font-size: 7.5pt; }
-  .ir-signature-grid span { font-size: 7pt; color: #64748B; }
-  .ir-document-footer { border-top: 1px solid #CBD5E1; padding-top: 8px; margin-top: 16px; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; font-size: 6.8pt; color: #64748B; break-inside: avoid; }
-  .ir-document-footer strong { color: #334155; letter-spacing: .02em; }
-}
+@media screen{.ir-root{padding:0;min-width:0;font-family:inherit;font-size:13px}.ir-heading{margin-bottom:12px}.ir-heading h2{font-size:14px}.ir-access,.ir-context,.ir-disclaimer{font-size:12px}.ir-filters{gap:12px;align-items:end;padding:12px}.ir-filters label{font-size:12px}.ir-root select,.ir-root input,.ir-button{min-height:36px;font-size:13px}.ir-button{font-size:12px;white-space:nowrap}.ir-stats{gap:12px;margin:12px 0}.ir-stats>div{padding:14px 16px}.ir-stats strong{font-size:22px}.ir-stats span{font-size:12px}.ir-records-top h3{font-size:14px}.ir-table-scroll th{font-size:11px;position:sticky;top:0}.ir-table-scroll td{font-size:13px;padding:9px 10px}.ir-table-scroll td:last-child,.ir-table-scroll th:last-child{text-align:right}.ir-status{font-size:11px;white-space:normal}.ir-dialog{width:min(1100px,100%);max-height:90vh;display:flex;flex-direction:column;overflow:hidden}.ir-dialog>header,.ir-dialog>footer{flex-shrink:0;padding:14px 20px}.ir-dialog>header h3{font-size:17px}.ir-preview-content{overflow:auto;min-height:0;padding:20px}.ir-preview-content h2{font-size:15px}.ir-preview-content dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 12px;font-size:13px}.ir-preview-content dd{overflow-wrap:anywhere}.ir-overlay{z-index:1500}.ir-error{font-size:12px}}
+
+.ir-root .ir-filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}.ir-root .ir-filters label:first-child{flex:1 1 230px;min-width:0}.ir-root .ir-filters label:nth-child(2){flex:0 1 200px;min-width:0}.ir-root .ir-filters select,.ir-root .ir-filters input{width:100%;min-width:0}.ir-root .ir-table-scroll{max-height:460px}.ir-root .ir-table-scroll table{min-width:560px}.ir-root .ir-table-scroll th,.ir-root .ir-table-scroll td{overflow-wrap:anywhere}.ir-root .ir-disclaimer{line-height:1.5}@media(max-width:600px){.ir-root .ir-filters label:nth-child(2){flex:1 1 160px}}

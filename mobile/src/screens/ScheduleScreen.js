@@ -1,3 +1,5 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { phDate } from './MobileLayout';
 // src/screens/ScheduleScreen.js
 import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
@@ -44,13 +46,15 @@ export default function ScheduleScreen() {
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
   
-  const styles = React.useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = React.useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [schedules, setSchedules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate, setCurrentDate] = useState(() => new Date(phDate()+"T12:00:00Z"));
+  const [selectedDay,setSelectedDay] = useState(null);
 
   // Modal states for multiple schedules on a single day
   const [modalVisible, setModalVisible] = useState(false);
@@ -89,27 +93,28 @@ export default function ScheduleScreen() {
 
   const changeWeek = (daysOffset) => {
     const newDate = new Date(currentDate);
-    newDate.setDate(newDate.getDate() + daysOffset);
+    newDate.setUTCDate(newDate.getUTCDate() + daysOffset);
+    setSelectedDay(null);
     setCurrentDate(newDate);
   };
 
   const getStartOfWeek = (date) => {
     const d = new Date(date);
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-    return new Date(d.setDate(diff));
+    const day = d.getUTCDay();
+    const diff = d.getUTCDate() - day + (day === 0 ? -6 : 1);
+    return new Date(d.setUTCDate(diff));
   };
 
   const getWeekRange = () => {
     const start = getStartOfWeek(currentDate);
     const end = new Date(start);
-    end.setDate(start.getDate() + 6);
+    end.setUTCDate(start.getUTCDate() + 6);
     
     const startMonth = start.toLocaleDateString('en-US', { month: 'short', timeZone: 'Asia/Manila' });
-    const startDay = start.getDate();
+    const startDay = start.getUTCDate();
     const endMonth = end.toLocaleDateString('en-US', { month: 'short', timeZone: 'Asia/Manila' });
-    const endDay = end.getDate();
-    const year = start.getFullYear();
+    const endDay = end.getUTCDate();
+    const year = start.getUTCFullYear();
 
     return `${startMonth} ${startDay} – ${endMonth} ${endDay}, ${year}`;
   };
@@ -140,14 +145,14 @@ export default function ScheduleScreen() {
 
     if (hasClockOut) {
       const dbStatus = (schedule.attendance_record_status || schedule.status || '').toLowerCase();
-      if (dbStatus.includes('early') || dbStatus.includes('clock out')) {
+      if (dbStatus.includes('early')) {
         return 'COMPLETED - EARLY CLOCK OUT';
       }
       return 'COMPLETED';
     }
 
-    const isPassed = (targetDateStr < todayStr) || (targetDateStr === todayStr && currentMinutes > endMins);
-    const isActive = (targetDateStr === todayStr) && (currentMinutes >= (startMins - 30) && currentMinutes <= endMins);
+    const isPassed = (targetDateStr < todayStr) || (targetDateStr === todayStr && currentMinutes > endMins + 15);
+    const isActive = (targetDateStr === todayStr) && (currentMinutes >= (startMins - 30) && currentMinutes <= endMins + 15);
 
     if (isPassed) {
       if (hasClockIn && !hasClockOut) {
@@ -195,7 +200,7 @@ export default function ScheduleScreen() {
     return (
       <>
         <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
-        <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={colors.primary} />
             <Text style={styles.loadingText}>Loading schedule...</Text>
@@ -208,7 +213,7 @@ export default function ScheduleScreen() {
   return (
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scroll}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />}
@@ -238,17 +243,19 @@ export default function ScheduleScreen() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity onPress={() => setCurrentDate(new Date())} accessibilityRole="button" style={{ alignSelf: 'flex-end', marginBottom: 14, paddingVertical: 6, paddingHorizontal: 10 }}>
+          <TouchableOpacity onPress={() => { setCurrentDate(new Date(phDate()+"T12:00:00Z")); setSelectedDay(null); }} accessibilityRole="button" style={{ alignSelf: 'flex-end', marginBottom: 14, paddingVertical: 6, paddingHorizontal: 10 }}>
             <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.primary }}>Current week</Text>
           </TouchableOpacity>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6,paddingBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{padding:12,minHeight:48,borderRadius:8,borderWidth:1,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</ScrollView>
           {/* Daily Cards */}
           {weekDays.map((dayName, index) => {
+            if (selectedDay!==null && index!==selectedDay) return null;
             const startOfWeek = getStartOfWeek(currentDate);
             const targetDate = new Date(startOfWeek);
-            targetDate.setDate(startOfWeek.getDate() + index);
-            const targetDateStr = getPHDateString(targetDate);
+            targetDate.setUTCDate(startOfWeek.getUTCDate() + index);
+            const targetDateStr = targetDate.toISOString().slice(0,10);
             
-            const daySchedules = schedules.filter(s => String(s.date).startsWith(targetDateStr));
+            const daySchedules = schedules.filter(s => String(s.date).startsWith(targetDateStr)).sort((a,b)=>String(a.start_time||'').localeCompare(String(b.start_time||'')));
             const primarySchedule = daySchedules.length > 0 ? daySchedules[0] : null;
             
             const evaluatedStatus = primarySchedule ? evaluateScheduleStatus(primarySchedule, targetDateStr) : 'SCHEDULED';
@@ -258,7 +265,7 @@ export default function ScheduleScreen() {
               <View key={dayName} style={[styles.dayCard, targetDateStr === getPHDateString() && { borderColor: colors.primary, borderWidth: 1.5 }]}>
                 <View style={styles.dayHeader}>
                   <Text style={styles.dayName}>{dayName.toUpperCase()}</Text>
-                  <Text style={styles.dayDate}>{targetDate.getDate()}</Text>
+                  <Text style={styles.dayDate}>{targetDate.getUTCDate()}</Text>
                 </View>
                 <View style={[styles.dayContent, !primarySchedule && { paddingVertical: 12 }]}>
                   {loadError ? (
@@ -287,6 +294,7 @@ export default function ScheduleScreen() {
                         <Text style={[styles.statusText, { color: badge.color }]}>{badge.label}</Text>
                       </View>
 
+                      <TouchableOpacity accessibilityRole="button" style={styles.seeMoreButton} onPress={()=>openDayModal(dayName,targetDateStr,daySchedules)}><Text style={styles.seeMoreText}>View shift details</Text></TouchableOpacity>
                       {daySchedules.slice(1).map((shift, index) => {
                         const shiftBadge = getStatusBadge(evaluateScheduleStatus(shift, targetDateStr));
                         return <View key={String(shift.id || index)} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginTop: 6, gap: 6 }}>
@@ -306,7 +314,7 @@ export default function ScheduleScreen() {
         </ScrollView>
 
         {/* Modal for Multiple Schedules on Same Day */}
-        <Modal visible={modalVisible} transparent animationType="fade">
+        <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={()=>setModalVisible(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
@@ -361,7 +369,7 @@ export default function ScheduleScreen() {
 }
 
 // DYNAMIC STYLESHEET GENERATOR
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 22, paddingBottom: 120, paddingTop: 10 },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, backgroundColor: isLight ? '#F8FAFC' : colors.background },
@@ -499,4 +507,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
   },
-});
+}, layout, 'ScheduleScreen'));

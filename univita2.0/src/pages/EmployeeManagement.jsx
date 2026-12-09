@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Plus, Search, RefreshCw, Eye, Pencil, Users, UserCheck, UserX, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, RefreshCw, Eye, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import './EmployeeManagement.css';
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 import { API_BASE } from '../api';
 import { getUserRole } from '../permissions';
 
@@ -115,7 +116,7 @@ const positionOptions = [
   'Administrative Staff'
 ];
 const REQUESTED_ROLE_OPTIONS = [
-  { value: 'instructor', label: 'Instructor' },
+  { value: 'instructor', label: 'Clinical Instructor' },
   { value: 'admin', label: 'System Administrator' },
   { value: 'hr_admin', label: 'HR Personnel' },
   { value: 'security', label: 'Security Personnel' }
@@ -197,10 +198,12 @@ const editKeys = ['first_name', 'last_name', 'middle_initial', 'email', 'phone_n
 const EmployeeManagement = () => {
   const role = getUserRole();
   const isHR = role === 'hr_admin';
+  const { ask, confirmation } = useFormalConfirm();
+  const [formBaseline, setFormBaseline] = useState('');
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState('active');
   const [directory, setDirectory] = useState('all');
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null);
@@ -238,7 +241,7 @@ const EmployeeManagement = () => {
     const instructor = emp.role === 'instructor' || (!emp.role && emp.requested_role === 'instructor');
     if (directory === 'instructor' && !instructor) return false;
     if (directory === 'staff' && instructor) return false;
-    const text = [emp.full_name, emp.employee_id, emp.email, emp.position_level].join(' ').toLowerCase();
+    const text = [emp.full_name, emp.employee_id, emp.position_level].join(' ').toLowerCase();
     return text.includes(search.trim().toLowerCase());
   }), [employees, search, filter, directory]);
   const count = key => employees.filter(emp => emp.employment_status === key).length;
@@ -247,18 +250,30 @@ const EmployeeManagement = () => {
 
   const openAdd = async () => {
     if (!isHR) return;
-    setSelected(null); setForm(blank()); setResume(null); setActiveTab('general');
+    setSelected(null); const initial = blank(); setResume(null); setActiveTab('general');
     try {
       const result = await axios.get(`${API_BASE}/employees/last-id`, auth());
       const match = String(result.data?.lastId || '').match(/\d+/);
       const next = (match ? Number(match[0]) : 0) + 1;
-      setForm(prev => ({ ...prev, employee_id: `E${String(next).padStart(3, '0')}` }));
+      initial.employee_id = `E${String(next).padStart(3, '0')}`;
     } catch { toast.info('Please enter an unused employee ID before saving.'); }
+    setForm(initial); setFormBaseline(JSON.stringify(initial));
     setModal('add');
   };
   const openPerson = (person, mode = 'view') => {
     if (mode === 'edit' && !isHR) return;
-    setSelected(person); setForm(toForm(person)); setResume(null); setActiveTab('general'); setModal(mode);
+    const next = toForm(person);
+    setSelected(person); setForm(next); setFormBaseline(JSON.stringify(next)); setResume(null); setActiveTab('general'); setModal(mode);
+  };
+  const closeEmployee = async () => {
+    if (saving) return;
+    if (modal !== 'view' && (JSON.stringify(form) !== formBaseline || resume) && !(await ask({title:'Discard Changes', message:'Unsaved changes will be lost.', confirmLabel:'Discard', variant:'danger'}))) return;
+    setModal(null); setResume(null);
+  };
+  const closeSeparation = async () => {
+    if (changingStatus) return;
+    if ((separationReason || separationNotes) && !(await ask({title:'Discard Changes', message:'Unsaved changes will be lost.', confirmLabel:'Discard', variant:'danger'}))) return;
+    setSeparationTarget(null);
   };
   const change = (name, value) => setForm(current => {
     const updated = { ...current, [name]: value };
@@ -328,6 +343,7 @@ const EmployeeManagement = () => {
   const save = async () => {
     if (!isHR || saving || modal === 'view') return;
     const problem = validate(); if (problem) { toast.warning(problem); if (problem.includes('Resume')) setActiveTab('onboarding'); else setActiveTab('general'); return; }
+    if (!(await ask({title: modal === 'add' ? 'Register Employee' : 'Save Changes', message: modal === 'add' ? 'Create this employee record?' : 'Save employee details?', confirmLabel: modal === 'add' ? 'Register' : 'Save'}))) return;
     setSaving(true);
     try {
       const payload = new FormData();
@@ -360,7 +376,7 @@ const EmployeeManagement = () => {
         }
         await axios.put(`${API_BASE}/employees/${selected.id}`, payload, auth());
       }
-      toast.success(modal === 'add' ? 'Employee recorded. Account provisioning belongs to System Admin.' : 'Employee information updated.');
+      toast.success(modal === 'add' ? 'Employee registered.' : 'Employee information updated.');
       setModal(null); await load();
     } catch (error) { toast.error(error.response?.data?.message || 'Failed to save employee.'); }
     finally { setSaving(false); }
@@ -373,15 +389,15 @@ const EmployeeManagement = () => {
     if (person.employment_status === 'active') {
       setSeparationReason('');
       setSeparationNotes('');
-      setSeparationTarget(person);
+      setModal(null); setSeparationTarget(person);
       return;
     }
-    if (!window.confirm(`Reactivate employment for ${person.full_name}? Account access will remain controlled by the System Administrator.`)) return;
+    if (!(await ask({title:'Reactivate Employment',message:'Reactivate employment? Account status remains unchanged.',confirmLabel:'Reactivate'}))) return;
     setChangingStatus(person.id);
     try {
       await axios.put(`${API_BASE}/employees/${person.id}/employment-status`, { employment_status: 'active' }, auth());
-      toast.success('Employment reactivated. Admin must separately review account access.');
-      await load();
+      toast.success('Employment reactivated. Account status unchanged.');
+      setModal(null); await load();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to reactivate employment.');
     } finally { setChangingStatus(null); }
@@ -396,6 +412,7 @@ const EmployeeManagement = () => {
       return toast.warning('Provide a description for Other.');
     }
     if (separationNotes.length > 500) return toast.warning('Remarks must be 500 characters or fewer.');
+    if (!(await ask({title:'Separate',message:'Employee access will be restricted.',confirmLabel:'Separate',variant:'danger'}))) return;
     const target = separationTarget;
     setChangingStatus(target.id);
     try {
@@ -404,8 +421,8 @@ const EmployeeManagement = () => {
         separation_reason: separationReason,
         separation_remarks: separationNotes.trim()
       }, auth());
-      toast.success('Employment separated. Admin will see an account deactivation review alert.');
-      setSeparationTarget(null);
+      toast.success('Employment separated. Account review required.');
+      setSeparationTarget(null); setModal(null);
       await load();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to end employment.');
@@ -423,7 +440,7 @@ const EmployeeManagement = () => {
       <header className="em4-header">
         <div className="em4-header-copy">
           
-          <p>Manage institutional personnel records and employment classifications.</p>
+          <p>Manage employee records.</p>
         </div>
         <div className="em4-header-actions">
           <button type="button" className="em4-secondary" onClick={load} disabled={loading}><RefreshCw size={14} /> Refresh</button>
@@ -439,16 +456,17 @@ const EmployeeManagement = () => {
       <section className="em4-stats" aria-label="Personnel statistics">
         <div className="em4-stat">
           
-          <span><strong>{employees.length}</strong>Total records</span>
+          <span><strong>{employees.length}</strong>Total Employees</span>
         </div>
         <div className="em4-stat">
           
-          <span><strong>{count('active')}</strong>Active employment</span>
+          <span><strong>{count('active')}</strong>Active Employees</span>
         </div>
         <div className="em4-stat">
           
-          <span><strong>{count('separated')}</strong>Separated</span>
+          <span><strong>{count('separated')}</strong>Separated Employees</span>
         </div>
+        <div className="em4-stat"><span><strong>{employees.filter(emp => emp.employment_status === 'active' && emp.contract_type === 'Regular').length}</strong>Active Regular Employees</span></div>
       </section>
 
       {/* Directory */}
@@ -461,6 +479,9 @@ const EmployeeManagement = () => {
           <span className="em4-panel-count">{shown.length} records</span>
         </div>
 
+        <div className="em4-category ew-status" role="group" aria-label="Employment status">
+          {[['active','Active'],['separated','Separated'],['review','Review Required'],['all','All']].map(([key,label]) => <button type="button" key={key} aria-pressed={filter === key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}
+        </div>
         <div className="em4-category" role="tablist" aria-label="Employee category">
           {[
             ['all', 'All personnel'],
@@ -485,21 +506,11 @@ const EmployeeManagement = () => {
             <Search size={16} aria-hidden="true" />
             <input
               aria-label="Search employees"
-              placeholder="Search employee name, ID, or email"
+              placeholder="Search name or ID"
               value={search}
               onChange={event => setSearch(event.target.value)}
             />
           </label>
-          <select
-            aria-label="Filter by employment status"
-            value={filter}
-            onChange={event => setFilter(event.target.value)}
-          >
-            <option value="all">All employment statuses</option>
-            <option value="active">Active</option>
-            <option value="separated">Separated</option>
-            <option value="review">Review required</option>
-          </select>
         </div>
 
         <div className="em4-scroll">
@@ -509,7 +520,7 @@ const EmployeeManagement = () => {
                 <th>Employee ID</th>
                 <th>Employee</th>
                 <th>Position</th>
-                <th>Contract</th>
+                <th>Employment Type</th>
                 <th>Employment Status</th>
                 <th className="em4-actions-head">Actions</th>
               </tr>
@@ -525,10 +536,10 @@ const EmployeeManagement = () => {
                     <td className="em4-id">{readable(emp.employee_id)}</td>
                     <td>
                       <strong>{readable(emp.full_name)}</strong>
-                      <small>{readable(emp.email)}</small>
+
                     </td>
                     <td>{readable(emp.position_level || emp.position)}</td>
-                    <td>{readable(emp.contract_type || emp.employment_type)}</td>
+                    <td>{readable(emp.employment_type)}{emp.contract_type && emp.contract_type !== emp.employment_type && <small>{readable(emp.contract_type)}</small>}</td>
                     <td>
                       <span className={`em4-badge ${
                         emp.employment_status === 'active' ? 'active' :
@@ -547,27 +558,6 @@ const EmployeeManagement = () => {
                         >
                           <Eye size={13} /> View
                         </button>
-                        {isHR && (
-                          <>
-                            <button
-                              type="button"
-                              className="em4-table-action"
-                              onClick={() => openPerson(emp, 'edit')}
-                            >
-                              <Pencil size={13} /> Edit
-                            </button>
-                            {['active', 'separated'].includes(emp.employment_status) && (
-                              <button
-                                type="button"
-                                disabled={changingStatus === emp.id}
-                                className="em4-table-action em4-table-action-status"
-                                onClick={() => changeEmployment(emp)}
-                              >
-                                {emp.employment_status === 'active' ? 'End Employment' : 'Reactivate Employment'}
-                              </button>
-                            )}
-                          </>
-                        )}
                       </div>
                     </td>
                   </tr>
@@ -592,14 +582,14 @@ const EmployeeManagement = () => {
       </section>
 
       {separationTarget && (
-        <div className="em4-overlay" onMouseDown={event => { if (event.target === event.currentTarget && !changingStatus) setSeparationTarget(null); }}>
+        <div className="em4-overlay" onMouseDown={event => { if (event.target === event.currentTarget) closeSeparation(); }}>
           <section className="em4-dialog em4-separation-dialog" role="dialog" aria-modal="true" aria-label="Confirm Employment Separation">
             <div className="em4-dialog-head">
               <div><h2>End Employment</h2><p>{separationTarget.full_name} · {separationTarget.employee_id}</p></div>
-              <button type="button" aria-label="Close" disabled={!!changingStatus} onClick={() => setSeparationTarget(null)}><X size={20}/></button>
+              <button type="button" aria-label="Close" disabled={!!changingStatus} onClick={closeSeparation}><X size={20}/></button>
             </div>
             <div className="em4-dialog-body">
-              <p className="em4-separation-warning">Employment access will be blocked immediately. Admin must review and formally deactivate the account. Historical employment records are retained.</p>
+              <p className="em4-separation-warning">Employment access will be blocked. Account status is managed separately.</p>
               <label className="em4-field"><span>Separation reason *</span>
                 <select value={separationReason} onChange={event => setSeparationReason(event.target.value)}>
                   <option value="">Select a reason</option><option value="resignation">Resignation</option>
@@ -608,14 +598,14 @@ const EmployeeManagement = () => {
                 </select>
               </label>
               <label className="em4-field"><span>Remarks {separationReason === 'other' ? '*' : '(optional)'}</span>
-                <textarea maxLength={500} rows={3} value={separationNotes} onChange={event => setSeparationNotes(event.target.value)} placeholder="Document the separation details..." />
+                <textarea maxLength={500} rows={3} value={separationNotes} onChange={event => setSeparationNotes(event.target.value)} placeholder="Enter remarks" />
                 <small>{separationNotes.length}/500 characters</small>
               </label>
             </div>
             <footer className="em4-dialog-footer">
-              <button className="em4-secondary" type="button" disabled={!!changingStatus} onClick={() => setSeparationTarget(null)}>Cancel</button>
+              <button className="em4-secondary" type="button" disabled={!!changingStatus} onClick={closeSeparation}>Cancel</button>
               <button className="em4-primary" type="button" disabled={!!changingStatus || !separationReason || (separationReason === 'other' && !separationNotes.trim())} onClick={confirmSeparation}>
-                {changingStatus ? 'Processing…' : 'Confirm Separation'}
+                {changingStatus ? 'Processing…' : 'Separate'}
               </button>
             </footer>
           </section>
@@ -628,7 +618,7 @@ const EmployeeManagement = () => {
           className="em4-overlay"
           role="presentation"
           onMouseDown={event => {
-            if (event.target === event.currentTarget && !saving) setModal(null);
+            if (event.target === event.currentTarget) closeEmployee();
           }}
         >
           <section
@@ -642,12 +632,12 @@ const EmployeeManagement = () => {
                 <h2>{modal === 'add' ? 'Add Employee' : modal === 'edit' ? 'Edit Employee' : 'Employee Details'}</h2>
                 <p>
                   {modal === 'add'
-                    ? 'Creates an employee record without login access. HR manages employment details; Admin provisions login access.'
+                    ? ''
                     : `${selected?.full_name || ''} · ${selected?.employee_id || ''}`}
                 </p>
                 
               </div>
-              <button type="button" aria-label="Close dialog" onClick={() => !saving && setModal(null)}>
+              <button type="button" aria-label="Close dialog" onClick={closeEmployee}>
                 <X size={20} />
               </button>
             </div>
@@ -668,6 +658,11 @@ const EmployeeManagement = () => {
             </div>
 
             <div className="em4-dialog-body">
+              {modal === 'view' && selected && <div className="ew-employee-overview">
+                <div><span>Employment Status</span><strong>{selected.employment_status === 'active' ? 'Active' : selected.employment_status === 'separated' ? 'Separated' : 'Review Required'}</strong></div>
+                <div><span>Account Status</span><strong>{({active:'Active',deactivated:'Deactivated',pending_role:'Pending Role',not_provisioned:'Not Provisioned'})[selected.account_status || selected.status] || 'Not recorded'}</strong></div>
+                <div><span>Assigned Role</span><strong>{REQUESTED_ROLE_OPTIONS.find(o => o.value === selected.role)?.label || 'Not Assigned'}</strong></div>
+              </div>}
               <datalist id="em4-region-options">
                 {PH_REGIONS.map(item => <option value={item} key={item} />)}
               </datalist>
@@ -683,13 +678,12 @@ const EmployeeManagement = () => {
 
               {activeTab === 'general' && (
                 <p className="em4-field-help">
-                  Employment type, contract classification, position and compensation basis are separate.
-                  Entry-level and senior simulationist salary ranges are references only; HR verifies the agreed amount.
+                  Verify employment and compensation details.
                 </p>
               )}
               {activeTab === 'general' && (
                 <div className="em4-field em4-role-selection">
-                  <span>Requested System Role {modal === 'add' ? '*' : ''}</span>
+                  <span>Recommended Role {modal === 'add' ? '*' : ''}</span>
                   {canEditRequestedRole ? (
                     <select
                       value={form.requested_role || ''}
@@ -708,8 +702,8 @@ const EmployeeManagement = () => {
                   )}
                   <small className="em4-role-help">
                     {selected?.role
-                      ? 'An access role is already assigned. Only System Admin can change the actual role in Role Management.'
-                      : 'HR recommendation only; System Admin approves actual login access in Role Management.'}
+                      ? 'Assigned roles are managed by the System Administrator.'
+                      : 'Recommendation only; does not grant access.'}
                   </small>
                 </div>
               )}
@@ -807,9 +801,13 @@ const EmployeeManagement = () => {
             </div>
 
             <footer className="em4-dialog-footer">
-              <button type="button" className="em4-secondary" onClick={() => !saving && setModal(null)}>
+              <button type="button" className="em4-secondary" onClick={closeEmployee}>
                 {modal === 'view' ? 'Close' : 'Cancel'}
               </button>
+              {modal === 'view' && isHR && selected && <>
+                {['active','separated'].includes(selected.employment_status) && <button type="button" className="em4-secondary" disabled={!!changingStatus} onClick={() => changeEmployment(selected)}>{selected.employment_status === 'active' ? 'Process Separation' : 'Reactivate Employment'}</button>}
+                <button type="button" className="em4-primary" disabled={!!changingStatus} onClick={() => openPerson(selected,'edit')}>Edit Details</button>
+              </>}
               {modal !== 'view' && (
                 <button type="button" className="em4-primary" disabled={saving} onClick={save}>
                   {saving ? 'Saving…' : modal === 'add' ? 'Create Employee' : 'Save Changes'}
@@ -819,6 +817,7 @@ const EmployeeManagement = () => {
           </section>
         </div>
       )}
+      {confirmation}
     </main>
   );
 };

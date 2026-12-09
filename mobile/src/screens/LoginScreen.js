@@ -1,8 +1,9 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/LoginScreen.js
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, Alert,
-  ActivityIndicator, Modal, Keyboard, KeyboardAvoidingView, Platform, StatusBar, Animated
+  ActivityIndicator, Modal, ScrollView, Keyboard, KeyboardAvoidingView, Platform, StatusBar, Animated
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,6 +14,8 @@ import { loginUser, sendOtp, verifyOtp, verifyResetOtp, forgotPassword, resetPas
 import { AlertCircle, CheckCircle2, Eye, EyeOff, CheckSquare, Square } from 'lucide-react-native';
 
 export default function LoginScreen({ navigation }) {
+  const layout = useMobileLayout();
+  const styles = React.useMemo(() => getLoginStyles(layout), [layout]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -40,6 +43,7 @@ export default function LoginScreen({ navigation }) {
   const [resendTimer, setResendTimer] = useState(0);
   const [sendingOtpResend, setSendingOtpResend] = useState(false);
   const timerRef = useRef(null);
+  useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
 
   // --- Password Recovery Flow States ---
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -607,7 +611,7 @@ const handleResendOtp = async () => {
     return (
       <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
         <StatusBar barStyle="light-content" backgroundColor="#060913" />
-        <ActivityIndicator size="large" color="#0EA5E9" />
+        <ActivityIndicator size="large" color="#2DD4BF" />
       </SafeAreaView>
     );
   }
@@ -619,19 +623,19 @@ const handleResendOtp = async () => {
       {!(showOtpModal || showForgotModal || showFirstLoginModal) && renderToast()}
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardView}>
-        <View style={styles.containerInner}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}><View style={styles.containerInner}>
           
           <View style={styles.header}>
             <Text style={styles.brandTitle}>
               <Text style={{ color: '#FFFFFF' }}>Uni</Text>
-              <Text style={{ color: '#0EA5E9' }}>VITA</Text>
+              <Text style={{ color: '#2DD4BF' }}>VITA</Text>
             </Text>
-            <Text style={styles.brandSubtitle}>Welcome back!</Text>
+            <Text style={styles.brandSubtitle}>Instructor Portal</Text>
             <View style={styles.headerDivider} />
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardHeaderTitle}>LOGIN</Text>
+            <Text style={styles.cardHeaderTitle}>Sign in</Text>
             
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Email</Text>
@@ -668,7 +672,7 @@ const handleResendOtp = async () => {
             {/* Stay Logged In Checkbox & Forgot Password Row */}
             <View style={styles.rowBetween}>
               <TouchableOpacity style={styles.checkboxRow} onPress={() => setStayLoggedIn(!stayLoggedIn)} activeOpacity={0.8}>
-                {stayLoggedIn ? <CheckSquare size={18} color="#0EA5E9" /> : <Square size={18} color="#64748B" />}
+                {stayLoggedIn ? <CheckSquare size={18} color="#2DD4BF" /> : <Square size={18} color="#64748B" />}
                 <Text style={styles.checkboxLabel}>Stay logged in</Text>
               </TouchableOpacity>
 
@@ -683,18 +687,18 @@ const handleResendOtp = async () => {
               disabled={loading}
               activeOpacity={0.8}
             >
-              {loading ? <ActivityIndicator color="#060913" size="small" /> : <Text style={styles.signInText}>LOGIN</Text>}
+              {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.signInText}>Sign in</Text>}
             </TouchableOpacity>
           </View>
-        </View>
+        </View></ScrollView>
       </KeyboardAvoidingView>
 
       {/* Login OTP Modal */}
-      <Modal visible={showOtpModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal visible={showOtpModal} transparent animationType="fade" onRequestClose={() => setShowOtpModal(false)}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           {renderToast()}
           
-          <View style={styles.modalCard}>
+          <View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             <Text style={styles.modalTitle}>Verification Required</Text>
             <Text style={styles.modalSubtitle}>Enter the 6-digit security code sent to your email.</Text>
             <TextInput
@@ -729,14 +733,14 @@ const handleResendOtp = async () => {
                 <Text style={styles.cancelText}>Cancel</Text>
               </TouchableOpacity>
             </View>
-          </View>
-        </View>
+          </ScrollView></View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Temporary-password deadline reached after seven calendar days. */}
       <Modal visible={showFirstLoginModal} transparent animationType="fade" onRequestClose={() => {}}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { maxWidth: 390 }]}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+          <View style={[styles.modalCard, { maxWidth: 390 }]}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             <Text style={styles.modalTitle}>Create Your Personal Password</Text>
             <Text style={styles.modalSubtitle}>
               Your seven-day temporary password period has ended. Set a personal password to continue using UniVITA.
@@ -784,16 +788,16 @@ const handleResendOtp = async () => {
               style={{ marginTop: 16 }}>
               <Text style={styles.cancelText}>Cancel and Return to Sign In</Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          </ScrollView></View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Password Recovery Modal */}
-      <Modal visible={showForgotModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+      <Modal visible={showForgotModal} transparent animationType="fade" onRequestClose={() => closeForgotModal()}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           {renderToast()}
 
-          <View style={styles.modalCard}>
+          <View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             {resetStep === 'email' && (
               <>
                 <Text style={styles.modalTitle}>Password Recovery</Text>
@@ -877,14 +881,14 @@ const handleResendOtp = async () => {
             <TouchableOpacity onPress={closeForgotModal} style={{ marginTop: 16 }} activeOpacity={0.8}>
               <Text style={styles.cancelText}>Cancel</Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          </ScrollView></View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const getLoginStyles = (layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: '#060913' },
   keyboardView: { flex: 1, justifyContent: 'center' },
   containerInner: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 24 },
@@ -942,7 +946,7 @@ const styles = StyleSheet.create({
   modalTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: '#FFFFFF', marginBottom: 8, textAlign: 'center' },
   modalSubtitle: { fontFamily: 'Inter_18pt-Regular', fontSize: 13, color: '#94A3B8', textAlign: 'center', marginBottom: 20, lineHeight: 18 },
   
-  otpInput: { width: '100%', height: 52, borderWidth: 1, encrypted: true, borderColor: '#1E293B', borderRadius: 12, paddingHorizontal: 16, fontFamily: 'Inter_18pt-Bold', fontSize: 24, letterSpacing: 8, backgroundColor: '#060913', marginBottom: 20, color: '#FFFFFF' },
+  otpInput: { width: '100%', height: 52, borderWidth: 1, borderColor: '#1E293B', borderRadius: 12, paddingHorizontal: 16, fontFamily: 'Inter_18pt-Bold', fontSize: 24, letterSpacing: 8, backgroundColor: '#060913', marginBottom: 20, color: '#FFFFFF' },
   firstLoginHelp: { color: '#94A3B8', fontSize: 12, lineHeight: 18, marginBottom: 10 },
   firstLoginError: { color: '#FDA4AF', fontSize: 12, lineHeight: 18, marginBottom: 12 },
   firstLoginPasswordRow: { flexDirection: 'row', alignItems: 'center', width: '100%', borderWidth: 1, borderColor: '#334155', borderRadius: 12, backgroundColor: '#060913', paddingRight: 14, marginBottom: 14 },
@@ -956,4 +960,4 @@ const styles = StyleSheet.create({
   timerText: { fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: '#94A3B8' },
   resendLink: { fontFamily: 'Inter_18pt-Bold', color: '#FFFFFF', fontSize: 13 },
   cancelText: { fontFamily: 'Inter_18pt-Medium', color: '#94A3B8', fontSize: 13, textAlign: 'center', width: '100%' },
-});
+}, layout, 'LoginScreen'));

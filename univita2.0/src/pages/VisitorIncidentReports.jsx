@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios';
 import { API_BASE } from '../api';
 import './VisitorIncidentReports.css';
+import {ReportDocument,ReportPreview,ReportSection,ReportFields,ReportTable} from './ReportDocument';
+import {timestampLabel} from '../utils/employeeRequests';
+import {useFormalConfirm} from '../components/FormalConfirmModal';
 
 const STATUSES = [
   ['all', 'All statuses'],
@@ -32,10 +35,12 @@ const monthRange = month => {
   };
 };
 
-const dateText = value => value ? String(value).replace('T', ' ').slice(0, 19) : '—';
+const dateText = timestampLabel;
 
 const VisitorIncidentReports = ({ month, canExport = false }) => {
   const [status, setStatus] = useState('all');
+  const {ask,confirmation}=useFormalConfirm();
+  const [search,setSearch]=useState('');
   const [records, setRecords] = useState([]);
   const [capped, setCapped] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -45,11 +50,13 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [evidenceError, setEvidenceError] = useState('');
   const requestRef = useRef(0);
+  const exportContext=useRef({});exportContext.current={month,status,revision,loading,error,canExport,records};
+  useEffect(()=>()=>{exportContext.current={};},[]);
   const evidenceRef = useRef(0);
 
   const load = useCallback(async (signal, requestId) => {
     setLoading(true);
-    setError('');
+    setError(''); setRecords([]); setCapped(false);
     try {
       const { start, end } = monthRange(month);
       const { data } = await axios.get(`${API_BASE}/visitor-incident-reports`, {
@@ -64,13 +71,14 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
     } catch (err) {
       if (signal.aborted || requestRef.current !== requestId) return;
       setRecords([]);
-      setError(err.response?.data?.message || err.message || 'Unable to load visitor incident reports.');
+      setError('Unable to load report.');
     } finally {
       if (!signal.aborted && requestRef.current === requestId) setLoading(false);
     }
   }, [month, status]);
 
   useEffect(() => {
+    evidenceRef.current++; setEvidence(null); setEvidenceError(''); setEvidenceLoading(false);
     const controller = new AbortController();
     const requestId = ++requestRef.current;
     load(controller.signal, requestId);
@@ -80,7 +88,7 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
   const totals = useMemo(() => ({
     observations: records.length,
     confirmed: records.filter(r => r.reviewStatus === 'confirmed_incident').length,
-    pending: records.filter(r => r.reviewStatus === 'pending_review').length,
+    pending: records.filter(r => ['pending_review','under_review'].includes(r.reviewStatus)).length,
     dismissed: records.filter(r => r.reviewStatus === 'dismissed').length
   }), [records]);
 
@@ -96,16 +104,18 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
       if (!data?.success || !data.observation || !Array.isArray(data.reviewHistory)) throw new Error('Invalid evidence response.');
       if (current === evidenceRef.current) setEvidence(data);
     } catch (err) {
-      if (current === evidenceRef.current) setEvidenceError(err.response?.data?.message || err.message || 'Unable to retrieve evidence.');
+      if (current === evidenceRef.current) setEvidenceError('Unable to load evidence.');
     } finally {
       if (current === evidenceRef.current) setEvidenceLoading(false);
     }
   };
 
-  const exportCSV = () => {
+  const exportCSV = async () => {
     if (!canExport || loading || error || !records.length) return;
+    if(!await ask({title:'Export Report',message:'This report may contain confidential information.',confirmLabel:'Export'})) return;
+    const current=exportContext.current;if(current.month!==month||current.status!==status||current.revision!==revision||current.records!==records||current.loading||current.error||!current.canExport)return;
     const headers = ['Event ID', 'Observed At (PHT)', 'Visitor', 'BLE Tag', 'Floor', 'Room', 'Observation', 'Review Status', 'Reviewed By', 'Reviewed At (PHT)', 'Review Notes', 'Audit ID'];
-    const rows = records.map(r => [r.eventId, r.observedAt, r.visitorName, r.bleId, r.floor, r.room, r.eventType, formatStatus(r.reviewStatus), r.reviewedBy, r.reviewedAt, r.reviewNotes, r.auditId]);
+    const rows = records.map(r => [r.eventId, dateText(r.observedAt), r.visitorName, r.bleId, r.floor, r.room, r.eventType, formatStatus(r.reviewStatus), r.reviewedBy, dateText(r.reviewedAt), r.reviewNotes, r.auditId]);
     const contents = '\uFEFF' + [headers, ...rows].map(row => row.map(safeCSV).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
@@ -117,6 +127,7 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const visible=records.filter(r=>[r.visitorName,r.bleId,r.eventType,r.reviewStatus].filter(Boolean).join(' ').toLowerCase().includes(search.toLowerCase()));
   return (
     <section className="vir-root" aria-label="Visitor incident reports">
       <div className="vir-toolbar">
@@ -124,7 +135,7 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
           <h3>Visitor Incident Reports</h3>
           <p>Reviewed BLE tracking observations for the selected reporting period.</p>
         </div>
-        <div className="vir-actions">
+        <div className="vir-actions"><label>Search<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, tag or event"/></label>
           <label>Review status
             <select value={status} onChange={e => setStatus(e.target.value)} disabled={loading}>
               {STATUSES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -136,29 +147,29 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
       </div>
 
       <div className="vir-stats">
-        <div><span>Observations</span><strong>{loading ? '—' : totals.observations}</strong></div>
-        <div><span>Confirmed incidents</span><strong>{loading ? '—' : totals.confirmed}</strong></div>
-        <div><span>Pending review</span><strong>{loading ? '—' : totals.pending}</strong></div>
-        <div><span>Dismissed events</span><strong>{loading ? '—' : totals.dismissed}</strong></div>
+        <div><span>Observations</span><strong>{loading || error ? '—' : totals.observations}</strong></div>
+        <div><span>Confirmed incidents</span><strong>{loading || error ? '—' : totals.confirmed}</strong></div>
+        <div><span>Awaiting review</span><strong>{loading || error ? '—' : totals.pending}</strong></div>
+        <div><span>Dismissed events</span><strong>{loading || error ? '—' : totals.dismissed}</strong></div>
       </div>
 
-      {capped && !loading && !error && <p className="vir-note">The report reached the 1,000-record limit. The displayed data and CSV may not include every event in this period.</p>}
+      {capped && !loading && !error && <p className="vir-note">Showing up to 1,000 records. Totals and exports may be incomplete.</p>}
       <div className="vir-panel">
-        <div className="vir-panel-heading"><h3>Recorded observations</h3><span>{loading ? 'Loading...' : `${records.length} loaded`}</span></div>
+        <div className="vir-panel-heading"><h3>Recorded observations</h3><span>{loading ? 'Loading...' : `${visible.length} of ${records.length} records`}</span></div>
         {error ? <p className="vir-error" role="alert">{error}</p> : (
           <div className="vir-table-scroll">
             <table>
-              <thead><tr><th>Observed at (PHT)</th><th>Visitor / Tag</th><th>Location</th><th>Event</th><th>Review decision</th><th>Reviewer</th><th>Action</th></tr></thead>
+              <thead><tr><th>Observed at (PHT)</th><th>Visitor / Tag</th><th>Event</th><th>Review decision</th><th>Action</th></tr></thead>
               <tbody>
-                {!records.length && <tr><td colSpan="7" className="vir-empty">{loading ? 'Loading report records...' : 'No matching observations for the selected period.'}</td></tr>}
-                {records.map(r => <tr key={r.eventId}>
+                {!visible.length && <tr><td colSpan="5" className="vir-empty">{loading ? 'Loading report records...' : 'No matching observations for the selected period.'}</td></tr>}
+                {visible.map(r => <tr key={r.eventId}>
                   <td>{dateText(r.observedAt)}</td>
                   <td><strong>{r.visitorName || 'Unknown visitor'}</strong><small>{r.bleId || 'No tag'}</small></td>
-                  <td>Floor {r.floor || '—'}<small>{r.room || '—'}</small></td>
+                  
                   <td>{r.eventType === 'signal_lost' ? 'Signal lost' : 'Unexpected room stay'}</td>
                   <td><span className={`vir-status vir-${r.reviewStatus}`}>{formatStatus(r.reviewStatus)}</span></td>
-                  <td>{r.reviewedBy || '—'}<small>{dateText(r.reviewedAt)}</small></td>
-                  <td><button type="button" className="vir-button" onClick={() => fetchEvidence(r.eventId)}>View evidence</button></td>
+                  
+                  <td><button type="button" className="vir-button" onClick={() => fetchEvidence(r.eventId)}>View</button></td>
                 </tr>)}
               </tbody>
             </table>
@@ -168,33 +179,14 @@ const VisitorIncidentReports = ({ month, canExport = false }) => {
       <p className="vir-disclaimer">Signal interruptions and unusual room stays are system observations, not verified incidents. Only an authorized review marked “Confirmed incident” is counted as confirmed.</p>
 
       {(evidence || evidenceLoading || evidenceError) && (
-        <div className="vir-overlay" onMouseDown={e => { if (e.target === e.currentTarget) { evidenceRef.current++; setEvidence(null); setEvidenceError(''); setEvidenceLoading(false); } }}>
-          <div className="vir-dialog" role="dialog" aria-modal="true" aria-label="Visitor event evidence">
-            <header><h3>Event Evidence</h3><button type="button" className="vir-button" onClick={() => { evidenceRef.current++; setEvidence(null); setEvidenceError(''); setEvidenceLoading(false); }}>Close</button></header>
-            {evidenceLoading ? <p className="vir-empty">Loading evidence...</p> : evidenceError ? <p className="vir-error">{evidenceError}</p> : evidence && (
-              <div className="vir-evidence">
-                <dl>
-                  <dt>Event ID</dt><dd>{evidence.observation.id}</dd>
-                  <dt>Visitor</dt><dd>{evidence.observation.visitor_name || 'Unknown visitor'}</dd>
-                  <dt>BLE tag</dt><dd>{evidence.observation.ble_id || '—'}</dd>
-                  <dt>Observation</dt><dd>{evidence.observation.event_type}</dd>
-                  <dt>Location</dt><dd>Floor {evidence.observation.floor || '—'} / {evidence.observation.current_room || '—'}</dd>
-                  <dt>Recorded at (PHT)</dt><dd>{dateText(evidence.observation.observed_at)}</dd>
-                </dl>
-                <h4>Review audit trail</h4>
-                {evidence.reviewHistory.length ? (
-                  <div className="vir-timeline">{evidence.reviewHistory.map(entry => <article key={entry.auditId}>
-                    <strong>{formatStatus(entry.decision?.status)}</strong>
-                    <span>{entry.reviewer} · {dateText(entry.reviewedAt)} · Audit #{entry.auditId}</span>
-                    <p>{entry.decision?.notes || 'No notes recorded.'}</p>
-                  </article>)}</div>
-                ) : <p>No review decisions have been recorded.</p>}
-                <p className="vir-disclaimer">This record documents a BLE observation and its human review decisions. It does not independently establish misconduct or emergency circumstances.</p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+        <ReportPreview title="Event Evidence" canPrint={false} onClose={()=>{evidenceRef.current++;setEvidence(null);setEvidenceError('');setEvidenceLoading(false);}}>
+          {evidenceLoading?<p className="vir-empty">Loading evidence…</p>:evidenceError?<p className="vir-error" role="alert">{evidenceError}</p>:evidence&&<ReportDocument title="Visitor Incident Evidence" metadata={[
+            ['Event Reference',evidence.observation.id],['Recorded At (PHT)',dateText(evidence.observation.observed_at)]
+          ]} signatures={[]}><ReportSection title="Recorded Observation"><ReportFields fields={[
+            ['Visitor',evidence.observation.visitor_name||'Unknown visitor'],['BLE Tag',evidence.observation.ble_id],['Observation',evidence.observation.event_type==='signal_lost'?'Signal lost':evidence.observation.event_type==='unexpected_room_stay'?'Unexpected room stay':String(evidence.observation.event_type||'Not recorded').replace(/_/g,' ')],['Location',`Floor ${evidence.observation.floor||'—'} / ${evidence.observation.current_room||'—'}`]
+          ]}/></ReportSection><ReportSection title="Review History">{evidence.reviewHistory.length?<ReportTable headers={['Decision','Reviewed By','Reviewed At (PHT)','Remarks']} rows={evidence.reviewHistory.map(entry=>[formatStatus(entry.decision?.status),entry.reviewer,dateText(entry.reviewedAt),entry.decision?.notes||'No remarks recorded.'])}/>:<p className="ur-note">No review decisions recorded.</p>}</ReportSection><p className="ur-note">This record documents a BLE observation and recorded review decisions. It does not independently establish misconduct or an emergency.</p></ReportDocument>}
+        </ReportPreview>
+      )}{confirmation}
     </section>
   );
 };

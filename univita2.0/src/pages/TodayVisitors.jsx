@@ -1,10 +1,12 @@
+import RegisterGroupVisit from './RegisterGroupVisit';
 // src/pages/TodayVisitors.jsx
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { User, Info, RefreshCw, ChevronLeft, ChevronRight, Users, CheckCircle2 } from 'lucide-react';
+import { User, Info, RefreshCw, ChevronLeft, ChevronRight, Users, CheckCircle2, Search } from 'lucide-react';
 import { API_BASE } from '../api';
 import FormalModal from '../components/FormalModal';
+import './VisitorManagement.css';
 import './TodayVisitors.css';
 
 const getAuthHeaders = () => ({
@@ -49,10 +51,7 @@ const renderBatteryValidation = (mV) => {
     <div className="tv-batt-container">
       <div className="tv-batt-header">
         <span className={`tv-batt-val ${statusClass}`}>{mV} mV</span>
-        <span className={`tv-batt-pct ${statusClass}`}>{percentage}%</span>
-      </div>
-      <div className="tv-batt-bar-bg">
-        <div className={`tv-batt-bar-fill ${statusClass}`} style={{ width: `${percentage}%` }}></div>
+        <span className={`tv-batt-pct ${statusClass}`}>{percentage <= 20 ? "Low" : percentage <= 50 ? "Warning" : "Normal"}</span>
       </div>
       {percentage <= 20 && <span className="tv-batt-status critical">Replace CR2032</span>}
     </div>
@@ -60,8 +59,14 @@ const renderBatteryValidation = (mV) => {
 };
 
 const TodayVisitors = () => {
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()));
   const [visitors, setVisitors] = useState([]);
+  const [visitTab,setVisitTab] = useState('awaiting');
+  const [search,setSearch] = useState('');
+  const [visitType,setVisitType] = useState('all');
+  const [arrivalTarget,setArrivalTarget] = useState(null);
+  const [checkingIn,setCheckingIn] = useState(false);
+  const [record,setRecord] = useState(null);
   const [allBleTags, setAllBleTags] = useState([]);
   const [availableBleTags, setAvailableBleTags] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -86,7 +91,7 @@ const TodayVisitors = () => {
   const [tagsCurrentPage, setTagsCurrentPage] = useState(1);
   const tagsPerPage = 10;
 
-  useEffect(() => { setCurrentPage(1); }, [selectedDate]);
+  useEffect(() => { setCurrentPage(1); }, [selectedDate, visitTab, search, visitType]);
 
   const fetchVisitorsForDate = useCallback(async (date) => {
     setLoading(true);
@@ -97,8 +102,7 @@ const TodayVisitors = () => {
       });
       const data = res.data || [];
       
-      const currentActiveVisitors = data.filter(v => v.returned !== 1 && v.no_show !== 1);
-      setVisitors(currentActiveVisitors);
+      setVisitors(data);
       
       setStats({
         total: data.length,
@@ -107,7 +111,7 @@ const TodayVisitors = () => {
         returned: data.filter(v => v.returned == 1).length,
       });
     } catch (err) {
-      toast.error('Could not load visitor list');
+      setVisitors([]); setStats({total:0,arrived:0,noShow:0,returned:0}); toast.error('Unable to load records.');
     } finally {
       setLoading(false);
     }
@@ -129,7 +133,7 @@ const TodayVisitors = () => {
       setAvailableBleTags(allTags.filter(tag => !tag.inUse));
       setTagsCurrentPage(1);
     } catch (err) {
-      toast.error('Could not load BLE tags.');
+      setAllBleTags([]);setAvailableBleTags([]);toast.error('Unable to load tracking devices.');
     } finally {
       setTagsLoading(false);
     }
@@ -238,67 +242,104 @@ const TodayVisitors = () => {
       await axios.put(`${API_BASE}/visitor-requests/${returnTargetId}/return`, {}, getAuthHeaders());
       await fetchVisitorsForDate(selectedDate);
       await fetchBleTags();
-      toast.success('BLE tag returned.');
+      toast.success('Visit completed.');
       setGroupVisitor(null);
       setGroupConfirmCheckout(false);
     } catch (err) { toast.error('Failed to return tag.'); } 
     finally { setShowReturnModal(false); setReturnTargetId(null); }
   };
 
-  const formattedDate = new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-  const totalPages = Math.ceil(visitors.length / itemsPerPage);
-  const currentVisitors = visitors.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  const assignmentFor = v => ({ floor: v.approved_floor || assignments[v.id]?.floor || "", room: v.approved_room || assignments[v.id]?.room || "", bleId: assignments[v.id]?.bleId || "" });
+  const renderAssignments = v => (<div className="tv-assignment-controls">
+                              <label className="tv-field"><span>Floor</span><select className="tv-select" value={assignmentFor(v).floor} disabled={Boolean(v.approved_floor)} onChange={(e) => handleAssignmentChange(v.id, 'floor', e.target.value)}>
+                                <option value="">Select Floor</option><option value="3">3rd Floor</option><option value="5">5th Floor</option>
+                              </select></label>
+                              <label className="tv-field"><span>Room</span><select className="tv-select" value={assignmentFor(v).room} onChange={(e) => handleAssignmentChange(v.id, 'room', e.target.value)} disabled={!assignmentFor(v).floor || Boolean(v.approved_room)}>
+                                <option value="">Select Room</option>
+                                {assignmentFor(v).floor === '3' && FLOOR_3_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
+                                {assignmentFor(v).floor === '5' && FLOOR_5_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
+                              </select></label>
+                              {v.approved_room && <div className="tv-approved-note">Approved destination · {v.host_department || 'Host not specified'}</div>}
+                              <label className="tv-field tv-detail-full"><span>BLE tag</span><select className="tv-select" value={assignmentFor(v).bleId} onChange={(e) => handleAssignmentChange(v.id, 'bleId', e.target.value)}>
+                                <option value="">Select BLE Tag</option>
+                                {availableBleTags.map(t => <option key={t.ble_id} value={t.ble_id}>{t.ble_id} – {t.label || t.ble_id}</option>)}
+                              </select></label>
+                            </div>);
+  const formattedDate = new Date(`${selectedDate}T00:00:00+08:00`).toLocaleDateString('en-US', { timeZone: 'Asia/Manila', weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+  const statusOf = v => Number(v.no_show) === 1 ? 'no-show' : Number(v.returned) === 1 ? 'completed' : Number(v.arrived) === 1 ? 'active' : 'awaiting';
+  const filteredVisitors = visitors.filter(v => statusOf(v) === visitTab && `${v.first_name} ${v.last_name} ${v.id}`.toLowerCase().includes(search.trim().toLowerCase()) && (visitType === 'all' || (visitType === 'group' ? Number(v.companion_count)>0 : Number(v.companion_count)===0)));
+  const totalPages = Math.max(1,Math.ceil(filteredVisitors.length / itemsPerPage));
+  const currentVisitors = filteredVisitors.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+  useEffect(()=>{setCurrentPage(p=>Math.min(p,totalPages));},[totalPages]);
   const totalTagsPages = Math.ceil(allBleTags.length / tagsPerPage);
   const currentTags = allBleTags.slice((tagsCurrentPage - 1) * tagsPerPage, tagsCurrentPage * tagsPerPage);
 
   return (
-    <div className="tv-container">
+    <div className="tv-container tv-refined">
       <div className="tv-header-section">
-        <div>
-          
-          <p className="tv-subtitle">Manage arrivals, assign BLE tags, and track scheduled visitors.</p>
-        </div>
+        <p className="tv-subtitle">Manage approved visits, arrivals, and BLE tag assignments.</p>
         <div className="tv-actions">
-          <div className="tv-date-picker-box">
-            <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="tv-date-input" />
-          </div>
-          <button className="btn-tv-outline" onClick={() => { fetchBleTags(); setShowTagsModal(true); }}>
-            <Info size={16} color="#0F172A" /> BLE Tag Inventory
+          <button type="button" className="btn-tv-outline" onClick={() => { fetchBleTags(); setShowTagsModal(true); }}>
+            <Info size={14} aria-hidden="true" /> BLE Tag Inventory
           </button>
+          <div className="tv-group-entry" title="Register on behalf of a group that has not already submitted an appointment. Approval is required.">
+            <RegisterGroupVisit onRegistered={() => fetchVisitorsForDate(selectedDate)} />
+          </div>
         </div>
       </div>
 
       <div className="tv-stats-grid">
         <div className="tv-stat-card">
-          <div className="tv-stat-header"><span>Scheduled Today</span></div>
+          <div className="tv-stat-header"><span>Approved Visits</span></div>
           <div className="tv-stat-value">{stats.total}</div>
         </div>
         <div className="tv-stat-card">
-          <div className="tv-stat-header"><span>Checked In</span></div>
+          <div className="tv-stat-header"><span>Active Visits</span></div>
           <div className="tv-stat-value">{stats.arrived}</div>
         </div>
         <div className="tv-stat-card">
-          <div className="tv-stat-header"><span>No Show</span></div>
-          <div className="tv-stat-value">{stats.noShow}</div>
+          <div className="tv-stat-header"><span>Awaiting Arrival</span></div>
+          <div className="tv-stat-value">{visitors.filter(v=>statusOf(v)==="awaiting").length}</div>
         </div>
         <div className="tv-stat-card">
-          <div className="tv-stat-header"><span>Tags Returned</span></div>
+          <div className="tv-stat-header"><span>Completed</span></div>
           <div className="tv-stat-value">{stats.returned}</div>
         </div>
       </div>
 
       <div className="tv-card">
         <div className="tv-card-header">
-          <h3>Current Visitors ({formattedDate})</h3>
+          <h3>Visits <span className="tv-date-caption">· {formattedDate}</span></h3>
+          <button type="button" className="btn-tv-outline" disabled={loading || tagsLoading} onClick={() => { fetchVisitorsForDate(selectedDate); fetchBleTags(); }}>
+            <RefreshCw size={14} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}
+          </button>
         </div>
-
+        <div className="tv-tabs-row">
+          <div className="tv-visit-tabs" role="group" aria-label="Visit status">
+            {[['awaiting', 'Awaiting Arrival'], ['active', 'Active Visits'], ['completed', 'Completed'], ['no-show', 'No-show']].map(([id, label]) => (
+              <button type="button" key={id} className={visitTab === id ? 'active' : ''} aria-pressed={visitTab === id} onClick={() => setVisitTab(id)}>
+                {label} <span>{visitors.filter(v => statusOf(v) === id).length}</span>
+              </button>
+            ))}
+          </div>
+          <span className="tv-result-count" aria-live="polite">{loading ? 'Loading…' : `${filteredVisitors.length} record${filteredVisitors.length === 1 ? '' : 's'}`}</span>
+        </div>
+        <div className="tv-visit-filters">
+          <label className="tv-field tv-search-field">
+            <span>Search</span>
+            <div className="tv-search-control"><Search size={15} aria-hidden="true" /><input type="search" placeholder="Name or reference" value={search} onChange={e => setSearch(e.target.value)} /></div>
+          </label>
+          <label className="tv-field"><span>Visit date</span><input type="date" value={selectedDate} onChange={e => { if (e.target.value) setSelectedDate(e.target.value); }} /></label>
+          <label className="tv-field"><span>Visit type</span><select value={visitType} onChange={e => setVisitType(e.target.value)}><option value="all">All visit types</option><option value="individual">Individual</option><option value="group">Group</option></select></label>
+          <button type="button" className="btn-tv-outline" disabled={!search && visitType === 'all'} onClick={() => { setSearch(''); setVisitType('all'); }}>Clear filters</button>
+        </div>
         <div className="tv-table-wrapper">
           {loading ? (
             <div className="tv-state-box">Loading visitor data...</div>
-          ) : visitors.length === 0 ? (
+          ) : filteredVisitors.length === 0 ? (
             <div className="tv-state-box">
-              <User size={32} color="#94A3B8" className="mb-2" />
-              <p>No current visitors on campus.</p>
+              <User size={26} color="#94A3B8" aria-hidden="true" />
+              <p>No visits found</p><span>{search || visitType !== 'all' ? 'Try adjusting the search or visit type.' : 'No matching visits for the selected date and status.'}</span>
             </div>
           ) : (
             <>
@@ -311,41 +352,26 @@ const TodayVisitors = () => {
                 <tbody>
                   {currentVisitors.map(v => {
                     const displayBleId = v.used_ble_id || v.ble_id;
-                    const visitorAssign = { floor: v.approved_floor || assignments[v.id]?.floor || '', room: v.approved_room || assignments[v.id]?.room || '', bleId: assignments[v.id]?.bleId || '' };
                     return (
                       <tr key={v.id}>
-                        <td><div className="tv-guest-name">{v.first_name} {v.last_name}</div><div className="tv-guest-email">{v.email}</div>{Number(v.companion_count) >= 1 && <span className="tv-group-chip"><Users size={12}/> Group · {Number(v.companion_count)+1} registered</span>}</td>
+                        <td><div className="tv-guest-name">{v.first_name} {v.last_name}</div><div className="tv-guest-email">Ref. {v.id}</div>{Number(v.companion_count) >= 1 && <span className="tv-group-chip"><Users size={12}/> Group · {Number(v.companion_count)+1} registered</span>}</td>
                         <td><span className="tv-time-text">{v.visit_time ? formatTo12Hour(v.visit_time) : '—'}</span></td>
                         <td><span className="tv-purpose-text" title={v.reason}>{v.reason || '—'}</span></td>
                         <td>
-                          {v.arrived != 1 && v.no_show != 1 ? (
-                            <div className="tv-assignment-controls">
-                              <select className="tv-select" value={visitorAssign.floor} disabled={Boolean(v.approved_floor)} onChange={(e) => handleAssignmentChange(v.id, 'floor', e.target.value)}>
-                                <option value="">Select Floor</option><option value="3">3rd Floor</option><option value="5">5th Floor</option>
-                              </select>
-                              <select className="tv-select" value={visitorAssign.room} onChange={(e) => handleAssignmentChange(v.id, 'room', e.target.value)} disabled={!visitorAssign.floor || Boolean(v.approved_room)}>
-                                <option value="">Select Room</option>
-                                {visitorAssign.floor === '3' && FLOOR_3_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
-                                {visitorAssign.floor === '5' && FLOOR_5_ROOMS.map(r => <option key={r} value={r}>{r}</option>)}
-                              </select>
-                              {v.approved_room && <div className="tv-approved-note">Approved destination · {v.host_department || 'Host not specified'}</div>}
-                              <select className="tv-select" value={visitorAssign.bleId} onChange={(e) => handleAssignmentChange(v.id, 'bleId', e.target.value)}>
-                                <option value="">Select BLE Tag</option>
-                                {availableBleTags.map(t => <option key={t.ble_id} value={t.ble_id}>{t.ble_id} – {t.label || t.ble_id}</option>)}
-                              </select>
-                            </div>
+                          {statusOf(v) === "awaiting" ? (
+                            <div className="tv-assigned-info"><span>{v.approved_room || "Assign at check-in"}</span><span>One tag per visit</span></div>
                           ) : (
                             <div className="tv-assigned-info"><span className="tv-assigned-room">Room: {v.destination || '—'}</span><span className="tv-assigned-tag">BLE: {displayBleId || '—'}</span></div>
                           )}
                         </td>
                         <td className="text-center">
-                          {v.arrived == 1 ? <span className="tv-badge arrived">Checked In</span> : <span className="tv-badge expected">Expected</span>}
+                          {<span className={`tv-badge ${({active:"arrived", completed:"returned", "no-show":"noshow", awaiting:"expected"})[statusOf(v)]}`}>{{awaiting:"Awaiting Arrival",active:"Active",completed:"Completed","no-show":"No-show"}[statusOf(v)]}</span>}
                         </td>
                         <td className="text-right">
-                          {v.arrived != 1 ? (
+                          {["completed","no-show"].includes(statusOf(v)) ? <button className="btn-tv-outline" onClick={()=>setRecord(v)}>View</button> : v.arrived != 1 ? (
                             <div className="tv-action-group">
-                              {Number(v.companion_count) >= 1 ? <button className="btn-tv-success" onClick={() => openGroup(v)}>Verify Group</button> : <button className="btn-tv-success" onClick={() => markArrived(v.id, visitorAssign.floor, visitorAssign.room, visitorAssign.bleId)} disabled={availableBleTags.length === 0}>Check In</button>}
-                              <button className="btn-tv-danger-outline" onClick={() => confirmNoShow(v.id)}>No Show</button>
+                              {Number(v.companion_count) >= 1 ? <button className="btn-tv-success" onClick={() => openGroup(v)}>Verify Group</button> : <button className="btn-tv-success" onClick={() => setArrivalTarget(v)} disabled={availableBleTags.length === 0}>Check In</button>}
+                              <button className="btn-tv-danger-outline" onClick={() => confirmNoShow(v.id)}>No-show</button>
                             </div>
                           ) : (
                             
@@ -363,7 +389,7 @@ Number(v.companion_count) >= 1
         className="btn-tv-warning"
         onClick={() => confirmReturn(v.id)}
       >
-        Return Tag
+        Check Out
       </button>
     )
 
@@ -376,7 +402,7 @@ Number(v.companion_count) >= 1
               </table>
               {totalPages > 1 && (
                 <div className="tv-pagination">
-                  <span className="tv-page-info">Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, visitors.length)}</span>
+                  <span className="tv-page-info">Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, filteredVisitors.length)}</span>
                   <div className="tv-page-controls">
                     <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="tv-page-btn"><ChevronLeft size={16} /> Prev</button>
                     <span className="tv-page-current">{currentPage} / {totalPages}</span>
@@ -389,13 +415,17 @@ Number(v.companion_count) >= 1
         </div>
       </div>
 
+      <FormalModal show={Boolean(arrivalTarget)} title="Confirm Check-in" onClose={()=>!checkingIn&&setArrivalTarget(null)} footer={<><button className="btn-tv-outline" disabled={checkingIn} onClick={()=>setArrivalTarget(null)}>Cancel</button><button className="btn-tv-success" disabled={checkingIn || !arrivalTarget || !assignmentFor(arrivalTarget).floor || !assignmentFor(arrivalTarget).room || !availableBleTags.some(t=>t.ble_id===assignmentFor(arrivalTarget).bleId)} onClick={async()=>{setCheckingIn(true);const a=assignmentFor(arrivalTarget);try{if(await markArrived(arrivalTarget.id,a.floor,a.room,a.bleId))setArrivalTarget(null);}finally{setCheckingIn(false);}}}>Confirm Check-in</button></>}>
+        {arrivalTarget && <><div className="tv-modal-stack"><div className="tv-detail-heading"><span>Visitor · Ref. {arrivalTarget.id}</span><strong>{arrivalTarget.first_name} {arrivalTarget.last_name}</strong><p>Confirm physical arrival before assigning the tracking device.</p></div><section className="tv-detail-section"><h4>Destination and tracking device</h4>{renderAssignments(arrivalTarget)}</section></div></>}
+      </FormalModal>
+      <FormalModal show={Boolean(record)} title="Visit Details" onClose={()=>setRecord(null)} footer={<button className="btn-tv-outline" onClick={()=>setRecord(null)}>Close</button>}>{record&&<><div className="tv-modal-stack"><div className="tv-detail-heading"><span>Reference {record.id}</span><strong>{record.first_name} {record.last_name}</strong></div><dl className="tv-detail-grid"><div><dt>Status</dt><dd><span className={`tv-badge ${statusOf(record)==='completed'?'returned':'noshow'}`}>{statusOf(record)==='completed'?'Completed':'No-show'}</span></dd></div><div><dt>Scheduled time</dt><dd>{formatTo12Hour(record.visit_time)}</dd></div><div><dt>Destination</dt><dd>{record.destination||'Not recorded'}</dd></div><div><dt>BLE tag</dt><dd>{record.used_ble_id || record.ble_id || 'Not recorded'}</dd></div><div className="tv-detail-full"><dt>Purpose of visit</dt><dd>{record.reason||'Not recorded'}</dd></div></dl></div></>}</FormalModal>
       <FormalModal
         show={Boolean(groupVisitor)}
-        onClose={() => { if (!groupSaving) { setGroupVisitor(null); setGroupConfirmCheckout(false); } }}
-        title="Group Visitor Attendance"
+        onClose={() => { if (!groupSaving && !checkingIn) { setGroupVisitor(null); setGroupConfirmCheckout(false); } }}
+        title="Group Arrival and Departure"
         wide
         footer={<>
-          <button className="btn-tv-cancel" disabled={groupSaving} onClick={() => { setGroupVisitor(null); setGroupConfirmCheckout(false); }}>Close</button>
+          <button className="btn-tv-cancel" disabled={groupSaving || checkingIn} onClick={() => { setGroupVisitor(null); setGroupConfirmCheckout(false); }}>Close</button>
           {groupVisitor && !groupLoading && groupRoster.length >= 1 && (
             <button className="btn-tv-success" disabled={groupSaving} onClick={saveGroupRoster}>
               {groupSaving ? 'Saving...' : 'Save Attendance'}
@@ -434,9 +464,9 @@ Number(v.companion_count) >= 1
               </div>
               {groupError && <p className="tv-group-error" role="alert">{groupError}</p>}
               {Number(groupVisitor.arrived) !== 1 ? <div className="tv-group-next">
-                <p><CheckCircle2 size={15}/> Save the list, then select the floor, destination room and BLE tag from the main visitor row.</p>
-                <button className="btn-tv-success" disabled={groupSaving || groupCounts.pending > 0 || !(groupVisitor.approved_floor || assignments[groupVisitor.id]?.floor) || !(groupVisitor.approved_room || assignments[groupVisitor.id]?.room) || !assignments[groupVisitor.id]?.bleId}
-                  onClick={async () => { const ok = await saveGroupRoster(); if (ok) { const checkedIn = await markArrived(groupVisitor.id, groupVisitor.approved_floor || assignments[groupVisitor.id]?.floor, groupVisitor.approved_room || assignments[groupVisitor.id]?.room, assignments[groupVisitor.id].bleId); if (checkedIn) setGroupVisitor(null); } }}>
+                <p><CheckCircle2 size={15}/> Verify each companion, assign the destination and one BLE tag to the representative.</p>{renderAssignments(groupVisitor)}
+                <button className="btn-tv-success" disabled={groupSaving || checkingIn || groupCounts.pending > 0 || !(groupVisitor.approved_floor || assignments[groupVisitor.id]?.floor) || !(groupVisitor.approved_room || assignments[groupVisitor.id]?.room) || !assignments[groupVisitor.id]?.bleId}
+                  onClick={async () => { setCheckingIn(true); try { const a=assignmentFor(groupVisitor); const ok = await saveGroupRoster(); if (ok && await markArrived(groupVisitor.id,a.floor,a.room,a.bleId)) setGroupVisitor(null); } finally {setCheckingIn(false);} }}>
                   Save & Check In Representative
                 </button>
               </div> : <div className="tv-group-next">
@@ -451,17 +481,18 @@ Number(v.companion_count) >= 1
         </div>}
       </FormalModal>
 
-      <FormalModal show={showTagsModal} onClose={() => setShowTagsModal(false)} title="BLE Tags Inventory & Battery Health" wide footer={<button className="btn-tv-cancel" onClick={() => setShowTagsModal(false)}>Close</button>}>
+      <FormalModal show={showTagsModal} onClose={() => setShowTagsModal(false)} title="BLE Tag Inventory" wide footer={<button className="btn-tv-cancel" onClick={() => setShowTagsModal(false)}>Close</button>}>
         <div className="tv-modal-toolbar">
+          <span>{allBleTags.length} registered · {availableBleTags.length} available</span>
           <button className="btn-tv-outline-sm" onClick={fetchBleTags} disabled={tagsLoading}>
             <RefreshCw size={14} color="#0F172A" /> {tagsLoading ? 'Refreshing...' : 'Refresh Status'}
           </button>
         </div>
-        <div className="tv-table-wrapper" style={{ minHeight: '300px' }}>
+        <div className="tv-table-wrapper tv-inventory-wrapper">
           {tagsLoading && allBleTags.length === 0 ? <div className="tv-state-box">Loading tags...</div> : (
-            <table className="tv-table">
+            <table className="tv-table tv-inventory-table">
               <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}>
-                <tr><th>HARDWARE LABEL</th><th>MAC ADDRESS</th><th>BATTERY VALIDATION</th><th>LAST USED / ASSIGNED TO</th><th className="text-center">CURRENT STATUS</th></tr>
+                <tr><th>Hardware label</th><th>MAC address</th><th>Battery status</th><th>Last used / assigned to</th><th className="text-center">Status</th></tr>
               </thead>
               <tbody>
                 {currentTags.map(tag => (
@@ -471,18 +502,18 @@ Number(v.companion_count) >= 1
                     <td>{renderBatteryValidation(tag.battery_level)}</td>
                     <td>
                       {tag.inUse ? (
-                        <span className="text-red-600 font-medium" style={{ fontSize: '0.85rem' }}>
+                        <span className="tv-inventory-person is-in-use">
                           In use by: {tag.active_first} {tag.active_last} <br/>
-                          <span style={{ fontSize: '0.75rem', color: '#94A3B8' }}>Checked in: {tag.active_arrived_at || '—'}</span>
+                          <span className="tv-inventory-meta">Checked in: {tag.active_arrived_at || '—'}</span>
                         </span>
                       ) : tag.last_last ? (
-                        <span className="text-gray-600" style={{ fontSize: '0.85rem' }}>
+                        <span className="tv-inventory-person">
                           {tag.last_first} {tag.last_last} <br/>
-                          <span style={{ fontSize: '0.75rem', color: '#94A3B8' }}>Returned: {tag.last_returned_at || '—'}</span>
+                          <span className="tv-inventory-meta">Returned: {tag.last_returned_at || '—'}</span>
                         </span>
-                      ) : <span className="text-gray-400" style={{ fontSize: '0.85rem' }}>Never used</span>}
+                      ) : <span className="tv-inventory-meta">Never used</span>}
                     </td>
-                    <td className="text-center">{tag.inUse ? <span className="tv-badge noshow">IN USE</span> : <span className="tv-badge arrived">AVAILABLE</span>}</td>
+                    <td className="text-center">{tag.inUse ? <span className="tv-badge noshow">In use</span> : <span className="tv-badge arrived">Available</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -504,8 +535,8 @@ Number(v.companion_count) >= 1
       <FormalModal show={showNoShowModal} onClose={() => setShowNoShowModal(false)} title="Confirm No Show" footer={<><button className="btn-tv-cancel" onClick={() => setShowNoShowModal(false)}>Cancel</button><button className="btn-tv-danger" onClick={markNoShow}>Yes, Mark No Show</button></>}>
         <p className="tv-modal-text">Are you sure you want to mark this visitor as <strong>No Show</strong>?</p>
       </FormalModal>
-      <FormalModal show={showReturnModal} onClose={() => setShowReturnModal(false)} title="Confirm Tag Return" footer={<><button className="btn-tv-cancel" onClick={() => setShowReturnModal(false)}>Cancel</button><button className="btn-tv-warning" onClick={returnBleTag}>Yes, Return Tag</button></>}>
-        <p className="tv-modal-text">Confirm the return of the BLE Tag.</p>
+      <FormalModal show={showReturnModal} onClose={() => setShowReturnModal(false)} title="Confirm Check-out" footer={<><button className="btn-tv-cancel" onClick={() => setShowReturnModal(false)}>Cancel</button><button className="btn-tv-warning" onClick={returnBleTag}>Confirm Check-out</button></>}>
+        <p className="tv-modal-text">Confirm the visitor has departed and the assigned BLE tag has been physically returned.</p>
       </FormalModal>
     </div>
   );

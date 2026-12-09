@@ -4,11 +4,11 @@ import BLETagsPanel from './BLETagsPanel';
 import ManageScanners from './ManageScanners';
 import './HardwareManagement.css';
 
-const ManageBLETags = () => {
-  const [activeTab, setActiveTab] = useState('tags');
+const ManageBLETags = ({initialTab="tags"}) => {
+  const [activeTab, setActiveTab] = useState(initialTab === 'scanners' ? 'scanners' : 'tags');
 
   return (
-    <section className="uv-hardware-root" aria-label="Hardware Management">
+    <section className="uv-hardware-root uv-hardware-refined" aria-label="Tracking Devices">
       <div className="uv-hardware-tabs" role="tablist" aria-label="Hardware type">
         <button
           type="button"
@@ -48,7 +48,7 @@ const ManageBLETags = () => {
           }}
         >
           <RadioTower size={16} aria-hidden="true" />
-          <span>Room Scanners</span>
+          <span>Scanners</span>
         </button>
       </div>
 

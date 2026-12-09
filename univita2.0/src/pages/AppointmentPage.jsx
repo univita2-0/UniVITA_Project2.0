@@ -1,35 +1,22 @@
 // src/pages/AppointmentPage.jsx
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import axios from 'axios';
-import {
-  Mail, Phone, MapPin, Clock, Calendar, User,
-  Award, Users, Plus, Trash2, ShieldCheck, X,
-  Stethoscope, GraduationCap, Building2, Check, ArrowRight,
-  Briefcase, FileText, Upload, Camera, BookOpen, DollarSign, Menu,
-  AlertCircle, Download, ChevronLeft, ChevronRight, Sparkles, ExternalLink,
-  Search, HeartHandshake, Zap
-} from 'lucide-react';
+import { Mail, Phone, MapPin, Clock, Calendar, User, Award, Users, Plus, Trash2, ShieldCheck, X, Stethoscope, GraduationCap, Building2, Check, ArrowRight, Briefcase, FileText, Upload, Camera, BookOpen, DollarSign, Menu, AlertCircle, Download, ChevronLeft, ChevronRight, Sparkles, ExternalLink, Search } from 'lucide-react';
 import { API_BASE } from '../api';
 import './AppointmentPage.css';
 
+const publicApi = axios.create({ baseURL: API_BASE, timeout: 12000 });
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[0-9+\-\s()]{7,15}$/;
 const OTHER_VISIT_REASON = '__other_visit_reason__';
 const MAX_CUSTOM_REASON_LENGTH = 200;
 
-const getLocalTodayString = () => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const getPHBookingNow = () => {
-  const parts = new Intl.DateTimeFormat('en-GB', {
+const phFormatter = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(new Date());
+  });
+const getPHBookingNow = () => {
+  const parts = phFormatter.formatToParts(new Date());
   const get = type => parts.find(p => p.type === type)?.value || '00';
   return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${get('hour')}:${get('minute')}` };
 };
@@ -47,44 +34,20 @@ const getBackendBaseUrl = () => {
 };
 
 const resolveMediaUrl = (img) => {
-  if (!img) return '';
-  if (typeof img !== 'string') return '';
-  if (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('data:') || img.startsWith('blob:')) {
-    return img;
-  }
-  const clean = img.startsWith('/') ? img : `/${img}`;
-  return `${getBackendBaseUrl()}${clean}`;
+  if (typeof img !== 'string' || !img.trim()) return '';
+  try {
+    const u = new URL(img, `${getBackendBaseUrl()}/`);
+    return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u.href : '';
+  } catch { return ''; }
 };
 
 const sortCourseModules = (cats) => {
-  return (cats || []).map(cat => ({
+  return (cats || []).filter(cat => cat && typeof cat.title === 'string').map(cat => ({
     ...cat,
     courses: Array.isArray(cat.courses)
-      ? [...cat.courses].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'accent', numeric: true }))
+      ? cat.courses.filter(c => typeof c === 'string').sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'accent', numeric: true }))
       : []
   }));
-};
-
-const checkAdmissionsStatus = () => {
-  try {
-    const phDate = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }));
-    const day = phDate.getDay();
-    const timeNum = phDate.getHours() + phDate.getMinutes() / 60;
-
-    if (day === 0) {
-      return { isOpen: false, text: 'Office Closed', note: 'Closed on Sundays • Opens Monday 9:00 AM' };
-    }
-    if (day >= 1 && day <= 5) {
-      if (timeNum >= 9 && timeNum < 17) {
-        return { isOpen: true, text: 'Office Open', note: 'Office is currently within its posted weekday hours' };
-      }
-      return { isOpen: false, text: 'Office Closed', note: timeNum < 9 ? 'Opens at 9:00 AM' : 'Contact us during weekday office hours' };
-    }
-    if (day === 6) return { isOpen: false, text: 'Office Closed', note: 'Office reopens Monday at 9:00 AM' };
-    return { isOpen: false, text: 'Office Closed', note: 'Security registration is required at arrival.' };
-  } catch (e) {
-    return { isOpen: false, text: 'Office Closed', note: 'Security registration is required at arrival.' };
-  }
 };
 
 const DEFAULT_COURSES = sortCourseModules([
@@ -187,46 +150,123 @@ const parseCompanionCSV = (source) => {
   return rows;
 };
 
-const AppointmentPage = ({ onAdminLogin }) => {
-  const [activePage, setActivePage] = useState('home');
-  const [activeNav, setActiveNav] = useState('home');
-
-  const [courseCategories, setCourseCategories] = useState(DEFAULT_COURSES);
-  const [facilities, setFacilities] = useState(DEFAULT_FACILITIES);
-  const [contactInfo, setContactInfo] = useState(DEFAULT_CONTACT);
-  const [admissionsStatus, setAdmissionsStatus] = useState(checkAdmissionsStatus());
-  const [companionCSV, setCompanionCSV] = useState(null);
-  const [csvCompanionCount, setCsvCompanionCount] = useState(0);
-
+// Public-only in-memory cache; booking availability is always fetched fresh.
+const publicCache = new Map();
+const EMPTY_LIST = Object.freeze([]);
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isLanding = v => isObject(v) && !v.error && (!('contact_details' in v) || isObject(v.contact_details)) && (!('courses_catalog' in v) || Array.isArray(v.courses_catalog)) && (!('facilities_gallery' in v) || Array.isArray(v.facilities_gallery));
+const isReasons = v => Array.isArray(v) && v.every(r => r && typeof r.reason_text === 'string');
+const isJobs = v => Array.isArray(v) && v.every(j => j && j.id != null && typeof j.title === 'string');
+const isSlots = v => Array.isArray(v) && v.every(r => typeof r?.visit_date === 'string' && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(r.visit_date) && typeof r.visit_time === 'string' && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(r.visit_time));
+function usePublicResource(path, validate, enabled = true, ttl = 0) {
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState({ key: '', status: 'loading', data: null });
+  const key = `${path}|${revision}`;
+  const retry = useCallback(() => { const cached = publicCache.get(path); if (cached) publicCache.set(path, {...cached, at: 0}); setRevision(x => x + 1); }, [path]);
   useEffect(() => {
-    const timer = setInterval(() => {
-      setAdmissionsStatus(checkAdmissionsStatus());
-    }, 60000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (activePage !== 'home') {
-      setActiveNav('careers');
+    if (!enabled) return;
+    const cached = ttl ? publicCache.get(path) : null;
+    let active = true;
+    const controller = new AbortController();
+    if (cached && Date.now() - cached.at < ttl) {
+      setResult({ key, status: 'ready', data: cached.data });
       return;
     }
+    setResult({ key, status: 'loading', data: cached?.data || null });
+    publicApi.get(path, { signal: controller.signal }).then(({ data }) => {
+      if (!validate(data)) throw new Error('Unexpected response');
+      if (!active) return;
+      if (ttl) publicCache.set(path, { data, at: Date.now() });
+      setResult({ key, status: 'ready', data });
+    }).catch(() => {
+      if (active) setResult({ key, status: 'error', data: cached?.data || null });
+    });
+    return () => { active = false; controller.abort(); };
+  }, [path, validate, enabled, ttl, key]);
+  useEffect(() => {
+    if (!enabled || !ttl) return;
+    const refreshIfStale = () => { const cached = publicCache.get(path); if (document.visibilityState === 'visible' && cached && Date.now() - cached.at >= ttl) retry(); };
+    document.addEventListener('visibilitychange', refreshIfStale);
+    return () => document.removeEventListener('visibilitychange', refreshIfStale);
+  }, [enabled, ttl, path, retry]);
+  return { data: enabled ? (result.key === key ? result.data : ttl ? publicCache.get(path)?.data || null : null) : null, status: enabled && result.key === key ? result.status : 'loading', retry };
+}
+const time24 = (hour, minute, period) => `${String(Number(hour) % 12 + (period === 'PM' ? 12 : 0)).padStart(2,'0')}:${minute}`;
+const weekdayOf = date => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return -1;
+  const d = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === date ? d.getUTCDay() : -1;
+};
+const availableTimes = (date, slots, now = getPHBookingNow()) => {
+  const weekday = weekdayOf(date);
+  if (weekday <= 0 || date < now.date) return [];
+  const booked = new Set(slots.filter(slot => slot.visit_date.slice(0,10) === date).map(slot => slot.visit_time.slice(0,5)));
+  const result = [];
+  for (let n = 480; n < (weekday === 6 ? 720 : 1020); n++) {
+    const t = `${String(Math.floor(n/60)).padStart(2,'0')}:${String(n%60).padStart(2,'0')}`;
+    if ((date !== now.date || t > now.time) && !booked.has(t)) result.push(t);
+  }
+  return result;
+};
+const formatVisitTime = time => { const [h,m] = time.split(':').map(Number); return `${h%12 || 12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`; };
+const salaryText = job => {
+  const money = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? `₱${Number(v).toLocaleString('en-PH')}` : '';
+  const lo = money(job.salary_min), hi = money(job.salary_max);
+  return lo && hi ? `${lo} – ${hi}` : lo ? `From ${lo}` : hi ? `Up to ${hi}` : 'Not specified';
+};
+const safeText = (v, fallback) => typeof v === 'string' && v.trim() ? v : fallback;
+const cleanName = v => v.trim().replace(/\s+/g, ' ');
+const scrollBehavior = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+const routeSection = () => ['home','about','courses','facilities','contact','careers'].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : 'home';
+function ResourceNotice({ status, loading, error, onRetry }) {
+  if (status === 'ready') return null;
+  return <div className={`ap-resource-notice ${status === 'error' ? 'is-error' : ''}`} role={status === 'error' ? 'alert' : 'status'}>{status === 'error' ? <AlertCircle size={16}/> : <span className="ap-loading-dot" aria-hidden="true"/>}<span>{status === 'error' ? error : loading}</span>{status === 'error' && <button type="button" onClick={onRetry}>Try again</button>}</div>;
+}
+const FacilityImage = React.memo(function FacilityImage({ src, alt, className }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (!src || failed) return <div className="ap-facility-placeholder"><Camera size={30} aria-hidden="true"/><span>{src ? 'Photo temporarily unavailable' : 'No photo available'}</span></div>;
+  return <img src={src} alt={alt} className={className} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+});
 
-    const handleScroll = () => {
-      const sections = ['home', 'about', 'courses', 'facilities', 'contact'];
-      const scrollPosition = window.scrollY + 120;
+const AppointmentPage = ({ onAdminLogin }) => {
+  const [activePage, setActivePage] = useState(() => routeSection() === 'careers' ? 'careers' : 'home');
+  const [activeNav, setActiveNav] = useState(routeSection);
+  useEffect(() => { const title = document.title; const meta = document.querySelector('meta[name=description]'); const original = meta?.content; return () => { document.title = title; if (meta) meta.content = original || ''; }; }, []);
 
-      for (let i = sections.length - 1; i >= 0; i--) {
-        const el = document.getElementById(sections[i]);
-        if (el && scrollPosition >= el.offsetTop) {
-          setActiveNav(sections[i]);
-          break;
-        }
-      }
+  const landing = usePublicResource('/public/landing-content', isLanding, true, 60000);
+  const courseCategories = useMemo(() => sortCourseModules(landing.data?.courses_catalog ?? DEFAULT_COURSES), [landing.data]);
+  const facilities = useMemo(() => (landing.data?.facilities_gallery ?? DEFAULT_FACILITIES).filter(f => f && typeof f.name === 'string').map(f => {
+    const images = Array.isArray(f.images) ? f.images.map(resolveMediaUrl).filter(Boolean) : [];
+    return { ...f, images, thumbnail: images[0] || '' };
+  }), [landing.data]);
+  const contactInfo = useMemo(() => Object.fromEntries(Object.entries(DEFAULT_CONTACT).map(([k,v]) => { const published = landing.data?.contact_details?.[k]; return [k, /^(hero_|about_)/.test(k) ? safeText(published,v) : typeof published === 'string' ? published.trim() : v]; })), [landing.data]);
+  const [companionCSV, setCompanionCSV] = useState(null);
+  const [csvCompanionCount, setCsvCompanionCount] = useState(0);
+  const [csvNames, setCsvNames] = useState([]);
+  const [csvReading, setCsvReading] = useState(false);
+  const csvGeneration = useRef(0);
+  const csvInputRef = useRef(null);
+  const pendingScroll = useRef(routeSection());
+  const [heroVisible, setHeroVisible] = useState(true);
+  useEffect(() => {
+    if (activePage !== 'home') { setActiveNav('careers'); return; }
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const offset = window.scrollY + 120;
+      const sections = ['home','about','courses','facilities','contact'];
+      let current = 'home';
+      for (const id of sections) { const el = document.getElementById(id); if (el && offset >= el.offsetTop) current = id; }
+      setActiveNav(current);
     };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    measure();
+    const hero = document.getElementById('home');
+    const observer = typeof IntersectionObserver !== 'undefined' && hero ? new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting)) : null;
+    if (observer) observer.observe(hero);
+    return () => { window.removeEventListener('scroll', onScroll); if (frame) cancelAnimationFrame(frame); observer?.disconnect(); };
   }, [activePage]);
 
   const [currentCourseIndex, setCurrentCourseIndex] = useState(0);
@@ -246,21 +286,30 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
   const [isMultipleVisitors, setIsMultipleVisitors] = useState(false);
   const [additionalVisitors, setAdditionalVisitors] = useState([]);
-  const [visitReasons, setVisitReasons] = useState([]);
-  const [bookedSlots, setBookedSlots] = useState([]);
+  const [bookingNow, setBookingNow] = useState(getPHBookingNow);
+  const reasonsResource = usePublicResource('/visit-reasons', isReasons, showAppointmentModal);
+  const visitReasons = reasonsResource.data || EMPTY_LIST;
+  const validDate = weekdayOf(formData.date) > 0 && formData.date >= bookingNow.date;
+  const slotsResource = usePublicResource(`/appointments/booked-slots?date=${encodeURIComponent(formData.date)}`, isSlots, showAppointmentModal && validDate);
+  const bookedSlots = slotsResource.data || EMPTY_LIST;
+  const times = useMemo(() => validDate && slotsResource.status === 'ready' ? availableTimes(formData.date, slotsResource.data || [], bookingNow) : [], [validDate, slotsResource.status, slotsResource.data, formData.date, bookingNow]);
+  const timeSet = useMemo(() => new Set(times), [times]);
+  const slotReady = validDate && slotsResource.status === 'ready';
   useEffect(() => {
     if (!showAppointmentModal) return;
-    axios.get(`${API_BASE}/appointments/booked-slots`, { params: formData.date ? { date: formData.date } : {} })
-      .then(res => setBookedSlots(Array.isArray(res.data) ? res.data : []))
-      .catch(() => setBookedSlots([]));
-  }, [showAppointmentModal, formData.date]);
+    setBookingNow(getPHBookingNow());
+    const timer = setInterval(() => { const next = getPHBookingNow(); setBookingNow(prev => prev.date === next.date && prev.time === next.time ? prev : next); }, 15000);
+    return () => clearInterval(timer);
+  }, [showAppointmentModal]);
+  useEffect(() => { if (formData.time && slotReady && !timeSet.has(formData.time)) setFormData(prev => ({...prev,time:''})); }, [formData.time, slotReady, timeSet]);
   const [toastMessage, setToastMessage] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState('');
   const [applicationError, setApplicationError] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [jobs, setJobs] = useState([]);
+  const jobsResource = usePublicResource('/public/jobs', isJobs, activePage === 'careers', 30000);
+  const jobs = jobsResource.data || EMPTY_LIST;
   const [jobSearchTerm, setJobSearchTerm] = useState('');
   const [jobDepartmentFilter, setJobDepartmentFilter] = useState('All');
   const [showApplyModal, setShowApplyModal] = useState(false);
@@ -280,45 +329,58 @@ const AppointmentPage = ({ onAdminLogin }) => {
   const [submittingApplication, setSubmittingApplication] = useState(false);
   const [applicationConfirmation, setApplicationConfirmation] = useState(null);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const bookingLock = useRef(false), applicationLock = useRef(false);
+  const [resumeReading, setResumeReading] = useState(false);
+  const resumeGeneration = useRef(0), resumeInputRef = useRef(null);
+  const toastTimer = useRef(null);
+  const openBooking = () => { reasonsResource.retry(); slotsResource.retry(); setBookingNow(getPHBookingNow()); setBookingError(''); setShowTimeDropdown(false); setShowAppointmentModal(true); };
+  const closeBooking = () => { if (bookingLock.current) return; csvGeneration.current++; setCsvReading(false); setShowTimeDropdown(false); setShowAppointmentModal(false); };
+  const closeApplication = () => { if (applicationLock.current) return; resumeGeneration.current++; setResumeReading(false); setShowApplyModal(false); };
 
   useEffect(() => {
+    if (!showTimeDropdown) return;
     const handleClickOutside = (event) => {
       if (timePickerRef.current && !timePickerRef.current.contains(event.target)) {
         setShowTimeDropdown(false);
       }
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('pointerdown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
+  }, [showTimeDropdown]);
 
-  const applyTimeSelection = (h12, min, period) => {
-    let h = parseInt(h12, 10);
-    if (isNaN(h)) h = 9;
-    if (period === 'PM' && h !== 12) h += 12;
-    if (period === 'AM' && h === 12) h = 0;
-    const time24 = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-    setFormData(prev => ({ ...prev, time: time24 }));
+  const applyTimeSelection = (hour, minute, period) => {
+    const target = time24(hour, minute, period);
+    const candidate = timeSet.has(target) ? target : times.find(t => t.slice(0,2) === target.slice(0,2));
+    if (!candidate) return;
+    const h = Number(candidate.slice(0,2));
+    setSelectedHour(String(h % 12 || 12).padStart(2,'0'));
+    setSelectedMinute(candidate.slice(3));
+    setSelectedPeriod(h >= 12 ? 'PM' : 'AM');
+    setBookingError('');
   };
-
-  const handleHourClick = (h) => {
-    setSelectedHour(h);
-    applyTimeSelection(h, selectedMinute, selectedPeriod);
+  const handleHourClick = h => applyTimeSelection(h, selectedMinute, selectedPeriod);
+  const handleMinuteClick = m => applyTimeSelection(selectedHour, m, selectedPeriod);
+  const handlePeriodClick = p => {
+    const candidate = times.find(t => (Number(t.slice(0,2)) >= 12) === (p === 'PM'));
+    if (!candidate) return;
+    const preferred = time24(selectedHour, selectedMinute, p);
+    if (times.some(t => t.slice(0,2) === preferred.slice(0,2))) applyTimeSelection(selectedHour, selectedMinute, p);
+    else applyTimeSelection(String(Number(candidate.slice(0,2)) % 12 || 12).padStart(2,'0'), candidate.slice(3), p);
   };
-
-  const handleMinuteClick = (m) => {
-    setSelectedMinute(m);
-    applyTimeSelection(selectedHour, m, selectedPeriod);
-  };
-
-  const handlePeriodClick = (p) => {
-    setSelectedPeriod(p);
-    applyTimeSelection(selectedHour, selectedMinute, p);
+  const openTimePicker = () => {
+    if (!slotReady || !times.length) return;
+    if (!showTimeDropdown) {
+      const t = timeSet.has(formData.time) ? formData.time : times[0], h = Number(t.slice(0,2));
+      applyTimeSelection(String(h%12 || 12).padStart(2,'0'), t.slice(3), h>=12?'PM':'AM');
+    }
+    setShowTimeDropdown(v => !v);
   };
 
   const handleCompanionCheckboxToggle = (e) => {
     const checked = e.target.checked;
     setIsMultipleVisitors(checked);
     if (!checked) {
+      csvGeneration.current++; setCsvReading(false); setCsvNames([]);
       setAdditionalVisitors([]);
       setCompanionCSV(null);
       setCsvCompanionCount(0);
@@ -328,54 +390,12 @@ const AppointmentPage = ({ onAdminLogin }) => {
   };
 
   useEffect(() => {
-    axios.get(`${API_BASE}/public/landing-content`)
-      .then(res => {
-        if (res.data) {
-          if (Array.isArray(res.data.courses_catalog)) {
-            setCourseCategories(sortCourseModules(res.data.courses_catalog));
-          }
-          if (Array.isArray(res.data.facilities_gallery)) {
-            const mapped = res.data.facilities_gallery.map(fac => {
-              const formattedImages = (fac.images || []).map(img => resolveMediaUrl(img));
-              return {
-                name: fac.name,
-                description: fac.description || '',
-                thumbnail: formattedImages[0] || '',
-                images: formattedImages
-              };
-            });
-            setFacilities(mapped);
-          }
-          if (res.data.contact_details) {
-            setContactInfo(prev => ({ ...prev, ...res.data.contact_details }));
-          }
-        }
-      })
-      .catch(err => {
-        console.warn('Using default landing content fallback', err);
-      });
-  }, []);
-
-  useEffect(() => {
-    axios.get(`${API_BASE}/visit-reasons`)
-      .then(res => setVisitReasons(res.data))
-      .catch(console.error);
-
-    // Public availability exposes date/time only, never visitor records.
-    axios.get(`${API_BASE}/appointments/booked-slots`)
-      .then(res => setBookedSlots(Array.isArray(res.data) ? res.data : []))
-      .catch(() => setBookedSlots([]));
-  }, []);
-
-  useEffect(() => {
-    axios.get(`${API_BASE}/public/jobs`)
-      .then(res => setJobs(res.data || []))
-      .catch(console.error);
-  }, []);
+    setCurrentCourseIndex(i => Math.min(i, Math.max(0, courseCategories.length - 1)));
+  }, [courseCategories.length]);
 
   const filteredJobs = useMemo(() => {
+    const query = jobSearchTerm.trim().toLowerCase();
     return jobs.filter(job => {
-      const query = jobSearchTerm.trim().toLowerCase();
       const matchesSearch = !query || [job.title, job.description, job.requirements, job.department, job.location, job.location_type, job.employment_type]
         .some(value => String(value ?? '').toLowerCase().includes(query));
 
@@ -391,47 +411,53 @@ const AppointmentPage = ({ onAdminLogin }) => {
     return ['All', ...Array.from(depts)];
   }, [jobs]);
 
+  useEffect(() => { if (jobsResource.status === 'ready' && !uniqueDepartments.includes(jobDepartmentFilter)) setJobDepartmentFilter('All'); }, [jobsResource.status, uniqueDepartments, jobDepartmentFilter]);
   const showToast = (message, isError = false) => {
     setToastMessage({ message, isError });
-    setTimeout(() => setToastMessage(null), 4000);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMessage(null), 4000);
   };
 
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const handleChange = (e) => {
+    const { name, value } = e.target;
     setBookingError('');
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    setFormData(prev => ({ ...prev, [name]: value, ...(name === 'date' ? {time:''} : {}) }));
+    if (name === 'date') setShowTimeDropdown(false);
   };
 
-  const scrollToSection = (id) => {
+  const navigate = (id, push = true) => {
+    pendingScroll.current = id;
+    if (push && window.location.hash !== `#${id}`) window.history.pushState(null, '', `#${id}`);
     setActiveNav(id);
-    if (activePage !== 'home') {
-      setActivePage('home');
-      setTimeout(() => {
-        const element = document.getElementById(id);
-        if (element) {
-          const headerOffset = 90;
-          const elementPosition = element.getBoundingClientRect().top;
-          const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-          window.scrollTo({ top: offsetPosition, behavior: 'smooth' });
-        }
-      }, 120);
-    } else {
-      const element = document.getElementById(id);
-      if (element) {
-        const headerOffset = 90;
-        const elementPosition = element.getBoundingClientRect().top;
-        const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-        window.scrollTo({ top: offsetPosition, behavior: 'smooth' });
-      }
-    }
+    const targetPage = id === 'careers' ? 'careers' : 'home';
+    if (activePage === targetPage) {
+      if (id === 'careers' || id === 'home') window.scrollTo({top:0, behavior:scrollBehavior()});
+      else document.getElementById(id)?.scrollIntoView({block:'start',behavior:scrollBehavior()});
+      pendingScroll.current = null;
+    } else setActivePage(targetPage);
     setMobileMenuOpen(false);
   };
-
-  const navigateToCareers = () => {
-    setActivePage('careers');
-    setActiveNav('careers');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    setMobileMenuOpen(false);
-  };
+  const scrollToSection = id => navigate(id);
+  const navigateToCareers = () => navigate('careers');
+  useEffect(() => {
+    const handleHistory = () => navigate(routeSection(), false);
+    window.addEventListener('popstate', handleHistory);
+    return () => window.removeEventListener('popstate', handleHistory);
+  }, [activePage]);
+  useEffect(() => {
+    document.title = activePage === 'careers' ? 'Careers | HCT Academy' : 'HCT Academy | Healthcare Training & Campus Visits';
+    const meta = document.querySelector('meta[name=description]');
+    if (meta) meta.content = activePage === 'careers' ? 'Explore published career opportunities at HCT Academy and submit a job application.' : 'Explore healthcare training, facilities and campus visits at HCT Academy.';
+    const id = pendingScroll.current;
+    if (!id) return;
+    const frame = requestAnimationFrame(() => {
+      if (id === 'home' || id === 'careers') window.scrollTo({top:0,behavior:'auto'});
+      else document.getElementById(id)?.scrollIntoView({block:'start',behavior:scrollBehavior()});
+      pendingScroll.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activePage]);
 
   const nextCourse = () => {
     if (courseCategories.length === 0) return;
@@ -456,9 +482,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
   };
 
   const updateVisitorField = (index, field, value) => {
-    const updated = [...additionalVisitors];
-    updated[index][field] = value;
-    setAdditionalVisitors(updated);
+    setAdditionalVisitors(prev => prev.map((v,i) => i === index ? {...v,[field]:value} : v));
   };
 
   const downloadCompanionTemplate = () => {
@@ -471,6 +495,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // CSV is kept as an attachment; names are not rendered as manual fields.
@@ -478,12 +503,15 @@ const AppointmentPage = ({ onAdminLogin }) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+    const generation = ++csvGeneration.current;
+    setCsvReading(true); setCompanionCSV(null); setCsvCompanionCount(0); setCsvNames([]); setAdditionalVisitors(prev => prev.length ? prev : [{name:''}]);
     try {
       if (!/\.csv$/i.test(file.name) || !file.size || file.size > 100 * 1024) {
         showToast('Upload a nonempty CSV file of 100 KB or less.', true);
         return;
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      if (generation !== csvGeneration.current) return;
       if ((bytes[0] === 0x50 && bytes[1] === 0x4b) || bytes.includes(0)) {
         showToast('Excel files are not CSV. Please export the template as CSV UTF-8.', true);
         return;
@@ -508,17 +536,20 @@ const AppointmentPage = ({ onAdminLogin }) => {
       if (normalized.includes(formData.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase())) {
         throw new Error('The main visitor cannot also be a companion.');
       }
+      if (generation !== csvGeneration.current) return;
       setCompanionCSV(file);
+      setCsvNames(names);
       setCsvCompanionCount(names.length);
       setAdditionalVisitors([]);
       showToast(`CSV attached: ${names.length} companions. Submit the visit request to save it.`);
     } catch (err) {
-      showToast(err.message || 'Invalid CSV. Save the template as CSV UTF-8.', true);
-    }
+      if (generation === csvGeneration.current) { const msg = err.message || 'Invalid CSV. Save the template as CSV UTF-8.'; setBookingError(msg); showToast(msg,true); }
+    } finally { if (generation === csvGeneration.current) setCsvReading(false); }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (bookingLock.current || csvReading) return;
     setBookingError('');
     const { name, email, phone, date, time, message } = formData;
 
@@ -576,6 +607,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
       return;
     }
 
+    if (slotsResource.status !== 'ready' || !validDate) { setBookingError('Verify availability before submitting.'); return; }
+    if (message !== OTHER_VISIT_REASON && (reasonsResource.status !== 'ready' || !visitReasons.some(r => r.reason_text === message))) { setBookingError('Select a currently available visit reason.'); return; }
     const isConflict = bookedSlots.some(slot => {
       const slotDate = slot.visit_date ? slot.visit_date.split('T')[0] : '';
       const slotTime = slot.visit_time ? slot.visit_time.substring(0, 5) : '';
@@ -595,6 +628,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
     }
     if (isMultipleVisitors) {
       if (companionCSV) {
+        if (csvNames.some(n => cleanName(n).toLowerCase() === cleanName(name).toLowerCase())) { setBookingError('The main visitor cannot also be a companion.'); return; }
         if (csvCompanionCount < 6 || csvCompanionCount > 50) {
           setBookingError('The CSV must contain 6–50 companions.');
           return;
@@ -611,9 +645,10 @@ const AppointmentPage = ({ onAdminLogin }) => {
       }
     }
 
+    bookingLock.current = true;
     setIsSubmitting(true);
     try {
-      const nameParts = name.trim().split(' ');
+      const nameParts = cleanName(name).split(' ');
       const firstName = nameParts[0] || '';
       const lastName = nameParts.slice(1).join(' ') || '';
 
@@ -643,10 +678,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
           else if (value !== null && value !== undefined) multipart.append(key, value);
         });
         multipart.append('companion_csv', companionCSV, companionCSV.name);
-        response = await axios.post(`${API_BASE}/appointments/book`, multipart);
+        response = await publicApi.post('/appointments/book', multipart, {timeout: 60000});
       } else {
-        response = await axios.post(`${API_BASE}/appointments/book`, payload);
+        response = await publicApi.post('/appointments/book', payload, {timeout: 60000});
       }
+      if (response.data?.success !== true) throw new Error('Request not confirmed');
       setVisitConfirmation({ id: response.data?.appointmentId || null, name, date, time, reason: reasonText });
       showToast('Visit request received and awaiting staff approval.');
       setFormData({ name: '', email: '', phone: '', date: '', time: '', message: '' });
@@ -654,14 +690,15 @@ const AppointmentPage = ({ onAdminLogin }) => {
       setIsMultipleVisitors(false);
       setAdditionalVisitors([]);
       setCompanionCSV(null);
-      setCsvCompanionCount(0);
+      setCsvCompanionCount(0); setCsvNames([]); setShowTimeDropdown(false);
       setShowAppointmentModal(false);
     } catch (err) {
-      console.error(err);
-      setBookingError(err.response?.data?.message || 'Submission failed. Please try again later.');
-      showToast(err.response?.data?.message || 'Submission failed. Please try again later.', true);
+      const message = err.response?.data?.message || (err.response ? 'Unable to submit your visit request.' : 'Submission could not be confirmed. Contact HCT Academy before submitting again.');
+      setBookingError(message);
+      showToast(message, true);
+      if (err.response?.status === 409) slotsResource.retry();
     } finally {
-      setIsSubmitting(false);
+      bookingLock.current = false; setIsSubmitting(false);
     }
   };
 
@@ -669,6 +706,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
   // JOB APPLICATION HANDLERS (PRC aware, TOR removed)
   // ============================================================
   const openApplyModal = (job) => {
+    resumeGeneration.current++; setResumeReading(false);
     setSelectedJob(job);
     setPrivacyAccepted(false);
     setApplicationError('');
@@ -685,31 +723,30 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
   const handleApplicationChange = (e) => {
     setApplicationError('');
-    setApplicationForm({ ...applicationForm, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setApplicationForm(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleResumeChange = (e) => {
-    const file = e.target.files[0];
+  const handleResumeChange = async e => {
+    const file = e.target.files?.[0];
     if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('File size must be under 5MB.', true);
-      e.target.value = '';
-      return;
-    }
-    const allowedTypes = [
-      'application/pdf'
-    ];
-    if (!allowedTypes.includes(file.type)) {
-      showToast('Please upload a PDF resume.', true);
-      e.target.value = '';
-      return;
-    }
-    setApplicationForm(prev => ({ ...prev, resume: file }));
+    const generation = ++resumeGeneration.current;
+    setResumeReading(true); setApplicationError('');
+    setApplicationForm(prev => ({ ...prev, resume: null }));
+    try {
+      if (!file.size || file.size > 5 * 1024 * 1024) throw new Error('Upload a nonempty PDF of 5 MB or less.');
+      if (!/\.pdf$/i.test(file.name) || (file.type && file.type !== 'application/pdf')) throw new Error('Please upload a PDF resume.');
+      const signature = await file.slice(0,5).text();
+      if (signature !== '%PDF-') throw new Error('The selected file is not a valid PDF.');
+      if (generation === resumeGeneration.current) setApplicationForm(prev => ({...prev,resume:file}));
+    } catch(err) {
+      if (generation === resumeGeneration.current) { setApplicationError(err.message); if (resumeInputRef.current) resumeInputRef.current.value = ''; }
+    } finally { if (generation === resumeGeneration.current) setResumeReading(false); }
   };
 
   const submitApplication = async (e) => {
     e.preventDefault();
+    if (applicationLock.current || resumeReading) return;
     setApplicationError('');
     const { full_name, email, phone, resume, prc_license_no } = applicationForm;
     const prcRequired = jobRequiresPrc(selectedJob);
@@ -744,7 +781,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
       return;
     }
 
-    setSubmittingApplication(true);
+    applicationLock.current = true; setSubmittingApplication(true);
     try {
       const fd = new FormData();
       fd.append('job_id', selectedJob.id);
@@ -757,7 +794,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
       }
       fd.append('resume', resume);
 
-      const res = await axios.post(`${API_BASE}/jobs/apply`, fd);
+      const res = await publicApi.post('/jobs/apply', fd, {timeout: 60000});
       if (res.data.success) {
         setApplicationConfirmation({ position: selectedJob.title, reference: res.data?.id || res.data?.applicationId || null });
         showToast('Application received for HR screening.');
@@ -775,30 +812,71 @@ const AppointmentPage = ({ onAdminLogin }) => {
         showToast(res.data.message || res.data.error || 'Failed to submit application.', true);
       }
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data?.error || err.message || 'Network error';
+      const msg = err.response?.data?.message || err.response?.data?.error || (err.response ? 'Unable to submit your application.' : 'Submission could not be confirmed. Contact HR before applying again.');
+      if ([404,409,410].includes(err.response?.status)) jobsResource.retry();
       setApplicationError(msg);
       showToast(`Submission failed: ${msg}`, true);
     } finally {
-      setSubmittingApplication(false);
+      applicationLock.current = false; setSubmittingApplication(false);
     }
   };
 
   const activeCourse = courseCategories[currentCourseIndex] || courseCategories[0] || null;
   const applyRequiresPrc = jobRequiresPrc(selectedJob);
 
+  const dialogOpen = Boolean(selectedCourseModal || selectedFacility || showAppointmentModal || showApplyModal || showJobDetailsModal || visitConfirmation || applicationConfirmation || mobileMenuOpen);
+  const dialogKey = showAppointmentModal ? 'booking' : showApplyModal ? 'apply' : selectedCourseModal ? 'course' : selectedFacility ? 'gallery' : showJobDetailsModal ? 'job' : visitConfirmation ? 'visit-result' : applicationConfirmation ? 'apply-result' : mobileMenuOpen ? 'menu' : '';
+  const rootRef = useRef(null), restoreFocusRef = useRef(null);
+  const dismissRef = useRef(null);
+  dismissRef.current = () => {
+    if (bookingLock.current || applicationLock.current) return;
+    if (showTimeDropdown) { setShowTimeDropdown(false); rootRef.current?.querySelector('.ap-chrome-time-input')?.focus(); return; }
+    if (showAppointmentModal) closeBooking();
+    else if (showApplyModal) closeApplication();
+    else { setSelectedCourseModal(null); setSelectedFacility(null); setShowJobDetailsModal(false); setVisitConfirmation(null); setApplicationConfirmation(null); setMobileMenuOpen(false); }
+  };
+  useEffect(() => {
+    if (!dialogOpen) return;
+    restoreFocusRef.current = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = overflow; const previous = restoreFocusRef.current; requestAnimationFrame(() => { if (previous?.isConnected && previous.getClientRects().length) previous.focus(); else rootRef.current?.querySelector('.ap-mobile-toggle')?.focus(); }); };
+  }, [dialogOpen]);
+  useEffect(() => {
+    if (!dialogKey) return;
+    const root = rootRef.current;
+    const panel = root?.querySelector(dialogKey === 'menu' ? '.ap-mobile-nav' : '.ap-modal-overlay [role="dialog"]');
+    if (!panel) return;
+    const background = Array.from(root.querySelectorAll(':scope > header, :scope > main, :scope > footer, :scope > .ap-skip-link'));
+    background.forEach(el => el.inert = true);
+    const frame = requestAnimationFrame(() => panel.focus());
+    const keyboard = e => {
+      if (e.key === 'Escape') { e.preventDefault(); dismissRef.current?.(); return; }
+      if (e.key !== 'Tab') return;
+      const nodes = Array.from(panel.querySelectorAll('button,a[href],input,select,textarea,[tabindex="0"]')).filter(el => el.getClientRects().length && el.tabIndex >= 0 && !el.matches(':disabled'));
+      if (!nodes.length) { e.preventDefault(); panel.focus(); return; }
+      const first = nodes[0], last = nodes[nodes.length-1];
+      if (e.shiftKey && (document.activeElement === first || !nodes.includes(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !nodes.includes(document.activeElement))) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', keyboard);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('keydown', keyboard); background.forEach(el => el.inert = false); };
+  }, [dialogKey]);
+  useEffect(() => { if (bookingError || applicationError) { const error = rootRef.current?.querySelector('.ap-form-error'); error?.focus(); } }, [bookingError,applicationError]);
   return (
-    <div className="ap-landing">
+    <div className="ap-landing" ref={rootRef}>
+      <a className="ap-skip-link" href="#ap-main-content" onClick={e => { e.preventDefault(); document.getElementById('ap-main-content')?.focus(); }}>Skip to main content</a>
       {/* MODERN FLOATING HEADER */}
       <header className="ap-header">
         <div className="ap-header-container">
-          <div className="ap-brand" onClick={() => scrollToSection('home')}>
+          <a href="#home" className="ap-brand" onClick={e => { e.preventDefault(); scrollToSection('home'); }}>
             <div className="ap-brand-icon-wrapper">
               <Stethoscope size={22} />
             </div>
             <span className="ap-brand-name">HCT Academy</span>
-          </div>
+          </a>
 
-          <nav className="ap-nav-desktop">
+          <nav className="ap-nav-desktop" aria-label="Main navigation">
             <a
               href="#home"
               className={`ap-nav-link ${activePage === 'home' && activeNav === 'home' ? 'active' : ''}`}
@@ -838,12 +916,12 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
           <div className="ap-header-actions">
             <div className="ap-header-actions-desktop">
-              <button className="btn-ap-nav-primary" onClick={() => setShowAppointmentModal(true)}>Book Visit</button>
+              <button className="btn-ap-nav-primary" onClick={() => openBooking()}>Book Visit</button>
               <button className="btn-ap-nav-icon" onClick={onAdminLogin} title="Admin Portal" aria-label="Admin Portal">
                 <User size={18} />
               </button>
             </div>
-            <button className="ap-mobile-toggle" onClick={() => setMobileMenuOpen(true)} aria-label="Open menu">
+            <button className="ap-mobile-toggle" onClick={() => setMobileMenuOpen(true)} aria-label="Open menu" aria-expanded={mobileMenuOpen} aria-controls="ap-mobile-nav">
               <Menu size={22} />
             </button>
           </div>
@@ -852,7 +930,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
       {/* MOBILE MENU */}
       <div className={`ap-mobile-menu ${mobileMenuOpen ? 'open' : ''}`} onClick={() => setMobileMenuOpen(false)}>
-        <nav className="ap-mobile-nav" onClick={(e) => e.stopPropagation()}>
+        <nav id="ap-mobile-nav" className="ap-mobile-nav" role="dialog" aria-modal={mobileMenuOpen ? true : undefined} aria-label="Navigation menu" tabIndex={-1} onClick={(e) => e.stopPropagation()}>
           <div className="ap-nav-header">
             <h3 className="ap-mobile-brand">Menu</h3>
             <button className="ap-nav-close" onClick={() => setMobileMenuOpen(false)} aria-label="Close menu">
@@ -870,7 +948,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
             </div>
             <div className="ap-nav-divider"></div>
             <div className="ap-nav-actions-mobile">
-              <button className="btn-ap-primary-mobile" onClick={() => { setShowAppointmentModal(true); setMobileMenuOpen(false); }}>Book Visit</button>
+              <button className="btn-ap-primary-mobile" onClick={() => { openBooking(); setMobileMenuOpen(false); }}>Book Visit</button>
               <button className="btn-ap-outline-mobile" onClick={onAdminLogin} title="Admin Portal">
                 <User size={18} /> Admin Portal
               </button>
@@ -879,7 +957,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
         </nav>
       </div>
 
-      <main>
+      <main id="ap-main-content" tabIndex={-1}>
         {/* HOME PAGE */}
         {activePage === 'home' && (
           <>
@@ -888,16 +966,17 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-hero-grid">
                 <div className="ap-hero-text">
                   <span className="ap-hero-badge">
-                    <Sparkles size={16} /> {DEFAULT_CONTACT.hero_eyebrow}
+                    <Sparkles size={16} /> {contactInfo.hero_eyebrow}
                   </span>
                   <h1 className="ap-hero-title">
-                    <span className="text-white">{DEFAULT_CONTACT.hero_line1}</span><br />
-                    <span className="text-accent">{DEFAULT_CONTACT.hero_line2}</span>
+                    <span className="text-white">{contactInfo.hero_line1}</span><br />
+                    <span className="text-accent">{contactInfo.hero_line2}</span>
                   </h1>
                   <p className="ap-hero-subtitle">
-                    {DEFAULT_CONTACT.hero_description}
+                    {contactInfo.hero_description}
                   </p>
                   <div className="ap-hero-actions">
+                    <button type="button" className="btn-ap-primary-large" onClick={() => openBooking()}>Book an Appointment<ArrowRight size={20}/></button>
                     
                     <button className="btn-ap-secondary-large" onClick={() => scrollToSection('about')}>
                       Learn More <ArrowRight size={20} />
@@ -906,7 +985,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                 </div>
 
                 <div className="ap-hero-visual">
-                  <div className="ap-floating-panel">
+                  <div className={`ap-floating-panel ${heroVisible ? '' : 'ap-paused'}`}>
                     <div className="ap-floating-item float-1">
                       <div className="ap-float-icon"><ShieldCheck size={30} /></div>
                       <div>
@@ -938,8 +1017,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-container">
                 <div className="ap-section-header">
                   <span className="ap-tag">Why HCT Academy</span>
-                  <h2>{DEFAULT_CONTACT.about_title}</h2>
-                  <p>{DEFAULT_CONTACT.about_description}</p>
+                  <h2>{contactInfo.about_title}</h2>
+                  <p>{contactInfo.about_description}</p>
                 </div>
                 <div className="ap-features-grid">
                   <div className="ap-feature-card stagger-1">
@@ -970,9 +1049,10 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <p>Explore accredited clinical certifications, life support programs, and continuing professional development modules.</p>
                 </div>
 
-                <div className="ap-course-track-tabs" role="tablist" aria-label="Training programs">
+                <ResourceNotice status={landing.status} loading="Loading published programs…" error="Published information could not be refreshed. Reference information is shown." onRetry={landing.retry}/>
+                <div className="ap-course-track-tabs" role="group" aria-label="Training programs">
                   {courseCategories.map((category, index) => (
-                    <button key={index} type="button" role="tab" aria-selected={currentCourseIndex === index} className={`ap-course-track-tab ${currentCourseIndex === index ? 'active' : ''}`} onClick={() => setCurrentCourseIndex(index)}>{category.title}</button>
+                    <button key={index} type="button" aria-pressed={currentCourseIndex === index} className={`ap-course-track-tab ${currentCourseIndex === index ? 'active' : ''}`} onClick={() => setCurrentCourseIndex(index)}>{category.title}</button>
                   ))}
                 </div>
                 {courseCategories.length > 0 && activeCourse && (
@@ -983,7 +1063,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
                     <div className="ap-clean-course-card">
                       <div className="ap-clean-card-meta">
-                        <span className="ap-clean-card-badge">{activeCourse.badge || 'Accredited Track'}</span>
+                        <span className="ap-clean-card-badge">{activeCourse.badge || 'Training Program'}</span>
                         <span className="ap-clean-card-count">{(activeCourse.courses || []).length} Courses / Modules</span>
                       </div>
 
@@ -999,7 +1079,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                           className="btn-ap-clean-curriculum"
                           onClick={() => setSelectedCourseModal(activeCourse)}
                         >
-                          View
+                          View Course Modules
                         </button>
                       </div>
                     </div>
@@ -1010,6 +1090,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   </div>
                 )}
 
+                {landing.status === 'ready' && courseCategories.length === 0 && <p className="ap-content-empty">No training programs are currently published.</p>}
                 {courseCategories.length > 1 && (
                   <div className="ap-carousel-dots">
                     {courseCategories.map((_, idx) => (
@@ -1017,7 +1098,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                         key={idx}
                         className={`ap-dot ${idx === currentCourseIndex ? 'active' : ''}`}
                         onClick={() => setCurrentCourseIndex(idx)}
-                        aria-label={`Slide ${idx + 1}`}
+                        aria-label={`Program ${idx + 1}`} aria-pressed={idx === currentCourseIndex}
                       />
                     ))}
                   </div>
@@ -1034,6 +1115,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <p>Explore our modern learning environments specifically designed for hands-on healthcare education.</p>
                 </div>
 
+                <ResourceNotice status={landing.status} loading="Loading facility information…" error="Facility information could not be loaded." onRetry={landing.retry}/>
+                {landing.status === 'ready' && facilities.length === 0 && <p className="ap-content-empty">No facilities are currently published.</p>}
                 <div className="ap-facilities-grid">
                   {facilities.map((fac, idx) => {
                     const hasImages = Array.isArray(fac.images) && fac.images.length > 0;
@@ -1043,30 +1126,14 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     return (
                       <div key={idx} className={`ap-facility-card stagger-${idx + 1}`} role="button" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedFacility(fac); } }} onClick={() => setSelectedFacility(fac)}>
                         <div className="ap-facility-img-wrapper">
-                          {thumbnailSrc ? (
-                            <img
-                              src={thumbnailSrc}
-                              alt={fac.name}
-                              className="ap-facility-img"
-                              loading="lazy"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                                e.currentTarget.parentElement?.classList.add('ap-image-failed');
-                              }}
-                            />
-                          ) : (
-                            <div className="ap-facility-placeholder">
-                              <Camera size={36} />
-                              <span>No Photo Uploaded</span>
-                            </div>
-                          )}
+                          {landing.status !== 'ready' && !thumbnailSrc ? <div className="ap-facility-placeholder">{landing.status === 'loading' ? 'Loading photos…' : 'Gallery unavailable'}</div> : <FacilityImage src={thumbnailSrc} alt={fac.name} className="ap-facility-img"/>}
                           <div className="ap-facility-overlay">
                             <Camera size={26} color="white" />
                             <span>{totalCount > 0 ? `View ${totalCount} Photo${totalCount === 1 ? '' : 's'}` : 'View Gallery'}</span>
                           </div>
                         </div>
                         <div className="ap-facility-name">
-                          <span>{fac.name}</span>{fac.description && <small>{fac.description}</small>}
+                          <span>{fac.name}</span>{fac.description && <small>{fac.description}</small>}<small className="ap-gallery-action">View gallery <ArrowRight size={14}/></small>
                         </div>
                       </div>
                     );
@@ -1119,6 +1186,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <p>Have questions about training schedules or admissions? Reach out to our team directly.</p>
                 </div>
 
+                <ResourceNotice status={landing.status} loading="Loading contact details…" error="Published contact details could not be refreshed. Please confirm reference information before visiting." onRetry={landing.retry}/>
                 <div className="ap-modern-contact-grid">
                   <div className="ap-modern-contact-card">
                     <div className="ap-card-icon-bubble"><MapPin size={20} /></div>
@@ -1130,7 +1198,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       <a
                         href={`https://maps.google.com/?q=${encodeURIComponent(contactInfo.address)}`}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="ap-card-action-link"
                       >
                         <span>Get directions</span> <ExternalLink size={13} />
@@ -1160,7 +1228,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     <p className="ap-card-contact-desc">
                       {contactInfo.email_admissions || 'Email not set'}
                     </p>
-                    {contactInfo.email_admissions && (
+                    {EMAIL_REGEX.test(contactInfo.email_admissions) && (
                       <a
                         href={`mailto:${contactInfo.email_admissions}`}
                         className="ap-card-action-link"
@@ -1172,17 +1240,13 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
                   <div className="ap-modern-contact-card">
                     <div className="ap-card-icon-bubble"><Clock size={20} /></div>
-                    <div className={admissionsStatus.isOpen ? "ap-status-pill-open" : "ap-status-pill-closed"}>
-                      <span className={admissionsStatus.isOpen ? "status-ping" : "status-ping-closed"} />
-                      <span>{admissionsStatus.text}</span>
-                    </div>
                     <h3 className="ap-card-contact-title">Hours</h3>
                     <p className="ap-card-contact-desc">
                       {contactInfo.hours_weekday}<br />
                       {contactInfo.hours_weekend}<br />
-                      {contactInfo.hours_sunday || 'Sunday: Closed'}
+                      {contactInfo.hours_sunday}
                     </p>
-                    <span className="ap-hours-subtext">{admissionsStatus.note}</span>
+                    <span className="ap-hours-subtext">Posted admissions hours · Philippine Time. Contact admissions to confirm holiday or special closures.</span>
                   </div>
                 </div>
               </div>
@@ -1213,7 +1277,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     <h2 id="ap-open-positions-title">Open Positions</h2>
                     <p>Find a role that matches your skills and experience.</p>
                   </div>
-                  <span className="ap-careers-count" role="status"><Briefcase size={16} aria-hidden="true"/>{filteredJobs.length} {filteredJobs.length === 1 ? 'position' : 'positions'}{filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}</span>
+                  <span className="ap-careers-count" role="status"><Briefcase size={16} aria-hidden="true"/>{jobsResource.status === 'ready' ? `${filteredJobs.length} ${filteredJobs.length === 1 ? 'position' : 'positions'}${filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}` : jobsResource.status === 'loading' ? 'Loading…' : 'Unavailable'}</span>
+                  <button type="button" className="ap-careers-clear" disabled={jobsResource.status === 'loading'} onClick={jobsResource.retry}>Refresh</button>
                 </div>
                 <div className="ap-careers-toolbar">
                   <label className="ap-careers-filter-label">
@@ -1227,7 +1292,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   {(jobSearchTerm || jobDepartmentFilter !== 'All') && <button type="button" className="ap-careers-clear" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}
                 </div>
                 <div className="ap-careers-list">
-                  {filteredJobs.length === 0 ? (
+                  {jobsResource.status === 'loading' ? <div className="ap-job-skeleton" role="status"><span>Loading open positions…</span>{[1,2].map(i => <div className="ap-skeleton-card" key={i}><i/><i/><i/></div>)}</div> : jobsResource.status === 'error' ? <ResourceNotice status="error" error="Unable to load job postings. Please check your connection." onRetry={jobsResource.retry}/> : filteredJobs.length === 0 ? (
                     <div className="ap-careers-no-results"><Briefcase size={28} aria-hidden="true"/><h3>{jobs.length ? 'No matching positions' : 'No open positions'}</h3><p>{jobs.length ? 'Try another search or department.' : 'There are no published openings at the moment.'}</p>{jobs.length > 0 && <button type="button" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}</div>
                   ) : filteredJobs.map(job => (
                     <article key={job.id} className="ap-careers-position">
@@ -1243,7 +1308,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                         {job.requirements && <div className="ap-careers-qualification"><strong>Key qualifications</strong><span>{job.requirements.length > 125 ? `${job.requirements.slice(0,125).trim()}…` : job.requirements}</span></div>}
                       </div>
                       <div className="ap-careers-position-aside">
-                        <div className="ap-careers-salary"><small>Monthly salary</small><strong>{job.salary_min != null && job.salary_max != null ? `₱${Number(job.salary_min).toLocaleString()} – ₱${Number(job.salary_max).toLocaleString()}` : job.salary_min != null ? `From ₱${Number(job.salary_min).toLocaleString()}` : job.salary_max != null ? `Up to ₱${Number(job.salary_max).toLocaleString()}` : 'Not specified'}</strong></div>
+                        <div className="ap-careers-salary"><small>Monthly salary</small><strong>{salaryText(job)}</strong></div>
                         <div className="ap-careers-card-actions">
                           <button type="button" className="ap-careers-details-btn" onClick={() => {setSelectedJobDetails(job);setShowJobDetailsModal(true);}}>View details</button>
                           <button type="button" className="ap-careers-apply-btn" onClick={() => openApplyModal(job)}>Apply now <ArrowRight size={16} aria-hidden="true"/></button>
@@ -1284,14 +1349,14 @@ const AppointmentPage = ({ onAdminLogin }) => {
           </div>
           <div className="ap-footer-links">
             <h3>Portal & Info</h3>
-            <a href="#book" onClick={(e) => { e.preventDefault(); setShowAppointmentModal(true); }}>Book Appointment</a>
+            <a href="#book" onClick={(e) => { e.preventDefault(); openBooking(); }}>Book Appointment</a>
             <a href="#careers" onClick={(e) => { e.preventDefault(); navigateToCareers(); }}>Careers</a>
             <a href="/privacy">Privacy Policy &amp; Terms</a>
           </div>
           <div className="ap-footer-contact">
             <h3>Connect With Us</h3>
-            <p><Mail size={15} /> {contactInfo.email_admissions || DEFAULT_CONTACT.email_admissions}</p>
-            <p><Phone size={15} /> {contactInfo.phone_secondary || DEFAULT_CONTACT.phone_secondary}</p>
+            <p><Mail size={15} /> {contactInfo.email_admissions || 'Email not listed'}</p>
+            <p><Phone size={15} /> {contactInfo.phone_secondary || 'Phone not listed'}</p>
           </div>
         </div>
         <div className="ap-footer-bottom">
@@ -1305,11 +1370,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* COURSE SUB-COURSES MODAL */}
       {selectedCourseModal && (
         <div className="ap-modal-overlay" onClick={() => setSelectedCourseModal(null)}>
-          <div className="ap-modal-content" onClick={e => e.stopPropagation()}>
+          <div className="ap-modal-content" role="dialog" aria-modal="true" aria-label="Course modules" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header">
               <div>
                 <h2>{selectedCourseModal.title}</h2>
-                <span className="ap-modal-badge">{selectedCourseModal.badge || 'Accredited Curriculum'}</span>
+                <span className="ap-modal-badge">{selectedCourseModal.badge || 'Course Modules'}</span>
               </div>
               <button className="ap-btn-close" onClick={() => setSelectedCourseModal(null)} aria-label="Close modal">
                 <X size={20} />
@@ -1325,12 +1390,12 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     <BookOpen size={16} className="ap-subcourse-icon" />
                     <span>{course}</span>
                   </div>
-                  <span className="ap-subcourse-tag">Active</span>
+
                 </div>
               ))}
             </div>
             <div className="ap-modal-footer" style={{ marginTop: '2rem' }}>
-              <button type="button" className="btn-ap-primary" onClick={() => { setSelectedCourseModal(null); setShowAppointmentModal(true); }}>
+              <button type="button" className="btn-ap-primary" onClick={() => { setSelectedCourseModal(null); openBooking(); }}>
                 Inquire & Book Visit
               </button>
               <button type="button" className="btn-ap-cancel" onClick={() => setSelectedCourseModal(null)}>Close</button>
@@ -1341,37 +1406,38 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
       {/* APPOINTMENT BOOKING MODAL */}
       {showAppointmentModal && (
-        <div className="ap-modal-overlay" onClick={() => setShowAppointmentModal(false)}>
-          <div className="ap-modal-content ap-booking-modal" role="dialog" aria-modal="true" aria-labelledby="ap-booking-title" onClick={e => e.stopPropagation()}>
+        <div className="ap-modal-overlay" onClick={closeBooking}>
+          <div className="ap-modal-content ap-booking-modal" role="dialog" aria-modal="true" aria-labelledby="ap-booking-title" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header ap-booking-modal-header">
-              <div className="ap-booking-heading"><div><p>Provide your details and preferred visit schedule.</p></div></div>
-              <button className="ap-btn-close" onClick={() => setShowAppointmentModal(false)} aria-label="Close modal">
+              <div className="ap-booking-heading"><div><h2 id="ap-booking-title">Book an Appointment</h2><p>Provide your details and preferred visit schedule.</p></div></div>
+              <button className="ap-btn-close" onClick={closeBooking} disabled={isSubmitting} aria-label="Close modal">
                 <X size={20} />
               </button>
             </div>
-            <div className="ap-booking-notice"><ShieldCheck size={17}/><span>Your preferred schedule is subject to staff approval.</span></div>
-            {bookingError && <div className="ap-form-error" role="alert"><AlertCircle size={16}/>{bookingError}</div>}
-            <form className="ap-form" onSubmit={handleSubmit}>
+            <div className="ap-booking-notice"><ShieldCheck size={17}/><span>Your preferred schedule is subject to approval.</span></div>
+            {bookingError && <div className="ap-form-error" role="alert" tabIndex={-1}><AlertCircle size={16}/>{bookingError}</div>}
+            <form className="ap-form" onSubmit={handleSubmit} aria-busy={isSubmitting}>
+               <fieldset className="ap-form-fields" disabled={isSubmitting}>
               <div className="ap-booking-section-heading"><strong>Visitor details</strong></div>
               <div className="ap-form-row">
                 <div className="ap-form-group">
-                  <label>Full Name <span className="text-danger">*</span></label>
-                  <input type="text" name="name" placeholder="e.g. Juan Dela Cruz" value={formData.name} onChange={handleChange} required />
+                  <label htmlFor="ap-visit-name">Full Name <span className="text-danger">*</span></label>
+                  <input type="text" autoComplete="name" id="ap-visit-name" name="name" placeholder="e.g. Juan Dela Cruz" value={formData.name} onChange={handleChange} required />
                 </div>
                 <div className="ap-form-group">
-                  <label>Email Address <span className="text-danger">*</span></label>
-                  <input type="email" name="email" placeholder="e.g. juan@example.com" value={formData.email} onChange={handleChange} required />
+                  <label htmlFor="ap-visit-email">Email Address <span className="text-danger">*</span></label>
+                  <input type="email" autoComplete="email" id="ap-visit-email" name="email" placeholder="e.g. juan@example.com" value={formData.email} onChange={handleChange} required />
                 </div>
               </div>
               <div className="ap-form-row">
                 <div className="ap-form-group">
-                  <label>Phone Number <span className="text-danger">*</span></label>
-                  <input type="tel" name="phone" placeholder="e.g. +63 912 345 6789" value={formData.phone} onChange={handleChange} required />
+                  <label htmlFor="ap-visit-phone">Phone Number <span className="text-danger">*</span></label>
+                  <input type="tel" autoComplete="tel" id="ap-visit-phone" name="phone" placeholder="e.g. +63 912 345 6789" value={formData.phone} onChange={handleChange} required />
                 </div>
                 <div className="ap-form-group">
-                  <label>Reason for Visit <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-visit-message">Reason for Visit <span className="text-danger">*</span></label>
                   <select
-                    name="message"
+                    id="ap-visit-message" name="message"
                     value={formData.message}
                     onChange={e => {
                       handleChange(e);
@@ -1380,12 +1446,13 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     }}
                     required
                   >
-                    <option value="">Select a reason...</option>
+                    <option value="">{reasonsResource.status === 'loading' ? 'Loading reasons…' : 'Select a reason…'}</option>
                     {visitReasons.filter(r => r && r.reason_text && r.reason_text.trim().toLowerCase() !== 'other (please specify)').map(r => (
                       <option key={r.id} value={r.reason_text}>{r.reason_text}</option>
                     ))}
                     <option value={OTHER_VISIT_REASON}>Other (Please Specify)</option>
                   </select>
+                  <ResourceNotice status={reasonsResource.status} loading="Loading visit reasons…" error="Visit reasons could not be loaded. You may specify another purpose." onRetry={reasonsResource.retry}/>
                 </div>
               </div>
 
@@ -1412,48 +1479,36 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-booking-section-heading"><strong>Preferred schedule</strong></div>
               <div className="ap-form-row">
                 <div className="ap-form-group">
-                  <label>Preferred Date <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-visit-date">Preferred Date <span className="text-danger">*</span></label>
                   <input
                     type="date"
-                    name="date"
+                    id="ap-visit-date" name="date"
                     value={formData.date}
-                    onChange={e => { handleChange(e); setFormData(prev => ({ ...prev, time: '' })); setBookingError(''); }}
-                    min={getPHBookingNow().date}
+                    onChange={handleChange}
+                    min={bookingNow.date}
                     required
                   />
                 </div>
 
                 <div className="ap-form-group" ref={timePickerRef}>
-                  <label>Preferred Time <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-visit-time">Preferred Time <span className="text-danger">*</span></label>
                   <div className="ap-chrome-time-wrapper">
-                    <div
-                      role="button" tabIndex={0} aria-expanded={showTimeDropdown} aria-label="Choose visit time"
-                      className={`ap-chrome-time-input ${showTimeDropdown ? 'focused' : ''} ${!formData.date ? 'disabled' : ''}`}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (formData.date) setShowTimeDropdown(v => !v); } }}
-                      onClick={() => {
-                        if (!formData.date) {
-                          showToast('Please select a visit date first.', true);
-                          return;
-                        }
-                        setShowTimeDropdown(!showTimeDropdown);
-                      }}
-                    >
-                      <div className="ap-chrome-time-display">
-                        {formData.time ? (
+                    <button type="button" id="ap-visit-time" aria-expanded={showTimeDropdown} aria-label="Choose visit time" disabled={!slotReady || !times.length || isSubmitting}
+                      className={`ap-chrome-time-input ${showTimeDropdown ? 'focused' : ''} ${!slotReady || !times.length ? 'disabled' : ''}`}
+                      onClick={openTimePicker}>
+                      <span className="ap-chrome-time-display">
+                        {formData.time || showTimeDropdown ? (
                           <>
-                            <span className="ap-time-active-chunk">{selectedHour}</span>
-                            <span className="ap-time-sep">:</span>
-                            <span className="ap-time-active-chunk">{selectedMinute}</span>
-                            <span className="ap-time-period-txt">{selectedPeriod}</span>
+                            <span className="ap-time-active-chunk">{showTimeDropdown ? `${selectedHour}:${selectedMinute} ${selectedPeriod}` : formatVisitTime(formData.time)}</span>
                           </>
                         ) : (
                           <span className="ap-time-placeholder">-- : --  --</span>
                         )}
-                      </div>
+                      </span>
                       <Clock size={18} className="ap-chrome-clock-icon" />
-                    </div>
+                    </button>
 
-                    {showTimeDropdown && (
+                    {showTimeDropdown && slotReady && times.length > 0 && (
                       <div className="ap-chrome-time-dropdown-popover" role="group" aria-label="Select hour, minute and AM or PM">
                         <div className="ap-time-picker-header"><strong>Choose preferred time</strong><span>Philippine Time (PHT)</span></div>
                         <div className="ap-time-picker-columns">
@@ -1463,7 +1518,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                               key={h}
                               type="button"
                               className={`ap-time-item ${selectedHour === h ? 'selected' : ''}`}
-                              onClick={() => handleHourClick(h)}
+                              disabled={!times.some(t => t.slice(0,2) === time24(h,'00',selectedPeriod).slice(0,2))} aria-pressed={selectedHour === h} onClick={() => handleHourClick(h)}
                             >
                               {h}
                             </button>
@@ -1476,7 +1531,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                               key={m}
                               type="button"
                               className={`ap-time-item ${selectedMinute === m ? 'selected' : ''}`}
-                              onClick={() => handleMinuteClick(m)}
+                              disabled={!timeSet.has(time24(selectedHour,m,selectedPeriod))} aria-pressed={selectedMinute === m} onClick={() => handleMinuteClick(m)}
                             >
                               {m}
                             </button>
@@ -1489,17 +1544,21 @@ const AppointmentPage = ({ onAdminLogin }) => {
                               key={p}
                               type="button"
                               className={`ap-time-item ${selectedPeriod === p ? 'selected' : ''}`}
-                              onClick={() => handlePeriodClick(p)}
+                              disabled={!times.some(t => (Number(t.slice(0,2)) >= 12) === (p === 'PM'))} aria-pressed={selectedPeriod === p} onClick={() => handlePeriodClick(p)}
                             >
                               {p}
                             </button>
                           ))}
                         </div>
                         </div>
-                        <button type="button" className="ap-time-picker-done" onClick={() => setShowTimeDropdown(false)}>Done <Check size={15}/></button>
+                        <button type="button" className="ap-time-picker-done" disabled={!timeSet.has(time24(selectedHour, selectedMinute, selectedPeriod))} onClick={() => { setFormData(prev => ({...prev,time:time24(selectedHour,selectedMinute,selectedPeriod)})); setShowTimeDropdown(false); }}>Done <Check size={15}/></button>
                       </div>
                     )}
                   </div>
+                  {formData.date && !validDate && <p className="ap-slot-warning" role="status">{weekdayOf(formData.date) === 0 ? 'Sunday appointments are unavailable.' : 'Choose a valid current or future date.'}</p>}
+                  {formData.date && validDate && <ResourceNotice status={slotsResource.status} loading="Checking available times…" error="Availability could not be verified." onRetry={slotsResource.retry}/>}
+                  {slotReady && !times.length && <p className="ap-slot-warning" role="status">No available time remains for this date.</p>}
+                  {slotReady && times.length > 0 && <span className="ap-input-hint">Availability verified against approved appointments. Final approval is required.</span>}
                   <span className="ap-input-hint">Booking hours: Monday–Friday 8:00 AM–4:59 PM; Saturday 8:00–11:59 AM. No Sunday bookings.</span>
                 </div>
               </div>
@@ -1534,18 +1593,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       >
                         <Download size={14} /> Template
                       </button>
-                      <label
-                        className="btn-ap-companion-action upload"
-                        title="Upload Companion CSV"
-                      >
-                        <Upload size={14} /> Upload CSV
-                        <input
-                          type="file"
-                          accept=".csv"
-                          onChange={handleCompanionCSVUpload}
-                          style={{ display: 'none' }}
-                        />
-                      </label>
+                      <button type="button" className="btn-ap-companion-action upload" onClick={() => csvInputRef.current?.click()} disabled={csvReading}><Upload size={14}/> {csvReading ? 'Checking CSV…' : 'Upload CSV'}</button>
+                      <input type="file" ref={csvInputRef} accept=".csv" onChange={handleCompanionCSVUpload} hidden />
                     </div>
                   </div>
 
@@ -1557,6 +1606,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                         <span>{csvCompanionCount} companion names · CSV ready to submit</span>
                       </div>
                       <button type="button" className="ap-csv-remove" onClick={() => {
+                         csvGeneration.current++; setCsvReading(false); setCsvNames([]);
                         setCompanionCSV(null);
                         setCsvCompanionCount(0);
                         setAdditionalVisitors([{ name: '' }]);
@@ -1569,7 +1619,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                           <div key={idx} className="ap-companion-row">
                             <span className="ap-companion-index">{idx + 1}</span>
                             <input type="text" placeholder="Companion Full Name (e.g. Maria Santos)"
-                              value={v.name} onChange={e => updateVisitorField(idx, 'name', e.target.value)} required />
+                              aria-label={`Companion ${idx + 1} full name`} maxLength={100} value={v.name} onChange={e => updateVisitorField(idx, 'name', e.target.value)} required />
                             {additionalVisitors.length > 1 && (
                               <button type="button" className="btn-ap-companion-delete"
                                 onClick={() => removeVisitorRow(idx)} title="Remove Companion" aria-label="Remove Companion">
@@ -1594,10 +1644,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
                 </div>
               )}
 
-              <p className="ap-form-privacy-note">Your details are used to process this visit request and security registration. <a href="/privacy">Privacy and data handling policy</a>.</p>
+              <p className="ap-form-privacy-note">Your details are used to process this visit request and security registration. <a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy and data handling policy</a>.</p>
+              </fieldset>
               <div className="ap-modal-footer">
-                <button type="button" className="btn-ap-cancel" onClick={() => setShowAppointmentModal(false)}>Cancel</button>
-                <button type="submit" className="btn-ap-primary" disabled={isSubmitting}>
+                <button type="button" className="btn-ap-cancel" onClick={closeBooking} disabled={isSubmitting}>Cancel</button>
+                <button type="submit" className="btn-ap-primary" disabled={isSubmitting || csvReading || showTimeDropdown || !slotReady || !timeSet.has(formData.time)}>
                   {isSubmitting ? 'Submitting Request...' : 'Submit Visit Request'}
                 </button>
               </div>
@@ -1609,7 +1660,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* JOB DETAILS MODAL - FORMAL DESIGN */}
       {showJobDetailsModal && selectedJobDetails && (
         <div className="ap-modal-overlay" onClick={() => setShowJobDetailsModal(false)}>
-          <div className="ap-job-modal-content" onClick={e => e.stopPropagation()}>
+          <div className="ap-job-modal-content" role="dialog" aria-modal="true" aria-label="Job details" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-job-modal-header-formal">
               <div className="ap-job-header-text">
                 <h2>{selectedJobDetails.title}</h2>
@@ -1632,7 +1683,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-job-stats-grid">
                 <div className="ap-stat-box">
                   <span className="ap-stat-label">Work Arrangement</span>
-                  <span className="ap-stat-val"><MapPin size={16} /> {selectedJobDetails.location_type || 'On-site'}</span>
+                  <span className="ap-stat-val"><MapPin size={16} /> {selectedJobDetails.location_type || 'Not specified'}</span>
                 </div>
                 {selectedJobDetails.location && (
                   <div className="ap-stat-box">
@@ -1644,13 +1695,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <span className="ap-stat-label">Monthly Salary</span>
                   <span className="ap-stat-val">
                     <DollarSign size={16} />
-                    {(selectedJobDetails.salary_min || selectedJobDetails.salary_max) ? (
-                      <>
-                        {selectedJobDetails.salary_min ? `₱${Number(selectedJobDetails.salary_min).toLocaleString()}` : ''}
-                        {selectedJobDetails.salary_min && selectedJobDetails.salary_max ? ' - ' : ''}
-                        {selectedJobDetails.salary_max ? `₱${Number(selectedJobDetails.salary_max).toLocaleString()}` : ''}
-                      </>
-                    ) : 'Competitive'}
+                    {salaryText(selectedJobDetails)}
                   </span>
                 </div>
               </div>
@@ -1689,42 +1734,43 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
       {/* JOB APPLICATION FORM MODAL - TOR REMOVED */}
       {showApplyModal && selectedJob && (
-        <div className="ap-modal-overlay" onClick={() => setShowApplyModal(false)}>
-          <div className="ap-modal-content" onClick={e => e.stopPropagation()}>
+        <div className="ap-modal-overlay" onClick={closeApplication}>
+          <div className="ap-modal-content" role="dialog" aria-modal="true" aria-label="Job application" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header">
               <div>
                 <h2>Apply: {selectedJob.title}</h2>
                 <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748B' }}>Please fill out the form below.</p>
               </div>
-              <button className="ap-btn-close" onClick={() => setShowApplyModal(false)} aria-label="Close modal">
+              <button className="ap-btn-close" onClick={closeApplication} disabled={submittingApplication} aria-label="Close modal">
                 <X size={20} />
               </button>
             </div>
-            {applicationError && <div className="ap-form-error" role="alert"><AlertCircle size={16}/>{applicationError}</div>}
-            <form onSubmit={submitApplication} className="ap-form">
+            {applicationError && <div className="ap-form-error" role="alert" tabIndex={-1}><AlertCircle size={16}/>{applicationError}</div>}
+            <form onSubmit={submitApplication} className="ap-form" aria-busy={submittingApplication}>
+              <fieldset className="ap-form-fields" disabled={submittingApplication}>
               <div className="ap-form-group">
-                <label>Full Name <span className="text-danger">*</span></label>
-                <input type="text" name="full_name" value={applicationForm.full_name} onChange={handleApplicationChange} placeholder="e.g. Maria Santos" required />
+                <label htmlFor="ap-application-full_name">Full Name <span className="text-danger">*</span></label>
+                <input type="text" autoComplete="name" id="ap-application-full_name" name="full_name" value={applicationForm.full_name} onChange={handleApplicationChange} placeholder="e.g. Maria Santos" required />
               </div>
 
               <div className="ap-form-row">
                 <div className="ap-form-group">
-                  <label>Email Address <span className="text-danger">*</span></label>
-                  <input type="email" name="email" value={applicationForm.email} onChange={handleApplicationChange} placeholder="e.g. maria@email.com" required />
+                  <label htmlFor="ap-application-email">Email Address <span className="text-danger">*</span></label>
+                  <input type="email" autoComplete="email" id="ap-application-email" name="email" value={applicationForm.email} onChange={handleApplicationChange} placeholder="e.g. maria@email.com" required />
                 </div>
                 <div className="ap-form-group">
-                  <label>Phone Number <span className="text-danger">*</span></label>
-                  <input type="tel" name="phone" value={applicationForm.phone} onChange={handleApplicationChange} placeholder="e.g. +63 912 345 6789" required />
+                  <label htmlFor="ap-application-phone">Phone Number <span className="text-danger">*</span></label>
+                  <input type="tel" autoComplete="tel" id="ap-application-phone" name="phone" value={applicationForm.phone} onChange={handleApplicationChange} placeholder="e.g. +63 912 345 6789" required />
                 </div>
               </div>
 
               {/* PRC License Number — only when the job requires it */}
               {applyRequiresPrc && (
                 <div className="ap-form-group">
-                  <label>PRC License Number <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-application-prc_license_no">PRC License Number <span className="text-danger">*</span></label>
                   <input
                     type="text"
-                    name="prc_license_no"
+                    id="ap-application-prc_license_no" name="prc_license_no"
                     value={applicationForm.prc_license_no}
                     onChange={handleApplicationChange}
                     placeholder="e.g. 0012345"
@@ -1737,20 +1783,20 @@ const AppointmentPage = ({ onAdminLogin }) => {
               )}
 
               <div className="ap-form-group">
-                <label>Cover Letter (Optional)</label>
-                <textarea name="cover_letter" rows="3" value={applicationForm.cover_letter} onChange={handleApplicationChange} placeholder="Introduce yourself and your clinical or instructional experience..." />
+                <label htmlFor="ap-application-cover">Cover Letter (Optional)</label>
+                <textarea id="ap-application-cover" name="cover_letter" rows="3" value={applicationForm.cover_letter} onChange={handleApplicationChange} placeholder="Introduce yourself and your clinical or instructional experience..." />
               </div>
 
               <div className="ap-form-group">
-                <label>Resume / CV <span className="text-danger">*</span></label>
+                <label htmlFor="resume-upload">Resume / CV <span className="text-danger">*</span></label>
                 <div className="ap-file-upload-box">
-                  <input type="file" id="resume-upload" accept=".pdf,application/pdf" onChange={handleResumeChange} required className="ap-file-input-hidden" />
+                  <input type="file" id="resume-upload" ref={resumeInputRef} accept=".pdf,application/pdf" onChange={handleResumeChange} className="ap-file-input-hidden" aria-label="Upload PDF resume" />
                   <label htmlFor="resume-upload" className="ap-file-upload-label">
                     <div className="ap-file-icon">
                       <Upload size={24} />
                     </div>
                     <div className="ap-file-text">
-                      {applicationForm.resume ? (
+                      {resumeReading ? <span>Checking PDF…</span> : applicationForm.resume ? (
                         <span className="ap-file-name-success"><Check size={16} /> {applicationForm.resume.name}</span>
                       ) : (
                         <span><span className="text-accent font-semibold">Click to attach file</span> from your device</span>
@@ -1759,12 +1805,14 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     <span className="ap-input-hint">Maximum size: 5 MB. PDF only.</span>
                   </label>
                 </div>
+               {applicationForm.resume && <button type="button" className="ap-remove-resume" onClick={() => {resumeGeneration.current++; setApplicationForm(prev=>({...prev,resume:null})); if(resumeInputRef.current) resumeInputRef.current.value='';}}>Remove attachment</button>}
               </div>
 
-              <label className="ap-applicant-consent"><input type="checkbox" checked={privacyAccepted} onChange={e => setPrivacyAccepted(e.target.checked)} required /> I have read the <a href="/privacy" onClick={e => e.stopPropagation()}>privacy and data handling policy</a> and understand that my application will be reviewed by HCT Academy HR.</label>
+              <label className="ap-applicant-consent"><input type="checkbox" checked={privacyAccepted} onChange={e => setPrivacyAccepted(e.target.checked)} required /> I have read the <a href="/privacy" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>privacy and data handling policy</a> and understand that my application will be reviewed by HCT Academy HR.</label>
+              </fieldset>
               <div className="ap-modal-footer">
-                <button type="button" className="btn-ap-cancel" onClick={() => setShowApplyModal(false)}>Cancel</button>
-                <button type="submit" className="btn-ap-primary" disabled={submittingApplication}>
+                <button type="button" className="btn-ap-cancel" onClick={closeApplication} disabled={submittingApplication}>Cancel</button>
+                <button type="submit" className="btn-ap-primary" disabled={submittingApplication || resumeReading}>
                   {submittingApplication ? 'Submitting Application...' : 'Submit Application'}
                 </button>
               </div>
@@ -1776,7 +1824,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* SOLID WHITE CARD MODAL FOR ALL FACILITY IMAGES */}
       {selectedFacility && (
         <div className="ap-modal-overlay" onClick={() => setSelectedFacility(null)}>
-          <div className="ap-gallery-modal" onClick={e => e.stopPropagation()}>
+          <div className="ap-gallery-modal" role="dialog" aria-modal="true" aria-label="Facility gallery" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header">
               <h2>{selectedFacility.name} Gallery</h2>
               <button className="ap-btn-close" onClick={() => setSelectedFacility(null)} aria-label="Close modal">
@@ -1787,15 +1835,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
               {(selectedFacility.images && selectedFacility.images.length > 0) ? (
                 selectedFacility.images.map((img, idx) => (
                   <div key={idx} className="ap-gallery-img-box">
-                    <img
-                      src={img}
-                      alt={`${selectedFacility.name} ${idx + 1}`}
-                      loading="lazy"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                        e.currentTarget.parentElement?.classList.add('ap-image-failed');
-                      }}
-                    />
+                    <FacilityImage src={img} alt={`${selectedFacility.name} ${idx+1}`}/>
                   </div>
                 ))
               ) : (
@@ -1811,13 +1851,13 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
        {visitConfirmation && (
          <div className="ap-modal-overlay" role="presentation" onClick={() => setVisitConfirmation(null)}>
-           <div className="ap-modal-content ap-result-modal" role="dialog" aria-modal="true" aria-label="Visit request received" onClick={e => e.stopPropagation()}>
+           <div className="ap-modal-content ap-result-modal" role="dialog" aria-modal="true" aria-label="Visit request received" tabIndex={-1} onClick={e => e.stopPropagation()}>
              <Check size={36} className="ap-result-icon" />
              <h2>Visit Request Received</h2>
              <p>Your preferred campus visit has been submitted for staff review. This is <strong>not yet an approved appointment</strong>.</p>
              {visitConfirmation.id && <div className="ap-result-row"><span>Request ID</span><strong>#{visitConfirmation.id}</strong></div>}
              <div className="ap-result-row"><span>Visitor</span><strong>{visitConfirmation.name}</strong></div>
-             <div className="ap-result-row"><span>Requested date and time</span><strong>{visitConfirmation.date} · {visitConfirmation.time} PHT</strong></div>
+             <div className="ap-result-row"><span>Requested date and time</span><strong>{visitConfirmation.date} · {formatVisitTime(visitConfirmation.time)} PHT</strong></div>
              <p className="ap-result-footnote">Please await confirmation from HCT Academy. Email delivery may be delayed or unavailable.</p>
              <button type="button" className="btn-ap-primary" onClick={() => setVisitConfirmation(null)}>Done</button>
            </div>
@@ -1825,7 +1865,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
        )}
        {applicationConfirmation && (
          <div className="ap-modal-overlay" role="presentation" onClick={() => setApplicationConfirmation(null)}>
-           <div className="ap-modal-content ap-result-modal" role="dialog" aria-modal="true" aria-label="Application received" onClick={e => e.stopPropagation()}>
+           <div className="ap-modal-content ap-result-modal" role="dialog" aria-modal="true" aria-label="Application received" tabIndex={-1} onClick={e => e.stopPropagation()}>
              <Check size={36} className="ap-result-icon" />
              <h2>Application Received</h2>
              <p>Your application for <strong>{applicationConfirmation.position}</strong> has been received for HR screening.</p>
@@ -1837,7 +1877,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
        )}
       {/* TOAST NOTIFICATION */}
       {toastMessage && (
-        <div className={`ap-toast fade-in-up ${toastMessage.isError ? 'error' : 'success'}`}>
+        <div role={toastMessage.isError ? 'alert' : 'status'} className={`ap-toast fade-in-up ${toastMessage.isError ? 'error' : 'success'}`}>
           {toastMessage.isError ? <AlertCircle size={18} /> : <Check size={18} />}
           <span>{toastMessage.message}</span>
         </div>

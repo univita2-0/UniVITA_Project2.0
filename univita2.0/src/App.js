@@ -16,21 +16,16 @@ import Schedule from './pages/Schedule';
 import SharedCalendar from './pages/SharedCalendar';
 import Payroll from './pages/Payroll';
 import PayrollMain from './pages/PayrollMain';
-import PayrollHistory from './pages/PayrollHistory';
 import PayrollSummary from './pages/PayrollSummary';
 import ReportsWorkspace from './pages/ReportsWorkspace';
-import EmployeeManagement from './pages/EmployeeManagement';
-import AccountManagement from './pages/AccountManagement';
+import EmployeeWorkspace from './pages/EmployeeWorkspace';
 import AcademicResourceManagement from './pages/AcademicResourceManagement';
-import LeaveManagement from './pages/LeaveManagement';
-import LeaveBalancesManagement from './pages/LeaveBalancesManagement';
 import EmergencyAlerts from './pages/EmergencyAlerts';
 import ComplianceReports from './pages/ComplianceReports';
-import AttendanceAppeals from './pages/AttendanceAppeals';
-import AttendanceCorrection from './pages/AttendanceCorrection';
+import EmployeeRequests from './pages/EmployeeRequests';
+import { isRequestRoute, requestRouteOptions } from './utils/employeeRequests';
 import Documents from './pages/Documents';
 import PinChangeModal from './pages/PinChangeModal';
-import PayrollHistoryModal from './pages/PayrollHistoryModal';
 import useInactivityTimer from './hooks/useInactivityTimer';
 import JobPostings from './pages/JobPostings';
 import PrivacyPolicy from './pages/PrivacyPolicy';
@@ -40,7 +35,6 @@ import { NotificationProvider } from './contexts/NotificationContext';
 
 import Settings from './pages/Settings';
 import AuditLogs from './pages/AuditLogs';
-import RoleManagement from './pages/RoleManagement';
 import SystemConfig from './pages/SystemConfig';
 import EmergencyAlertBanner from './components/EmergencyAlertBanner';
 import 'leaflet/dist/leaflet.css';
@@ -51,7 +45,6 @@ import LocationTracking from './pages/LocationTracking';
 import ManageReasons from './pages/ManageReasons';
 import ManageBLETags from './pages/ManageBLETags';
 import CompletedVisits from './pages/CompletedVisits';
-import OvertimeRequests from './pages/OvertimeRequests';
 import './App.css';
 
 // FIX 10 — RBAC helpers + role matrix now live in a shared module so
@@ -100,13 +93,14 @@ function App() {
   });
 
   const [showHistoryDetail, setShowHistoryDetail] = useState(false);
+  const [requestNavigationKey, setRequestNavigationKey] = useState(0);
 
   const [payrollToken, setPayrollToken] = useState(null);
   const [payrollLocked, setPayrollLocked] = useState(true);
 
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinAdminEmail, setPinAdminEmail] = useState('');
-  const [showPayrollHistoryModal, setShowPayrollHistoryModal] = useState(false);
+  const [payrollDestination, setPayrollDestination] = useState('payroll-main');
 
   const adminEmail = localStorage.getItem('user_email') || '';
 
@@ -143,13 +137,35 @@ function App() {
       setPayrollLocked(true);
       localStorage.removeItem('payroll_token');
       if (currentView === 'payroll-main' || currentView === 'payroll-history') {
+        setPayrollDestination(currentView);
         setCurrentView('payroll');
       }
     },
     !payrollLocked
   );
 
-  const handleLogout = () => {
+  const requestWorkspaceNavigation = (proceed) => {
+  return window.dispatchEvent(
+    new CustomEvent(
+      'univita:before-view-change',
+      {
+        cancelable: true,
+        detail: { proceed }
+      }
+    )
+  );
+};
+
+  const handleLogout = (skipGuard = false) => {
+
+  if (skipGuard !== true) {
+
+    const allowed = requestWorkspaceNavigation(
+      () => handleLogout(true)
+    );
+
+    if (!allowed) return;
+  }
     localStorage.clear();
     setIsAuthenticated(false);
     setIsLoggingIn(false);
@@ -158,17 +174,27 @@ function App() {
     setPayrollLocked(true);
   };
 
-  const handleSetView = (view) => {
-    // Reject unauthorized navigation attempts before updating application state.
-    if (!canAccessRoute(getUserRole(), view)) {
-      console.warn(`[RBAC] Navigation denied to ${String(view)}`);
-      return;
-    }
+  const handleSetView = (view, skipGuard = false) => {
+
+  if (
+    skipGuard !== true &&
+    view !== currentView
+  ) {
+    const allowed = requestWorkspaceNavigation(
+      () => handleSetView(view, true)
+    );
+
+    if (!allowed) return;
+  }
     if (view === 'payroll-main' || view === 'payroll-history') {
       if (!payrollToken) {
+        setPayrollDestination(view);
         setCurrentView('payroll');
         return;
       }
+    }
+    if (isRequestRoute(view)) {
+      setRequestNavigationKey(key => key + 1);
     }
     setCurrentView(view);
     setShowHistoryDetail(false);
@@ -178,10 +204,11 @@ function App() {
     setPayrollToken(token);
     localStorage.setItem('payroll_token', token);
     setPayrollLocked(false);
-    setCurrentView('payroll-main');
+    setCurrentView(payrollDestination);
   };
 
   const handlePayrollLock = () => {
+    setPayrollDestination(currentView === 'payroll-history' ? 'payroll-history' : 'payroll-main');
     setPayrollToken(null);
     setPayrollLocked(true);
     localStorage.removeItem('payroll_token');
@@ -194,7 +221,7 @@ function App() {
   };
 
   const openPayrollHistory = () => {
-    if (canAccessRoute(getUserRole(), 'payroll-history')) setShowPayrollHistoryModal(true);
+    handleSetView('payroll-history');
   };
 
   const getHeaderTitle = () => {
@@ -204,41 +231,44 @@ function App() {
       case 'manage-request': return { title: 'Manage Request' };
       case 'history': return { title: 'History' };
       case 'track-visitor': return { title: 'Building Visitor Tracking' };
-      case 'attendance': return { title: 'Attendance' };
-      case 'attendance-correction': return { title: 'Attendance Correction' };
-      case 'attendance-appeals': return { title: 'Attendance Appeals' };
-      case 'leave-management': return { title: 'Leave Requests' };
-      case 'schedule': return { title: 'Schedule' };
-      case 'shared-calendar': return { title: 'Calendar' };
+      case 'attendance': return { title: 'Attendance Log' };
+      case 'attendance-correction-audit':
+      case 'employee-requests':
+      case 'attendance-correction':
+      case 'attendance-appeals':
+      case 'leave-management':
+      case 'leave-balances':
+      case 'overtime-requests': return { title: 'Employee Requests' };
+      case 'schedule': return { title: 'Instructor Schedules' };
+      case 'shared-calendar': return { title: 'Shared Calendar' };
       case 'payroll': return { title: 'Payroll Security' };
-      case 'payroll-main': return { title: 'Payroll Main' };
-      case 'payroll-history': return { title: 'Payroll History' };
+      case 'payroll-main': return { title: 'Payroll Processing' };
+      case 'payroll-history': return { title: 'Payroll Records' };
       case 'payroll-summary': return { title: 'Payroll Summary' };
-      case 'reports': return { title: 'Reports Dashboard' };
+      case 'reports': return { title: 'Reports & Analytics' };
       case 'compliance-reports': return { title: 'Compliance Reports' };
-      case 'employee-management': return { title: 'Employee Information' };
-      case 'account-management': return { title: 'Account Access' };
-      case 'locations': return { title: 'Academic Resource Management' };
-      case 'courses': return { title: 'Academic Resource Management' };
-      case 'programs': return { title: 'Academic Resource Management' };
-      case 'leave-balances': return { title: 'Leave Balance' };
-      case 'emergency-alerts': return { title: 'Announcement & Alerts Management' };
-      case 'profile': return { title: 'Profile' };
+      case 'employee-management':
+      case 'account-management':
+      case 'role-management': return { title: 'Employee Management' };
+      case 'locations': return { title: 'Academic Resources' };
+      case 'courses': return { title: 'Academic Resources' };
+      case 'programs': return { title: 'Academic Resources' };
+      case 'emergency-alerts': return { title: 'Announcements' };
+      case 'profile': return { title: 'Account' };
       case 'job-postings': return { title: 'Recruitment' };
       case 'performance': return { title: 'Performance Evaluation' };
      
-      case 'settings': return { title: 'Settings' };
+      case 'settings': return { title: 'Account' };
       case 'audit-logs': return { title: 'Audit Logs' };
-      case 'role-management': return { title: 'Role Management' };
       case 'system-config': return { title: 'System Configuration' };
+      case 'manage-reasons': return { title: 'Website Content Management' };
       case 'landing-cms': return { title: 'Website Content Management' };
       case 'today-visitors': return { title: 'Today\'s Visitors' };
       case 'location-tracking': return { title: 'Location Tracking' };
-      case 'manage-reasons': return { title: 'Manage Visit Reasons' };
+      
       case 'manage-ble': return { title: 'Hardware Management' };
       case 'manage-scanners': return { title: 'Hardware Management' };
       case 'completed-visits': return { title: 'Completed Visits' };
-      case 'overtime-requests': return { title: 'Overtime Requests' };
       default: return { title: 'Dashboard' };
     }
   };
@@ -277,12 +307,18 @@ function App() {
         case 'manage-request':        return <ManageRequest />;
         case 'history':               return <BuildingVisitorTracking />;
         case 'track-visitor':         return <BuildingVisitorTracking />;
-        case 'attendance':            return <Attendance />;
+        case 'attendance':            return <Attendance key="attendance" />;
         case 'schedule':              return <Schedule />;
-        case 'attendance-correction': return <AttendanceCorrection />;
-        case 'attendance-appeals':    return <AttendanceAppeals />;
-        case 'overtime-requests':     return <OvertimeRequests />;
-        case 'leave-management':      return <LeaveManagement />;
+        // Preserve existing dashboard and notification destinations as aliases.
+        case 'employee-requests':
+        case 'attendance-correction-audit':
+        case 'attendance-correction':
+        case 'attendance-appeals':
+        case 'overtime-requests':
+        case 'leave-management':
+        case 'leave-balances': {
+          return <EmployeeRequests key={`${currentView}-${requestNavigationKey}`} {...requestRouteOptions(currentView)} />;
+        }
         case 'shared-calendar':       return <SharedCalendar />;
         case 'job-postings':          return <JobPostings />;
         case 'manage-ble':            return <ManageBLETags />;
@@ -292,31 +328,42 @@ function App() {
        
         case 'documents':             return <Documents />;
         case 'audit-logs':            return <AuditLogs />;
-        case 'role-management':       return <RoleManagement />;
-        case 'manage-reasons':        return <ManageReasons />;
+        case 'manage-reasons':
+  return (
+    <LandingPageManagement
+      key="website-reasons"
+      initialTab="reasons"
+    />
+  );
         case 'system-config':         return <SystemConfig />;
-        case 'landing-cms':           return <LandingPageManagement />;
+        case 'landing-cms':
+  return (
+    <LandingPageManagement
+      key="website-content"
+    />
+  );
         case 'today-visitors':        return <TodayVisitors />;
         case 'payroll':               return <Payroll onUnlock={handlePayrollUnlock} adminEmail={adminEmail} />;
+        case 'payroll-history':
         case 'payroll-main':
           return (
             <PayrollMain
+              initialView={currentView === 'payroll-history' ? 'records' : 'processing'}
               setView={handleSetView}
               onLock={handlePayrollLock}
               onChangePin={() => openPinModalForAdmin(adminEmail)}
               onShowHistory={openPayrollHistory}
             />
           );
-        case 'payroll-history':       return <PayrollHistory />;
         case 'payroll-summary':       return <PayrollSummary />;
         case 'reports':               return <ReportsWorkspace initialTab="analytics" />;
         case 'compliance-reports':    return <ComplianceReports />;
-        case 'employee-management':   return <EmployeeManagement onOpenPinChange={openPinModalForAdmin} />;
-        case 'account-management':    return <AccountManagement />;
+        case 'employee-management':
+        case 'account-management':
+        case 'role-management': return <EmployeeWorkspace currentView={currentView} setView={handleSetView} />;
         case 'locations':             return <AcademicResourceManagement initialTab="locations" />;
         case 'courses':               return <AcademicResourceManagement initialTab="courses" />;
         case 'programs':              return <AcademicResourceManagement initialTab="programs" />;
-        case 'leave-balances':        return <LeaveBalancesManagement />;
         case 'emergency-alerts':      return <EmergencyAlerts />;
         case 'profile':               return <Profile />;
         case 'settings':              return <Settings />;
@@ -337,6 +384,25 @@ function App() {
   if (window.location.pathname === '/privacy' || window.location.pathname === '/privacy/') {
     return <PrivacyPolicy />;
   }
+
+  // Allow public website preview without signing out
+// of the current administrative session.
+
+if (
+  new URLSearchParams(
+    window.location.search
+  ).get('public') === '1'
+) {
+  return (
+    <AppointmentPage
+      onAdminLogin={() =>
+        window.location.assign(
+          window.location.pathname
+        )
+      }
+    />
+  );
+}
 
   if (!isAuthenticated && !isLoggingIn) {
     return <AppointmentPage onAdminLogin={() => setIsLoggingIn(true)} />;
@@ -381,12 +447,6 @@ function App() {
         />
       )}
 
-      {showPayrollHistoryModal && (
-        <PayrollHistoryModal
-          show={showPayrollHistoryModal}
-          onClose={() => setShowPayrollHistoryModal(false)}
-        />
-      )}
 
       <ToastContainer
         position="top-right"

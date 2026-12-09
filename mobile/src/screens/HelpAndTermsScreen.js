@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 import React, { useState, useContext, useMemo } from 'react';
 import { ThemeContext, themeColors } from '../context/ThemeContext';
 import { 
@@ -130,7 +131,8 @@ const HELP_DATA = [
 export default function HelpAndTermsScreen() {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
-  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => makeStyles(colors, isDark, layout), [colors, isDark, layout]);
   const [expandedId, setExpandedId] = useState(null);
   const [activeTab, setActiveTab] = useState('help');
 
@@ -248,7 +250,7 @@ export default function HelpAndTermsScreen() {
   );
 }
 
-const makeStyles = (colors, isDark) => StyleSheet.create({
+const makeStyles = (colors, isDark, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isDark ? colors.background : '#F8FAFC' },
   tabContainer: { 
     flexDirection: 'row', 
@@ -291,4 +293,4 @@ const makeStyles = (colors, isDark) => StyleSheet.create({
   sectionTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 20, color: isDark ? '#FFFFFF' : '#0F172A', marginBottom: 16 },
   subHeading: { fontFamily: 'Inter_18pt-Bold', fontSize: 16, color: isDark ? '#FFFFFF' : '#0F172A', marginTop: 20, marginBottom: 8 },
   paragraph: { fontFamily: 'Inter_18pt-Regular', fontSize: 14, color: isDark ? '#94A3B8' : '#475569', lineHeight: 22, marginBottom: 12 },
-});
+}, layout, 'HelpAndTermsScreen'));

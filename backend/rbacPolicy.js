@@ -17,7 +17,6 @@ const ACTION_ROLES = Object.freeze({
   'corrections:review':       ['hr_admin'],
   'appeals:review':           ['hr_admin'],
 
-  'attendance:update':        ['hr_admin'],
 
   // HR owns personnel information; Admin owns accounts and roles.
   'employees:view':          ['admin', 'hr_admin'],

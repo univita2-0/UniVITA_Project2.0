@@ -1,15 +1,4 @@
-/* The workspace owns the outer page padding; child reports do not double it. */
-.rw-page { width:100%; min-width:0; padding:5px 10px 10px; box-sizing:border-box; color:#0F172A; font-family:Inter,system-ui,sans-serif; }
-.rw-page * { box-sizing:border-box; }
-.rw-tabs { display:flex; gap:20px; border-bottom:1px solid #E2E8F0; margin-bottom:12px; }
-.rw-tab { position:relative; min-height:39px; padding:8px 3px 11px; border:0; background:transparent; color:#64748B; font:600 12px/1.4 Inter,system-ui,sans-serif; cursor:pointer; }
-.rw-tab:hover,.rw-tab.active { color:#0B3B40; }
-.rw-tab.active:after { content:''; position:absolute; bottom:-1px; left:0; right:0; height:2px; background:#0D9488; }
-.rw-tab:focus-visible,.rw-formal-subnav button:focus-visible { outline:2px solid #0D9488; outline-offset:2px; }
-.rw-content { min-width:0; }
-.rw-content > .formal-rep-container,.rw-content > .formal-cr-container { padding:0; }
-.rw-formal-subnav { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; padding:4px; background:#fff; border:1px solid #E2E8F0; border-radius:7px; }
-.rw-formal-subnav button { border:1px solid transparent; padding:8px 12px; border-radius:5px; background:transparent; color:#64748B; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; }
-.rw-formal-subnav button.active { background:#EAF7F4; color:#0F766E; border-color:#C4E8E1; }
-@media(max-width:580px) { .rw-tabs { gap:14px; overflow-x:auto; } .rw-tab { white-space:nowrap; } }
-@media print { .rw-tabs,.rw-formal-subnav { display:none!important; } .rw-page,.rw-content { padding:0!important; margin:0!important; } }
+.rw-page{padding:1px 1px 1dvb;width:100%;min-width:0;box-sizing:border-box;color:#172b3b;font-family:inherit}.rw-page *, .rw-page *:before,.rw-page *:after{box-sizing:border-box}.rw-tabs,.rw-formal-subnav{display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:white;border:1px solid #e0e7eb;border-radius:8px;padding:4px 12px;margin:0 0 12px}.rw-tabs button,.rw-formal-subnav button{border:0;border-bottom:2px solid transparent;background:none;color:#52677a;font-size:13px;font-weight:600;min-height:36px;padding:8px 12px;cursor:pointer}.rw-tabs button.active,.rw-formal-subnav button.active{border-bottom-color:#0d9488;color:#08796f}.rw-formal-subnav button{font-size:12px}.rw-content{min-width:0}.rw-month{background:white;border:1px solid #e0e7eb;border-radius:8px;padding:12px;margin-bottom:12px}.rw-month label{display:grid;gap:5px;max-width:240px;font-size:12px;color:#52677a}.rw-month input{height:36px;padding:6px 10px;border:1px solid #dce4e8;border-radius:6px;font:inherit;color:#172b3b;background:white}@media print{.rw-tabs,.rw-formal-subnav,.rw-month{display:none!important}}
+
+/* Keep main and secondary navigation visually aligned. */
+.rw-page{display:grid;gap:12px}.rw-tabs,.rw-formal-subnav{margin:0;gap:4px;padding:4px 8px}.rw-tabs button,.rw-formal-subnav button{min-height:36px;padding:7px 12px;white-space:nowrap}.rw-tabs button:not(.active):hover,.rw-formal-subnav button:not(.active):hover{background:#f4f7f8;color:#334155}.rw-content{display:grid;gap:12px;min-width:0}.rw-month{margin:0}.rw-tabs button:focus-visible,.rw-formal-subnav button:focus-visible{outline:2px solid #0d9488;outline-offset:2px}

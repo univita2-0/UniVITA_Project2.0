@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/LeaveHistoryScreen.js
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, FlatList, TouchableOpacity, ActivityIndicator, StatusBar, Modal, RefreshControl, TextInput, Alert } from 'react-native';
@@ -96,7 +97,8 @@ export default function LeaveHistoryScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [allHistory, setAllHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -561,7 +563,7 @@ export default function LeaveHistoryScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   container: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isLight ? '#F8FAFC' : colors.background },
   header: {
@@ -726,4 +728,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   },
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   modalTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: isLight ? '#0F172A' : colors.textPrimary },
-});
+}, layout, 'LeaveHistoryScreen'));

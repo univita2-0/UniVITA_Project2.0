@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/LeaveBalancesScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback, useRef } from 'react';
 import {
@@ -31,7 +32,8 @@ export default function LeaveBalancesScreen({ navigation }) {
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
 
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
   const currentYear = useMemo(() => new Date().getFullYear(), []);
 
   const [balances, setBalances] = useState([]);
@@ -230,7 +232,7 @@ export default function LeaveBalancesScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   container: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isLight ? '#F8FAFC' : colors.background },
   topHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12 },
@@ -279,4 +281,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
 
   noteBox: { backgroundColor: isLight ? '#F0FDFA' : 'rgba(0, 137, 123, 0.1)', padding: 18, borderRadius: 20, marginTop: 20, borderWidth: 1, borderColor: isLight ? '#CCFBF1' : 'rgba(0, 137, 123, 0.3)' },
   noteText: { fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: '#0F766E', textAlign: 'center', lineHeight: 20 },
-});
+}, layout, 'LeaveBalancesScreen'));

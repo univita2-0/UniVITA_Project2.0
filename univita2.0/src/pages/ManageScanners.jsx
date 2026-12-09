@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../api';
 import { getUserRole } from '../permissions';
 import FormalModal from '../components/FormalModal';
 import './ManageScanners.css';
+import './VisitorManagement.css';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
@@ -22,6 +23,7 @@ const ManageScanners = () => {
 
   const [scanners, setScanners] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [detail,setDetail]=useState(null);
   const [loading, setLoading] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
 
@@ -134,7 +136,7 @@ const ManageScanners = () => {
   const availableRooms = newAssignedFloor === '3' ? FLOOR_3_ROOMS : FLOOR_5_ROOMS;
 
   return (
-    <div className="expert-container univita-scanner-page">
+    <div className="expert-container univita-scanner-page uv-compact-visitor uv-device-page">
       <div className="expert-header">
         <div className="expert-title-group">
           <div>
@@ -161,22 +163,16 @@ const ManageScanners = () => {
         <div className="uv-hardware-metric"><span>Fifth floor</span><strong>{scanners.filter(scanner => String(scanner.assigned_floor) === '5').length}</strong><small>Configured scanner units</small></div>
       </section>
 
-      <div className="expert-search-card">
-        <div className="expert-search-row">
-          <div className="expert-search-input-group">
-            <Search size={18} className="text-muted" />
-            <input
-              type="text"
-              placeholder="Search by Scanner ID, Room, or Floor..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="expert-clean-input"
-            />
-            {searchQuery && <button type="button" className="uv-search-clear" aria-label="Clear search" onClick={() => setSearchQuery('')}><X size={16} /></button>}
+      <div className="expert-search-card uv-workspace-toolbar uv-device-toolbar">
+        <div className="uv-toolbar-filters uv-device-filters">
+          <div className="uv-field uv-search-field"><label htmlFor="uv-scanner-search">Search</label>
+            <span className="uv-search-control"><Search size={15} aria-hidden="true" />
+              <input id="uv-scanner-search" type="search" aria-label="Search devices" placeholder="Scanner ID, room or floor" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+              {searchQuery && <button type="button" className="uv-clear-input" aria-label="Clear search" onClick={() => setSearchQuery('')}><X size={14} /></button>}
+            </span>
           </div>
-          <div className="expert-stats-badge">
-            Showing <strong>{filteredScanners.length}</strong> of {scanners.length}
-          </div>
+          <button type="button" className="uv-control-btn" onClick={fetchScanners} disabled={initialLoad}><RefreshCw size={14} /> Refresh</button>
+          <span className="uv-record-count uv-filter-count" aria-live="polite">Showing {filteredScanners.length} of {scanners.length}</span>
         </div>
       </div>
 
@@ -197,7 +193,7 @@ const ManageScanners = () => {
                   <tr>
                     <th>Scanner Hardware ID</th>
                     <th>Assigned Floor</th>
-                    <th>Assigned Room / Area</th>
+                    <th>Assigned Room / Area</th><th>Status</th><th>Last Activity</th>
                     {canWrite && <th className="text-right">Actions</th>}
                   </tr>
                 </thead>
@@ -207,23 +203,11 @@ const ManageScanners = () => {
                       <td><strong className="text-dark">{scanner.scanner_id}</strong></td>
                       <td><span className="ms-floor-badge">Floor {scanner.assigned_floor}</span></td>
                       <td><span className="font-medium text-dark">{scanner.assigned_room}</span></td>
+                      <td>{['ONLINE','OFFLINE'].includes(String(scanner.status).toUpperCase()) ? String(scanner.status).toUpperCase()==='ONLINE'?'Online':'Offline':'Unknown'}</td><td>{scanner.last_ping||'Not recorded'}</td>
                       {canWrite && (
                         <td>
                           <div className="expert-action-group right">
-                            <button
-                              className="expert-btn-icon"
-                              title="Edit Scanner"
-                              onClick={() => {
-                                setEditScannerId(scanner.id);
-                                setNewScannerId(scanner.scanner_id);
-                                setNewAssignedFloor(scanner.assigned_floor);
-                                setNewAssignedRoom(scanner.assigned_room);
-                                setShowAddModal(true);
-                              }}
-                            >
-                              Edit</button>
-                            <button className="expert-btn-icon danger" onClick={() => triggerDelete(scanner)} title="Remove Scanner">
-                              Delete</button>
+                            <button className="expert-btn-icon" onClick={()=>setDetail(scanner)}>View</button>
                           </div>
                         </td>
                       )}
@@ -249,6 +233,15 @@ const ManageScanners = () => {
         )}
       </div>
 
+      <FormalModal show={Boolean(detail)} title="Scanner Details" onClose={()=>setDetail(null)} footer={<><button className="expert-btn-secondary" onClick={()=>setDetail(null)}>Close</button>{canWrite&&detail&&<><button className="expert-btn-primary" onClick={()=>{setEditScannerId(detail.id);setNewScannerId(detail.scanner_id);setNewAssignedFloor(detail.assigned_floor);setNewAssignedRoom(detail.assigned_room);setShowAddModal(true);setDetail(null);}}>Edit</button><button className="expert-btn-secondary uv-danger-control" onClick={()=>{triggerDelete(detail);setDetail(null);}}>Remove</button></>}</>}>
+        {detail && <div className="uv-device-detail">
+          <div className="uv-detail-heading"><div><span className="uv-detail-kicker">BLE scanner</span><h4>{detail.scanner_id}</h4></div><span className={`uv-detail-status ${String(detail.status).toUpperCase() === 'ONLINE' ? 'is-positive' : 'is-neutral'}`}>{String(detail.status).toUpperCase() === 'ONLINE' ? 'Online' : String(detail.status).toUpperCase() === 'OFFLINE' ? 'Offline' : 'Unknown'}</span></div>
+          <section className="uv-detail-section"><h5>Scanner information</h5><dl className="uv-detail-grid">
+            <div><dt>Assigned floor</dt><dd>{detail.assigned_floor ? `Floor ${detail.assigned_floor}` : 'Not recorded'}</dd></div><div><dt>Assigned room / area</dt><dd>{detail.assigned_room || 'Not recorded'}</dd></div>
+            <div className="uv-detail-full"><dt>Last activity</dt><dd>{detail.last_ping || 'Not recorded'}</dd></div>
+          </dl></section>
+        </div>}
+      </FormalModal>
       {canWrite && (
         <>
           <FormalModal

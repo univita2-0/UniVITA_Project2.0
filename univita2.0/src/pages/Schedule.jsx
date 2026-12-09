@@ -1,9 +1,11 @@
+import { useFormalConfirm } from '../components/FormalConfirmModal';
+import SchedulingTimeInput from '../components/SchedulingTimeInput';
 import React, { useState, useEffect, useCallback } from 'react';
 import './Schedule.css';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-  ChevronLeft, ChevronRight, Plus, Trash2, Edit3, Calendar, ShieldAlert, Clock, MapPin
+  ChevronLeft, ChevronRight, Plus, Trash2, Calendar, ShieldAlert, Clock, MapPin
 } from 'lucide-react';
 import FormalModal from '../components/FormalModal';
 import { API_BASE } from '../api';
@@ -24,7 +26,32 @@ const formatTo12Hour = (timeStr) => {
   return `${hours}:${minutes} ${ampm}`;
 };
 
+const formatListDate = value => {
+  const raw=String(value||'').slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return value||'—';
+  const date=new Date(`${raw}T00:00:00Z`);
+  return Number.isNaN(date.getTime())?raw:date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+};
+const formatListStatus = value => String(value||'Scheduled').replace(/[_-]+/g,' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
 const Schedule = () => {
+  const { ask, confirmation } = useFormalConfirm();
+  const [mode, setMode] = useState('board');
+  const [filters, setFilters] = useState({ instructor: '', location: '', program: '', course: '' });
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [formBaseline, setFormBaseline] = useState(null);
+  const closeForm = async () => {
+    if (saving) return;
+    if (formBaseline && JSON.stringify(formData) !== JSON.stringify(formBaseline) &&
+        !(await ask({ title: 'Discard Changes', message: 'Unsaved changes will be lost.', confirmLabel: 'Discard', variant: 'danger' }))) return;
+    setShowModal(false); resetForm();
+  };
+  const closeBulk = async () => {
+    if (isUploadingBulk) return;
+    if (manualBulkRows.some(r => r.employee_id || r.date || r.program_id || r.course) &&
+        !(await ask({title:'Discard Changes',message:'Unsaved assignments will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    setShowBulkModal(false); setManualBulkRows([]);
+  };
   // ---- Role detection (Fix 10.10: use consistent 'role' key with fallback) ----
   const currentUserRole = getUserRole();
   const isHR = currentUserRole === 'hr_admin';
@@ -45,7 +72,7 @@ const Schedule = () => {
 
   const [loading, setLoading] = useState(true);
 
-  const [conflicts, setConflicts] = useState([]);
+  const [, setConflicts] = useState([]);
   const [hasConflict, setHasConflict] = useState(false);
 
   const [showDetailModal, setShowDetailModal] = useState(false);
@@ -64,10 +91,8 @@ const Schedule = () => {
     start_time: '08:00', end_time: '17:00', status: 'Scheduled'
   });
 
-  const todayStr = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  })();
+  useEffect(() => { if (showModal) setFormBaseline(formData); else setFormBaseline(null); }, [showModal]); // capture on open only
+  const todayStr = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
   const getManualDateString = (dateObj) => {
     const y = dateObj.getFullYear(),
@@ -98,7 +123,7 @@ const Schedule = () => {
   };
 
   const loadData = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError('');
     try {
       const [empRes, schedRes, locRes, courseRes, progRes] = await Promise.all([
         axios.get(`${API_BASE}/employees`, getAuthHeaders()),
@@ -125,7 +150,7 @@ const Schedule = () => {
       setCourses(courseRes.data);
       setPrograms(progRes.data || []);
     } catch (err) {
-      toast.error('Failed to load schedule data');
+      setLoadError('Unable to load schedules.'); toast.error('Unable to load schedules.');
     } finally {
       setLoading(false);
     }
@@ -133,32 +158,16 @@ const Schedule = () => {
 
   useEffect(() => { loadData(); }, [loadData]);
 
-  const checkConflict = async (userId, date, start, end, excludeId = null) => {
-    if (!userId || !date || !start || !end) {
-      setHasConflict(false);
-      setConflicts([]);
-      return;
-    }
-    try {
-      const res = await axios.get(`${API_BASE}/schedules/conflicts`, {
-        params: { user_id: userId, date, exclude_id: excludeId },
-        headers: getAuthHeaders().headers
-      });
-      const busy = res.data || [];
-      setConflicts(busy);
-      const overlap = busy.some(bsy => start < bsy.end_time.substring(0, 5) && end > bsy.start_time.substring(0, 5));
-      setHasConflict(overlap);
-      return overlap;
-    } catch (e) {
-      setHasConflict(false);
-    }
-  };
-
   useEffect(() => {
-    if (formData.user_id && formData.date && formData.start_time && formData.end_time) {
-      checkConflict(formData.user_id, formData.date, formData.start_time, formData.end_time, currentScheduleId);
-    }
-  }, [formData.user_id, formData.date, formData.start_time, formData.end_time, currentScheduleId]);
+    let current = true;
+    const {user_id,date,start_time,end_time} = formData;
+    setHasConflict(false); setConflicts([]);
+    if (!user_id || !date || !start_time || !end_time) return;
+    axios.get(`${API_BASE}/schedules/conflicts`, {params:{user_id,date,exclude_id:currentScheduleId},headers:getAuthHeaders().headers})
+      .then(res=>{if(!current)return;const busy=Array.isArray(res.data)?res.data:[];setConflicts(busy);setHasConflict(busy.some(b=>start_time<String(b.end_time).slice(0,5)&&end_time>String(b.start_time).slice(0,5)));})
+      .catch(()=>{if(current)setHasConflict(false);});
+    return ()=>{current=false;};
+  }, [formData.user_id,formData.date,formData.start_time,formData.end_time,currentScheduleId]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -176,8 +185,8 @@ const Schedule = () => {
       return;
     }
     const now = new Date();
-    const currentLocalDate = now.toLocaleDateString('en-CA');
-    const currentTimeStr = now.toTimeString().substring(0, 5);
+    const currentLocalDate = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+    const currentTimeStr = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
     const sessionDateStr = session.schedule_date ? session.schedule_date.split('T')[0] : '';
     const sessionEndTime = session.end_time ? session.end_time.substring(0, 5) : '';
 
@@ -218,7 +227,7 @@ const Schedule = () => {
       end_time: '17:00',
       status: 'Scheduled'
     });
-    setIsEditing(false);
+    setIsEditing(false); setCurrentScheduleId(null);
     setShowModal(true);
   };
 
@@ -234,7 +243,8 @@ const Schedule = () => {
   };
 
   const handleSubmit = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
+    if (saving || loadError || loading) return;
     if (!canWrite) {
       toast.error('You do not have permission to save schedules.');
       return;
@@ -254,16 +264,18 @@ const Schedule = () => {
     const isOnLeave = userSchedules.some(s => s.course === 'On Leave' || s.place === 'Remote/Leave');
 
     if (isOnLeave) return toast.error('Cannot assign a schedule. The employee is on leave on this date.');
-    if (hasConflict) return toast.warning('Time conflict – please adjust.');
+    if (hasConflict || userSchedules.some(s => s.schedule_id != null && String(s.schedule_id)!==String(currentScheduleId) && formData.start_time < String(s.end_time).slice(0,5) && formData.end_time > String(s.start_time).slice(0,5))) return toast.warning('Time conflict – please adjust.');
 
     const now = new Date();
-    const currentLocalDate = now.toLocaleDateString('en-CA');
-    const currentTimeStr = now.toTimeString().substring(0, 5);
+    const currentLocalDate = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+    const currentTimeStr = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
 
     if (formData.date < currentLocalDate) return toast.warning('Cannot schedule for a past date.');
     if (formData.date === currentLocalDate && formData.start_time < currentTimeStr) return toast.warning('Cannot schedule a start time that has already passed today.');
     if (formData.start_time >= formData.end_time) return toast.warning('End time must be after start time.');
 
+    if (!(await ask({title:isEditing?'Update Schedule':'Add Schedule',message:'Confirm this assignment.',confirmLabel:'Save'}))) return;
+    setSaving(true);
     try {
       const url = isEditing ? `${API_BASE}/schedules/${currentScheduleId}` : `${API_BASE}/schedules`;
 
@@ -285,7 +297,7 @@ const Schedule = () => {
       }
     } catch (error) {
       toast.error(error.response?.data?.message || 'Error saving schedule.');
-    }
+    } finally { setSaving(false); }
   };
 
   const openDeleteConfirm = (session) => {
@@ -294,8 +306,8 @@ const Schedule = () => {
       return;
     }
     const now = new Date();
-    const currentLocalDate = now.toLocaleDateString('en-CA');
-    const currentTimeStr = now.toTimeString().substring(0, 5);
+    const currentLocalDate = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+    const currentTimeStr = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Manila',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);
     const sessionDateStr = session.schedule_date ? session.schedule_date.split('T')[0] : '';
     const sessionEndTime = session.end_time ? session.end_time.substring(0, 5) : '';
 
@@ -390,6 +402,7 @@ const Schedule = () => {
 
     if (validRows.length === 0) return toast.warning('Please add at least one row.');
 
+    if (isUploadingBulk || !(await ask({title:'Bulk Assign',message:`Submit ${validRows.length} assignments? Invalid rows may be skipped.`,confirmLabel:'Assign'}))) return;
     setIsUploadingBulk(true);
     try {
       const res = await axios.post(`${API_BASE}/schedules/bulk`, { schedules: validRows }, getAuthHeaders());
@@ -429,7 +442,18 @@ const Schedule = () => {
   const weekStart = getManualDateString(weekDaysDates[0]);
   const weekEnd = getManualDateString(weekDaysDates[6]);
   const weekSessions = schedules.filter(item => item.schedule_date >= weekStart && item.schedule_date <= weekEnd);
-  const assignedInstructors = new Set(weekSessions.map(item => String(item.employee_id)));
+  const isLeave = s => s.schedule_id == null || s.course === 'On Leave' || s.place === 'Remote/Leave';
+  const activeIds = new Set(instructors.map(i => String(i.employee_id)));
+  const assignments = [...new Map(weekSessions.filter(s => !isLeave(s) && activeIds.has(String(s.employee_id))).map(s=>[s.schedule_id,s])).values()];
+  const assignedInstructors = new Set(assignments.map(s => String(s.employee_id)).filter(id => activeIds.has(id)));
+  const visibleInstructors = instructors.filter(i => !filters.instructor || String(i.employee_id) === filters.instructor);
+  const matches = s => (!filters.location || s.place === filters.location) &&
+    (!filters.course || s.course === filters.course) &&
+    (!filters.program || courses.some(c => c.name === s.course && String(c.program_id) === filters.program));
+  const visibleSessions = [...assignments, ...weekSessions.filter(isLeave)].filter(s => visibleInstructors.some(i => String(i.employee_id) === String(s.employee_id)) && (isLeave(s) || matches(s)));
+  const hasResourceFilter = Boolean(filters.location || filters.program || filters.course);
+  const canChange = s => !isLeave(s) && canWrite && s.schedule_date >= todayStr && !['COMPLETED','IN PROGRESS'].includes(String(s.attendance_status).toUpperCase());
+  const openDetails = sessions => {setDetailSession(sessions);setShowDetailModal(true);};
 
   return (
     <div className="sch-container">
@@ -438,8 +462,8 @@ const Schedule = () => {
           
           <p className="sch-subtitle">
             {isAdmin
-              ? 'Read-only view of instructor class schedules, locations, and course assignments.'
-              : 'Manage instructor class schedules, physical locations, and course assignments.'}
+              ? 'View instructor assignments.'
+              : 'Manage instructor assignments.'}
           </p>
         </div>
 
@@ -447,12 +471,12 @@ const Schedule = () => {
           <button type="button" className="btn-sch-outline" onClick={loadData} disabled={loading} title="Refresh schedule data">Refresh</button>
           {canWrite && (
             <>
-              <button className="btn-sch-outline" onClick={openBulkModal}>
+              <button className="btn-sch-outline" onClick={openBulkModal} disabled={loading || !!loadError}>
                 <Calendar size={16} />
                 <span>Bulk Assign</span>
               </button>
 
-              <button className="btn-sch-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+              <button className="btn-sch-primary" onClick={() => { resetForm(); setShowModal(true); }} disabled={loading || !!loadError}>
                 <Plus size={16} />
                 <span>Add Schedule</span>
               </button>
@@ -464,15 +488,15 @@ const Schedule = () => {
       
 
       <div className="sch-overview" aria-label="Schedule summary">
-        <div className="sch-overview-item"><span>Active instructors</span><strong>{instructors.length}</strong></div>
-        <div className="sch-overview-item"><span>Sessions this week</span><strong>{weekSessions.length}</strong></div>
-        <div className="sch-overview-item"><span>Instructors assigned</span><strong>{assignedInstructors.size}</strong></div>
-        <div className="sch-overview-item"><span>Current view</span><strong>Weekly roster</strong></div>
+        <div className="sch-overview-item"><span>Active Instructors</span><strong>{loadError || loading ? "—" : instructors.length}</strong></div>
+        <div className="sch-overview-item"><span>Weekly Assignments</span><strong>{loadError || loading ? "—" : assignments.length}</strong></div>
+        <div className="sch-overview-item"><span>Scheduled Instructors</span><strong>{loadError || loading ? "—" : assignedInstructors.size}</strong></div>
+        <div className="sch-overview-item"><span>Unscheduled Instructors</span><strong>{loadError || loading ? "—" : instructors.length - assignedInstructors.size}</strong></div>
       </div>
 
       <div className="sch-card">
         <div className="sch-toolbar">
-          <div className="sch-toolbar-title"><strong>Weekly Assignment Board</strong><span>Instructor-by-day schedule</span></div>
+          <div className="sch-toolbar-title"><strong>{mode === "board" ? "Weekly Assignment Board" : "Schedule List"}</strong></div>
           <div className="sch-date-nav">
             <button className="sch-nav-btn" onClick={() => {
               const prev = new Date(currentDate);
@@ -493,11 +517,28 @@ const Schedule = () => {
               <ChevronRight size={18} />
             </button>
           </div>
-          <button type="button" className="btn-sch-outline sch-today-btn" onClick={() => setCurrentDate(new Date())}>This week</button>
+          <button type="button" className="btn-sch-outline sch-today-btn" onClick={() => setCurrentDate(new Date())}>Today</button>
         </div>
 
+        <div className="sch-view-controls">
+          <div className="sch-view-tabs" role="group" aria-label="Schedule view">
+            {['board','list'].map(v => <button key={v} type="button" className={`btn-sch-outline ${mode===v?'is-active':''}`} aria-pressed={mode===v} onClick={()=>setMode(v)}>{v==='board'?'Weekly Board':'List View'}</button>)}
+          </div>
+          <div className="sch-view-filters">
+            <select className="sch-input" aria-label="Instructor" value={filters.instructor} onChange={e=>setFilters(f=>({...f,instructor:e.target.value}))}><option value="">All Instructors</option>{instructors.map(i=><option key={i.employee_id} value={i.employee_id}>{i.full_name}</option>)}</select>
+            <select className="sch-input" aria-label="Location" value={filters.location} onChange={e=>setFilters(f=>({...f,location:e.target.value}))}><option value="">All Locations</option>{schoolLocations.map(l=><option key={l.id} value={l.name}>{l.name}</option>)}</select>
+            <select className="sch-input" aria-label="Program" value={filters.program} onChange={e=>setFilters(f=>({...f,program:e.target.value,course:''}))}><option value="">All Programs</option>{programs.map(p=><option key={p.id} value={p.id}>{p.program_name}</option>)}</select>
+            <select className="sch-input" aria-label="Course" value={filters.course} onChange={e=>setFilters(f=>({...f,course:e.target.value}))}><option value="">All Courses</option>{courses.filter(c=>!filters.program||String(c.program_id)===filters.program).map(c=><option key={c.id} value={c.name}>{c.name}</option>)}</select>
+            <button className="btn-sch-outline" type="button" onClick={()=>setFilters({instructor:'',location:'',program:'',course:''})}>Clear</button>
+          </div>
+        </div>
         {loading ? (
           <div className="sch-loading-state">Loading schedules...</div>
+        ) : loadError ? <div className="sch-loading-state" role="alert">{loadError} <button className="btn-sch-outline" onClick={loadData}>Retry</button></div> : mode==='list' ? (
+          <div className="sch-table-wrapper"><table className="sch-table sch-list-table"><thead><tr>{['Instructor','Date','Time','Location','Status','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+            {visibleSessions.map((s,i)=><tr key={s.schedule_id ?? `${s.employee_id}-${s.schedule_date}-${i}`}><td><div className="sch-emp-name">{instructors.find(x=>String(x.employee_id)===String(s.employee_id))?.full_name || s.employee_id}</div><div className="sch-emp-id">{s.employee_id}</div></td><td className="sch-list-date">{formatListDate(s.schedule_date)}</td><td className="sch-list-time">{isLeave(s)?'—':`${formatTo12Hour(s.start_time)} – ${formatTo12Hour(s.end_time)}`}</td><td>{isLeave(s)?'—':s.place}</td><td><span className="sch-list-status">{isLeave(s)?'On Leave':formatListStatus(s.attendance_status)}</span></td><td><button className="btn-sch-outline" onClick={()=>openDetails([s])}>View</button></td></tr>)}
+            {!visibleSessions.length&&<tr><td colSpan="6" className="sch-loading-state">No matching assignments.</td></tr>}
+          </tbody></table></div>
         ) : (
           <div className="sch-table-wrapper">
             <table className="sch-table">
@@ -516,7 +557,7 @@ const Schedule = () => {
                 </tr>
               </thead>
               <tbody>
-                {instructors.map((inst) => (
+                {visibleInstructors.map((inst) => (
                   <tr key={inst.employee_id}>
                     <td className="sch-col-fixed">
                       <div className="sch-emp-name">{inst.full_name}</div>
@@ -525,17 +566,17 @@ const Schedule = () => {
 
                     {weekDaysDates.map((dateObj) => {
                       const colDateStr = getManualDateString(dateObj);
-                      const daySessions = schedules.filter(s =>
+                      const daySessions = visibleSessions.filter(s =>
                         String(s.employee_id).trim() === String(inst.employee_id).trim() &&
                         String(s.schedule_date || '').split('T')[0] === colDateStr
                       );
 
-                      const leaveSession = daySessions.find(s => s.course === 'On Leave' || s.place === 'Remote/Leave');
+                      const leaveSession = daySessions.find(isLeave);
 
                       if (leaveSession) {
                         return (
                           <td key={colDateStr} className="sch-cell">
-                            <div className="sch-session-block on-leave-block">
+                            <div className="sch-session-block on-leave-block" onClick={()=>openDetails(daySessions)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetails(daySessions);}}}>
                               <div className="sch-session-course">ON LEAVE</div>
                               <div className="sch-session-place">Not available</div>
                             </div>
@@ -548,9 +589,9 @@ const Schedule = () => {
                           <td key={colDateStr} className="sch-cell">
                             <div
                               className={`sch-empty-slot ${!canWrite ? 'readonly' : ''}`}
-                              onClick={() => canWrite && handleQuickAdd(inst, colDateStr)}
+                              onClick={() => canWrite && !hasResourceFilter && colDateStr >= todayStr && handleQuickAdd(inst, colDateStr)}
                             >
-                              {canWrite ? <><Plus size={14} /> Add</> : 'No Schedule'}
+                              {canWrite && !hasResourceFilter && colDateStr >= todayStr ? <><Plus size={14} /> Add</> : '—'}
                             </div>
                           </td>
                         );
@@ -565,7 +606,7 @@ const Schedule = () => {
                         <td key={colDateStr} className="sch-cell">
                           <div
                             className={`sch-session-block ${isCompleted ? 'completed' : 'active'}`}
-                            onClick={() => { setDetailSession(daySessions); setShowDetailModal(true); }}
+                            onClick={() => openDetails(daySessions)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetails(daySessions);}}}
                           >
                             {totalCount > 1 && (
                               <div className="sch-multi-badge">{totalCount}</div>
@@ -575,16 +616,10 @@ const Schedule = () => {
                               <span className="sch-session-time">
                                 {formatTo12Hour(displaySession.start_time)} – {formatTo12Hour(displaySession.end_time)}
                               </span>
-                              {canWrite && (
-                                <div className="sch-session-actions">
-                                  <Edit3 size={13} className="sch-action-icon edit" onClick={(e) => { e.stopPropagation(); handleEditClick(displaySession); }} />
-                                  <Trash2 size={13} className="sch-action-icon delete" onClick={(e) => { e.stopPropagation(); openDeleteConfirm(displaySession); }} />
-                                </div>
-                              )}
                             </div>
-                            <div className="sch-session-course">{displaySession.course || 'No Course'}</div>
+                            <div className="sch-session-course">{displaySession.place || 'Unassigned'}</div>
                             <div className="sch-session-place">
-                              {totalCount > 1 ? `${totalCount} Total Sessions` : (displaySession.place || 'No Room')}
+                              {totalCount > 1 ? `${totalCount} assignments` : ''}
                             </div>
                           </div>
                         </td>
@@ -602,13 +637,13 @@ const Schedule = () => {
       {canWrite && (
         <FormalModal
           show={showModal}
-          onClose={() => { setShowModal(false); resetForm(); }}
+          onClose={closeForm}
           title={isEditing ? 'Edit Instructor Schedule' : 'Add Instructor Schedule'}
           wide
           footer={
             <>
-              <button className="btn-sch-cancel" onClick={() => { setShowModal(false); resetForm(); }}>Cancel</button>
-              <button className="btn-sch-primary" onClick={handleSubmit} disabled={hasConflict}>
+              <button className="btn-sch-cancel" onClick={closeForm}>Cancel</button>
+              <button className="btn-sch-primary" onClick={handleSubmit} disabled={hasConflict || saving}>
                 {isEditing ? 'Update Schedule' : 'Save Schedule'}
               </button>
             </>
@@ -617,7 +652,7 @@ const Schedule = () => {
           <form className="sch-form" onSubmit={handleSubmit}>
             <div className="sch-form-group">
               <label>Select Instructor</label>
-              <select name="user_id" className="sch-input" value={formData.user_id} onChange={handleInputChange} required>
+              <select disabled={isEditing} name="user_id" className="sch-input" value={formData.user_id} onChange={handleInputChange} required>
                 <option value="">Select Instructor</option>
                 {instructors.map(inst => (
                   <option key={inst.employee_id} value={inst.employee_id}>{inst.full_name} ({inst.employee_id})</option>
@@ -665,11 +700,11 @@ const Schedule = () => {
             <div className="sch-form-row">
               <div className="sch-form-group">
                 <label>Start Time (AM/PM format)</label>
-                <input type="time" name="start_time" className="sch-input" value={formData.start_time} onChange={handleInputChange} required step="60" />
+                <SchedulingTimeInput name="start_time" className="sch-input" value={formData.start_time} onChange={handleInputChange} required label="Start Time" />
               </div>
               <div className="sch-form-group">
                 <label>End Time (AM/PM format)</label>
-                <input type="time" name="end_time" className="sch-input" value={formData.end_time} onChange={handleInputChange} required step="60" />
+                <SchedulingTimeInput name="end_time" className="sch-input" value={formData.end_time} onChange={handleInputChange} required label="End Time" />
               </div>
             </div>
 
@@ -687,15 +722,12 @@ const Schedule = () => {
       {canWrite && (
         <FormalModal
           show={showBulkModal}
-          onClose={() => {
-            setShowBulkModal(false);
-            setManualBulkRows([]);
-          }}
+          onClose={closeBulk}
           title="Bulk Assign Schedules"
           wide
           footer={
             <>
-              <button className="btn-sch-cancel" onClick={() => setShowBulkModal(false)}>Cancel</button>
+              <button className="btn-sch-cancel" onClick={closeBulk}>Cancel</button>
               <button
                 className="btn-sch-primary"
                 onClick={submitInteractiveBulk}
@@ -708,7 +740,7 @@ const Schedule = () => {
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="sch-interactive-grid-container">
-              <p className="sch-bulk-desc">Add multiple schedules using the interactive rows below. Ensure all dropdown fields are filled before submitting.</p>
+              <p className="sch-bulk-desc">Complete each assignment row.</p>
 
               <div className="sch-interactive-table-wrapper">
                 <table className="sch-interactive-table">
@@ -755,10 +787,10 @@ const Schedule = () => {
                           </select>
                         </td>
                         <td>
-                          <input type="time" className="sch-input-small" value={row.start_time} onChange={(e) => updateManualBulkRow(row.id, 'start_time', e.target.value)} />
+                          <SchedulingTimeInput className="sch-input-small" value={row.start_time} onChange={(e) => updateManualBulkRow(row.id, 'start_time', e.target.value)} label="Start Time" />
                         </td>
                         <td>
-                          <input type="time" className="sch-input-small" value={row.end_time} onChange={(e) => updateManualBulkRow(row.id, 'end_time', e.target.value)} />
+                          <SchedulingTimeInput className="sch-input-small" value={row.end_time} onChange={(e) => updateManualBulkRow(row.id, 'end_time', e.target.value)} label="End Time" />
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <button className="sch-remove-row-btn" onClick={() => removeManualBulkRow(row.id)} title="Remove row">
@@ -783,7 +815,7 @@ const Schedule = () => {
       <FormalModal
         show={showDetailModal}
         onClose={() => setShowDetailModal(false)}
-        title="Daily Schedule Overview"
+        title="Schedule Details"
         wide
         footer={<button className="btn-sch-cancel" onClick={() => setShowDetailModal(false)}>Close</button>}
       >
@@ -814,21 +846,24 @@ const Schedule = () => {
               return (
                 <div key={s.schedule_id || idx} className="sch-detail-card">
                   <div className="sch-detail-header">
-                    <h4 className="sch-detail-course">{s.course}</h4>
+                    <h4 className="sch-detail-course">{isLeave(s)?"On Leave":s.course}</h4>
                     <span className={`sch-detail-status ${statusClass}`}>
-                      {finalStatus}
+                      {isLeave(s)?"On Leave":finalStatus}
                     </span>
                   </div>
                   <div className="sch-detail-body">
+                    <div className="sch-detail-item">{instructors.find(i=>String(i.employee_id)===String(s.employee_id))?.full_name || s.employee_id} · {s.schedule_date}</div>
+                    {!isLeave(s)&&<div className="sch-detail-item">Program: {programs.find(p=>String(p.id)===String(courses.find(c=>c.name===s.course)?.program_id))?.program_name || 'Not recorded'}</div>}
                     <div className="sch-detail-item">
                       <Clock size={14} />
-                      <span>{formatTo12Hour(s.start_time)} – {formatTo12Hour(s.end_time)}</span>
+                      <span>{isLeave(s)?"Approved leave":`${formatTo12Hour(s.start_time)} – ${formatTo12Hour(s.end_time)}`}</span>
                     </div>
                     <div className="sch-detail-item">
                       <MapPin size={14} />
                       <span>{s.place || 'Unassigned'}</span>
                     </div>
                   </div>
+                  {canChange(s)&&<div className="sch-detail-actions"><button className="btn-sch-outline" onClick={()=>{handleEditClick(s);setShowDetailModal(false);}}>Edit Schedule</button><button className="btn-sch-outline" onClick={()=>{openDeleteConfirm(s);setShowDetailModal(false);}}>Remove Schedule</button></div>}
                 </div>
               );
             })
@@ -847,13 +882,14 @@ const Schedule = () => {
           footer={
             <>
               <button className="btn-sch-cancel" onClick={() => setShowDeleteConfirm(false)}>Cancel</button>
-              <button className="btn-sch-danger" onClick={confirmDelete}>Yes, Delete</button>
+              <button className="btn-sch-danger" onClick={confirmDelete}>Remove</button>
             </>
           }
         >
-          <p className="sch-confirm-text">Are you sure you want to permanently delete this schedule? This action cannot be undone.</p>
+          <p className="sch-confirm-text">Remove this assignment?</p>
         </FormalModal>
       )}
+      {confirmation}
     </div>
   );
 };

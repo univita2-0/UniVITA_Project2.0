@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/HomeScreen.js
 import React, { useState, useEffect, useCallback, useRef, useContext, useMemo } from 'react';
 import {
@@ -174,7 +175,7 @@ const getReliableAttendanceLocation = async () => {
 
 const getInitialMonthString = () => {
   const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return getTodayString().slice(0,7);
 };
 
 const parseDateOnly = (dateInput) => {
@@ -271,13 +272,15 @@ export default function HomeScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = React.useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = React.useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [currentTime, setCurrentTime] = useState(new Date());
   const [user, setUser] = useState({ id: null, name: "Employee", employeeId: "", full_name: "" });
   const [refreshing, setRefreshing] = useState(false);
   const [isNetworkOnline, setIsNetworkOnline] = useState(null);
   const [homeLoadError, setHomeLoadError] = useState('');
+  const [monitoringLabel,setMonitoringLabel]=useState('Checking location monitoring');
   useEffect(() => {
     const sub = NetInfo.addEventListener(state => {
       setIsNetworkOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
@@ -403,9 +406,9 @@ export default function HomeScreen({ navigation }) {
 
 const greeting = useMemo(() => {
   const h = parseInt(currentTimeStrPHT.split(':')[0], 10);
-  if (h < 12) return "GOOD MORNING";
-  if (h < 18) return "GOOD AFTERNOON";
-  return "GOOD EVENING";
+  if (h < 12) return "Good morning";
+  if (h < 18) return "Good afternoon";
+  return "Good evening";
 }, [currentTimeStrPHT]);
 
   const todayStr = getTodayString();
@@ -421,7 +424,7 @@ const greeting = useMemo(() => {
   return (rawSchedule || [])
     .filter(s => String(s.date).startsWith(todayStr))
     .map(s => {
-      const record = (rawHistory || []).find(r => r.schedule_id === s.id);
+      const record = (rawHistory || []).find(r => r.schedule_id != null && String(r.schedule_id) === String(s.id));
       const startMins = parseMins(s.start_time);
       const endMins = parseMins(s.end_time);
       // Shift is past its clock-out grace window entirely
@@ -647,6 +650,7 @@ let permissionObservedAt = null;
 }
 
         if (permissionFailureReason) {
+          if(!isCancelled) setMonitoringLabel(permissionFailureReason==='services_disabled'?'Location services disabled':permissionFailureReason==='permission_denied'?'Location permission denied':'Location permission not verified');
           // Report first; a native task-stop error must not prevent reporting.
           if (forceRestart) locationDisabledReportedRef.current = false;
           // Do not falsely classify an unknown permission state as disabled.
@@ -686,15 +690,17 @@ let permissionObservedAt = null;
           && Number.isFinite(measuredAt) && ageMs >= -10000 && ageMs <= 60000
           && loc?.mocked !== true;
 
+        if (!isCancelled) setMonitoringLabel(usable ? 'Sending location update' : 'Location update not verified');
         if (!isCancelled && usable) {
           const result = await sendLocationPing(
             latitude, longitude, true, todaySchedule?.place || 'Campus',
             { accuracy, timestamp: new Date(measuredAt).toISOString() }
           );
           if (result?.success) {
+            if(!isCancelled) setMonitoringLabel('Location update received');
             locationDisabledReportedRef.current = false;
             await setTrackingEnabled(true);
-          }
+          } else if(!isCancelled) { setMonitoringLabel('Location update not confirmed'); }
         }
 
         const isRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
@@ -717,6 +723,7 @@ let permissionObservedAt = null;
           }
         }
       } else {
+        if(!isCancelled) setMonitoringLabel('Monitoring inactive');
         locationDisabledReportedRef.current = false;
         const isRegistered = await TaskManager.isTaskRegisteredAsync(LOCATION_TASK_NAME);
         if (isRegistered) {
@@ -727,6 +734,7 @@ let permissionObservedAt = null;
       }
     } catch (err) {
       // A timeout or network error is not evidence that GPS was disabled.
+      if(!isCancelled) setMonitoringLabel('Location update not verified');
       console.warn('Location tracking check failed:', err?.message || err);
     } finally {
       checkInProgress = false;
@@ -1460,7 +1468,7 @@ const canClockOutNow =
   return (
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.scroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />} showsVerticalScrollIndicator={false}>
           
           <View style={styles.heroHeaderRow}>
@@ -1495,7 +1503,7 @@ const canClockOutNow =
           <View style={styles.glassBanner}>
             <View style={styles.bannerContentLeft}>
               <View style={styles.calendarIconWrapper}><Calendar size={22} color={isLight ? "#0F172A" : colors.textPrimary} strokeWidth={1.5} /></View>
-              <View><Text style={styles.bannerLabel}>TODAY'S SCHEDULE</Text><Text style={styles.bannerDateText}>{formattedDate}</Text></View>
+              <View><Text style={styles.bannerLabel}>Today's Schedule</Text><Text style={styles.bannerDateText}>{formattedDate}</Text></View>
             </View>
             <Text style={styles.bannerTimeText}>{formattedTime}</Text>
           </View>
@@ -1503,10 +1511,10 @@ const canClockOutNow =
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={styles.cardTitle}>ACTIVE SHIFT ASSIGNMENT</Text>
+                <Text style={styles.cardTitle}>Assigned Shift</Text>
                 {allTodaySchedules.length > 1 && <View style={styles.shiftBadge}><Text style={styles.shiftBadgeText}>{allTodaySchedules.length}</Text></View>}
               </View>
-              {allTodaySchedules.length > 1 && <TouchableOpacity onPress={() => setShowScheduleModal(true)}><Text style={styles.seeAllText}>See more</Text></TouchableOpacity>}
+              {allTodaySchedules.length > 1 && <TouchableOpacity onPress={() => setShowScheduleModal(true)}><Text style={styles.seeAllText}>View shifts</Text></TouchableOpacity>}
             </View>
             {todaySchedule ? (
               <View style={styles.scheduleBody}>
@@ -1550,12 +1558,12 @@ const canClockOutNow =
                       </View>
                       <View style={styles.scheduleRow}>
                         <View style={styles.iconBox}><MapPin size={16} color={isLight ? "#64748B" : colors.textSecondary} /></View>
-                        <View><Text style={styles.scheduleSubLabel}>Location / Room</Text><Text style={styles.scheduleDataText}>{todaySchedule.place}</Text></View>
+                        <View style={{flex:1,minWidth:0}}><Text style={styles.scheduleSubLabel}>Location / Room</Text><Text style={styles.scheduleDataText}>{todaySchedule.place}</Text></View>
                       </View>
                       
                       <View style={styles.scheduleRow}>
   <View style={styles.iconBox}><FileText size={16} color={isLight ? "#64748B" : colors.textSecondary} /></View>
-  <View>
+  <View style={{flex:1,minWidth:0}}>
     <Text style={styles.scheduleSubLabel}>Course / Department</Text>
     <Text style={styles.scheduleDataText}>
       {todaySchedule.course || "General Assignment"}
@@ -1570,95 +1578,27 @@ const canClockOutNow =
             ) : <View style={styles.emptyState}><Text style={styles.emptyStateText}>No active schedule assigned for today.</Text></View>}
           </View>
 
-          <View style={styles.actionContainer}>
-            <TouchableOpacity
-  style={[styles.btnPillPrimary, (!finalCanClockIn || c11ActionBusy) && styles.btnDisabled]}
-  disabled={c11ActionBusy}
-    onPress={() => {
-    if (!finalCanClockIn) {
-      if (!todaySchedule) return Alert.alert('No Schedule', 'No active shift was found for today.');
-      
-      // 🚨 NEW: Explicit Half-Day Messages
-      if (isBlockedByLeave) {
-        if (leaveDuration === 'Whole Day') {
-          return Alert.alert('On Approved Leave', 'You have an approved Whole Day leave for today. Please contact HR if you wish to cancel your leave and work.');
-        }
-        if (leaveDuration === '1st Half') {
-          return Alert.alert('On Approved Leave (1st Half)', 'You are on leave this morning. Clock-in will become available at 12:00 PM.');
-        }
-        if (leaveDuration === '2nd Half') {
-          return Alert.alert('On Approved Leave (2nd Half)', 'You are on leave this afternoon. Clock-in is only available before 12:00 PM.');
-        }
-      }
-
-      if (attendanceStatus.todayRecord?.time_in && attendanceStatus.todayRecord.time_in !== '--:--') {
-        return Alert.alert('Already Clocked In', 'You have already clocked in for this shift.');
-      }
-      return Alert.alert('Clock-In Unavailable', 'This shift is no longer open for clock-in.');
-    }
-    c11RunAttendance(handleClockIn);
-  }}
-  activeOpacity={0.85}
->
-              <Clock size={18} color={!finalCanClockIn ? (isLight ? "#94A3B8" : colors.textSecondary) : (isLight ? "#FFFFFF" : colors.buttonText)} strokeWidth={2} />
-              <Text style={[styles.btnPillPrimaryText, !finalCanClockIn && styles.btnDisabledText]}>CLOCK-IN</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-  style={[styles.btnPillOutline, (!canClockOutNow || c11ActionBusy) && styles.btnDisabledOutline]}
-  disabled={c11ActionBusy}
-  onPress={() => {
-    if (!canClockOutNow) {
-      if (isPendingCorrection) return Alert.alert('Pending Review', 'Your correction request is being reviewed by HR.');
-      if (isLeavePending)      return Alert.alert('Leave Pending', 'Your leave request for today is still pending.');
-      if (isAppealPending)     return Alert.alert('Appeal Pending', 'Your attendance appeal is being reviewed.');
-
-      switch (attendanceStatus.clockOutReason) {
-        case 'too-early':
-          return Alert.alert(
-            'Too Early',
-            `Clock-out opens at ${formatTo12H(attendanceStatus.earlyOpenStr)} ` +
-            `(${EARLY_GRACE_MINUTES} minutes before your shift ends at ${formatTo12H(todaySchedule.end_time)}).`
-          );
-        case 'grace-expired':
-          return Alert.alert(
-            'Grace Expired',
-            `The ${LATE_GRACE_MINUTES}-minute grace window ended at ${formatTo12H(attendanceStatus.graceEndStr)}. ` +
-            `Please file an Attendance Correction for this shift.`
-          );
-        case 'not-clocked-in':
-          return Alert.alert('Not Clocked In', 'You have not clocked in yet for this shift. Please clock in first.');
-        case 'already-clocked-out':
-          return Alert.alert('Already Clocked Out', 'Your clock-out has already been recorded for this shift.');
-        case 'no-schedule':
-          return Alert.alert('No Schedule', 'No active shift was found for today.');
-        default:
-          return;
-      }
-    }
-    c11RunAttendance(handleClockOut);
-  }}
-  activeOpacity={0.85}
->
-  <Clock
-    size={18}
-    color={!canClockOutNow ? (isLight ? "#94A3B8" : colors.textSecondary) : (isLight ? "#0F172A" : colors.textPrimary)}
-    strokeWidth={2}
-  />
-  <Text style={[styles.btnPillOutlineText, !canClockOutNow && styles.btnDisabledText]}>
-    {isPendingCorrection
-      ? 'PENDING REVIEW'
-      : isLeavePending
-        ? 'LEAVE PENDING'
-        : isAppealPending
-          ? 'APPEAL PENDING'
-          : attendanceStatus.clockOutReason === 'grace-expired'
-            ? 'GRACE EXPIRED'
-            : attendanceStatus.clockOutReason === 'already-clocked-out'
-              ? 'CLOCKED OUT'
-              : 'CLOCK-OUT'}
-  </Text>
-</TouchableOpacity>
+          <View style={styles.card}>
+            <View style={styles.cardHeader}><Text style={styles.cardTitle}>Attendance</Text></View>
+            <View style={{padding:14, flexDirection:'row', flexWrap:'wrap', gap:12}}>
+              {[['Clock-in', attendanceStatus.todayRecord?.time_in], ['Clock-out', attendanceStatus.todayRecord?.time_out]].map(([label,value]) => <View key={label} style={{flexGrow:1,flexBasis:110,minWidth:0}}><Text style={styles.scheduleSubLabel}>{label}</Text><Text style={styles.scheduleDataText}>{value && value !== '--:--' ? formatTo12H(value) : 'Not recorded'}</Text></View>)}
+            </View>
+            <Text style={{color:colors.textSecondary,fontSize:12,paddingHorizontal:14,paddingBottom:6}}>{monitoringLabel}</Text>
+            <Text style={{color:colors.textSecondary,fontSize:12,paddingHorizontal:14,paddingBottom:12}}>{homeLoadError ? 'Unable to verify current attendance.' : !todaySchedule ? 'No assigned shift.' : isBlockedByLeave ? 'Approved leave restricts attendance.' : finalCanClockIn ? 'Clock-in is available.' : canClockOutNow ? 'Clock-out is available.' : attendanceStatus.clockOutReason === 'too-early' ? `Clock-out opens at ${formatTo12H(attendanceStatus.earlyOpenStr)}.` : 'Review your recorded attendance or assigned shift.'}</Text>
+          </View>
+          <View style={[styles.actionContainer,{flexDirection:'column'}]}>
+            {finalCanClockIn ? <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:c11ActionBusy}} disabled={c11ActionBusy}
+              style={[styles.btnPillPrimary,c11ActionBusy&&styles.btnDisabled,{flex:0}]} onPress={()=>c11RunAttendance(handleClockIn)} activeOpacity={0.85}>
+              <Clock size={18} color={c11ActionBusy?colors.textSecondary:'#FFFFFF'}/><Text style={[styles.btnPillPrimaryText,{color:c11ActionBusy?colors.textSecondary:'#FFFFFF'}]}>{c11ActionBusy?'Recording attendance…':'Clock In'}</Text>
+            </TouchableOpacity> : canClockOutNow ? <TouchableOpacity accessibilityRole="button" accessibilityState={{disabled:c11ActionBusy}} disabled={c11ActionBusy}
+              style={[styles.btnPillPrimary,c11ActionBusy&&styles.btnDisabled,{flex:0}]} onPress={()=>c11RunAttendance(handleClockOut)} activeOpacity={0.85}>
+              <Clock size={18} color={c11ActionBusy?colors.textSecondary:'#FFFFFF'}/><Text style={[styles.btnPillPrimaryText,{color:c11ActionBusy?colors.textSecondary:'#FFFFFF'}]}>{c11ActionBusy?'Recording attendance…':'Clock Out'}</Text>
+            </TouchableOpacity> : <View accessibilityRole="text" style={{padding:14,borderRadius:10,borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface}}>
+              <Text style={{fontSize:13,fontFamily:'Inter_18pt-Bold',color:colors.textPrimary}}>{isPendingCorrection?'Correction under review':isAppealPending?'Appeal under review':isLeavePending?'Leave request pending':isBlockedByLeave?'On approved leave':!todaySchedule?'No assigned shift':attendanceStatus.clockOutReason==='already-clocked-out'?'Attendance completed':attendanceStatus.clockOutReason==='too-early'?'Shift in progress':attendanceStatus.clockOutReason==='grace-expired'?'Clock-out window closed':'Attendance not available'}</Text>
+              {attendanceStatus.clockOutReason==='too-early' && <Text style={{fontSize:12,color:colors.textSecondary,marginTop:4}}>Clock-out opens at {formatTo12H(attendanceStatus.earlyOpenStr)}.</Text>}
+              {attendanceStatus.clockOutReason==='grace-expired' && hasClockedInToday && !isPendingCorrection && <TouchableOpacity accessibilityRole="button" onPress={()=>navigation.navigate('AttendanceHistory')} style={{minHeight:48,justifyContent:'center'}}><Text style={{fontSize:13,color:colors.primary,fontFamily:'Inter_18pt-Bold'}}>Review attendance and correction options</Text></TouchableOpacity>}
+              {isBlockedByLeave && <Text style={{fontSize:12,color:colors.textSecondary,marginTop:4}}>Attendance availability follows your approved leave duration.</Text>}
+            </View>}
           </View>
 
           {(overdueMissingCount > 0 || c12Recovery.pendingReview > 0 || c12Recovery.waitingSync > 0) && (
@@ -1694,7 +1634,7 @@ const canClockOutNow =
 
           <View style={styles.sectionHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Text style={styles.sectionTitle}>Performance Overview</Text>
+              <Text style={styles.sectionTitle}>Attendance Summary</Text>
               <TouchableOpacity onPress={() => setShowMonthlyModal(true)} style={styles.eyeIconBtn} activeOpacity={0.7}><Eye size={18} color={isLight ? "#0D9488" : colors.primary} /></TouchableOpacity>
             </View>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Select attendance month" onPress={() => setShowMonthlyModal(true)} style={styles.monthCycleInput}>
@@ -1709,7 +1649,7 @@ const canClockOutNow =
             
           </ScrollView>
 
-          <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Quick Modules</Text></View>
+          <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Quick Access</Text></View>
           <View style={styles.modulesGrid}>
             <TouchableOpacity style={styles.moduleCard} onPress={() => navigation.navigate('Requests')} activeOpacity={0.8}>
               <View style={styles.moduleTopRow}><View style={styles.moduleIconWrapper}><FileText size={22} color={isLight ? "#334155" : colors.textPrimary} strokeWidth={1.5} /></View><ArrowUpRight size={18} color={isLight ? "#94A3B8" : colors.textSecondary} /></View>
@@ -1738,7 +1678,7 @@ const canClockOutNow =
           </TouchableOpacity>
         </ScrollView>
 
-        <Modal visible={showNotificationsModal} transparent animationType="fade">
+        <Modal visible={showNotificationsModal} transparent animationType="fade" onRequestClose={()=>setShowNotificationsModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.notifModal}>
               <View style={styles.schedModalHeader}>
@@ -1784,7 +1724,7 @@ const canClockOutNow =
           </View>
         </Modal>
 
-        <Modal visible={showMonthlyModal} transparent animationType="fade">
+        <Modal visible={showMonthlyModal} transparent animationType="fade" onRequestClose={()=>setShowMonthlyModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.schedModal}>
               <View style={styles.schedModalHeader}>
@@ -1816,7 +1756,7 @@ const canClockOutNow =
           </View>
         </Modal>
 
-        <Modal visible={showScheduleModal} transparent animationType="fade">
+        <Modal visible={showScheduleModal} transparent animationType="fade" onRequestClose={()=>setShowScheduleModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.schedModal}>
               <View style={styles.schedModalHeader}>
@@ -1853,7 +1793,7 @@ const canClockOutNow =
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 20, paddingBottom: 120, paddingTop: 10 },
   heroHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
@@ -1954,4 +1894,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   badgeTextSuccess: { color: '#059669', fontSize: 9, fontFamily: 'Inter_18pt-Bold' },
   badgeDanger: { backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
   badgeTextDanger: { color: '#DC2626', fontSize: 9, fontFamily: 'Inter_18pt-Bold' }
-});
+}, layout, 'HomeScreen'));

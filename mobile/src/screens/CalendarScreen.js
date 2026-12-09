@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/CalendarScreen.js
 import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
@@ -20,7 +21,8 @@ export default function CalendarScreen() {
   const isLight = !isDark;
   
   // Use React.useMemo to safely generate dynamic styles 
-  const styles = React.useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = React.useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [events, setEvents] = useState([]);
   const [holidays, setHolidays] = useState([]);
@@ -46,7 +48,7 @@ const todayStr = getPHDateString();
     { id: `ph-${year}-3`, title: "Labor Day", date: `${year}-05-01`, type: 'Holiday' },
     { id: `ph-${year}-4`, title: "Independence Day", date: `${year}-06-12`, type: 'Holiday' },
     { id: `ph-${year}-5`, title: "Ninoy Aquino Day", date: `${year}-08-21`, type: 'Holiday' },
-    { id: `ph-${year}-6`, title: "National Heroes Day", date: `${year}-08-31`, type: 'Holiday' },
+    { id: `ph-${year}-6`, title: "National Heroes Day", date: `${year}-08-${31 - ((new Date(Date.UTC(year,7,31)).getUTCDay()+6)%7)}`, type: 'Holiday' },
     { id: `ph-${year}-7`, title: "All Saints Day", date: `${year}-11-01`, type: 'Holiday' },
     { id: `ph-${year}-8`, title: "Bonifacio Day", date: `${year}-11-30`, type: 'Holiday' },
     { id: `ph-${year}-9`, title: "Immaculate Conception", date: `${year}-12-08`, type: 'Holiday' },
@@ -74,7 +76,7 @@ const todayStr = getPHDateString();
       );
       setEvents(cleanEvents.sort((a,b) => String(a.date).localeCompare(String(b.date))));
 
-      const cleanHolidays = phHolidays;
+      const cleanHolidays = phHolidays.filter(h=>!cleanEvents.some(e=>String(e.type).toLowerCase()==='holiday' && e.date.slice(0,10)===h.date && String(e.title).toLowerCase()===h.title.toLowerCase()));
       // Upcoming lists filter by date; the calendar itself retains historical events.
       setHolidays(cleanHolidays);
 
@@ -82,7 +84,7 @@ const todayStr = getPHDateString();
       
       // Dynamic thematic today marker
       marks[todayStr] = { 
-        selected: true, 
+        selected: false, 
         selectedColor: isLight ? '#0F172A' : '#FFFFFF', 
         selectedTextColor: isLight ? '#FFFFFF' : '#060913' 
       };
@@ -160,7 +162,7 @@ const todayStr = getPHDateString();
   return (
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
-      <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scroll}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />}
@@ -184,7 +186,7 @@ const todayStr = getPHDateString();
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionButton, styles.holidayButton]} onPress={() => setShowHolidaysModal(true)} activeOpacity={0.8}>
               <Star size={16} color="#EF4444" />
-              <Text style={[styles.actionButtonText, { color: '#EF4444' }]}>Philippine Holidays</Text>
+              <Text style={[styles.actionButtonText, { color: '#EF4444' }]}>Reference Holidays</Text>
             </TouchableOpacity>
           </View>
 
@@ -209,7 +211,7 @@ const todayStr = getPHDateString();
               }}
             />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap:'wrap', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 8 }}>
             <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.primary }} />
             <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Institutional events</Text>
             <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#EF4444', marginLeft: 12 }} />
@@ -224,15 +226,18 @@ const todayStr = getPHDateString();
               return items.length ? items.map((item, i) => (
                 <View key={String(item.id || i)} style={{ marginBottom: 12 }}>
                   <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary }}>{item.title || 'Untitled event'}</Text>
-                  <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{item.start_time ? `${item.start_time.slice(0,5)}${item.end_time ? ' – ' + item.end_time.slice(0,5) : ''}` : item.type === 'Holiday' ? 'Philippine holiday' : 'All day'}{item.place ? ` · ${item.place}` : ''}</Text>
+                  <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{item.start_time ? `${item.start_time.slice(0,5)}${item.end_time ? ' – ' + item.end_time.slice(0,5) : ''}` : item.type === 'Holiday' ? 'Reference holiday' : 'All day'}{item.place ? ` · ${item.place}` : ''}</Text>
                 </View>
               )) : <Text style={{ color: colors.textSecondary }}>No events scheduled for this date.</Text>;
             })()}
           </View>
+          <Text style={{fontSize:12,color:colors.textSecondary,marginBottom:12}}>Reference holidays are not a complete official yearly calendar and do not change assigned shifts.</Text>
+          <Text style={[styles.modalEventTitle,{marginTop:8}]}>Upcoming Events</Text>
+          {events.filter(e=>e.date.slice(0,10)>=todayStr).slice(0,5).map((item,i)=><View key={String(item.id||i)}>{renderEventItem({item})}</View>)}
         </ScrollView>
 
         {/* Static Modals */}
-        <Modal visible={showEventsModal} animationType="fade" transparent>
+        <Modal visible={showEventsModal} animationType="fade" transparent onRequestClose={()=>setShowEventsModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
@@ -255,17 +260,17 @@ const todayStr = getPHDateString();
           </View>
         </Modal>
 
-        <Modal visible={showHolidaysModal} animationType="fade" transparent>
+        <Modal visible={showHolidaysModal} animationType="fade" transparent onRequestClose={()=>setShowHolidaysModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Philippine Holidays</Text>
+                <Text style={styles.modalTitle}>Reference Holidays</Text>
                 <TouchableOpacity onPress={() => setShowHolidaysModal(false)} activeOpacity={0.8}>
                   <X size={24} color={isLight ? "#64748B" : colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               {holidays.length === 0 ? (
-                <Text style={styles.emptyModalText}>No upcoming holidays.</Text>
+                <Text style={styles.emptyModalText}>No upcoming reference holidays.</Text>
               ) : (
                 <FlatList
                   data={holidays.filter(h => h.date >= todayStr)}
@@ -278,7 +283,7 @@ const todayStr = getPHDateString();
           </View>
         </Modal>
 
-        <Modal visible={showDateModal} animationType="fade" transparent>
+        <Modal visible={showDateModal} animationType="fade" transparent onRequestClose={()=>setShowDateModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
@@ -303,7 +308,7 @@ const todayStr = getPHDateString();
 }
 
 // DYNAMIC STYLESHEET GENERATOR
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 22, paddingBottom: 120, paddingTop: 10 },
   
@@ -354,4 +359,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
     borderRadius: 8, alignSelf: 'flex-start',
   },
   modalHolidayBadgeText: { fontFamily: 'Inter_18pt-Bold', fontSize: 10, color: '#991B1B', letterSpacing: 0.5 },
-});
+}, layout, 'CalendarScreen'));

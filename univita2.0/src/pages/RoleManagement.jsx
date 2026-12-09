@@ -4,26 +4,25 @@ import { toast } from 'react-toastify';
 import {
   Users,
   Search,
-  ShieldCheck,
-  UserCheck,
   ChevronLeft,
   ChevronRight,
   ShieldAlert,
   X, AlertTriangle
 } from 'lucide-react';
 import { API_BASE } from '../api';
-import { getUserRole, decodeJwtPayload } from '../permissions';
+import { getUserRole, decodeJwtPayload, canAccessRoute } from '../permissions';
 import './RoleManagement.css';
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 
 // ============================================================
 // API helpers and presentation constants
 // ============================================================
 
 const ROLE_OPTIONS = [
-  { value: 'admin', label: 'Admin' },
-  { value: 'hr_admin', label: 'HR' },
-  { value: 'security', label: 'Security' },
-  { value: 'instructor', label: 'Instructor' }
+  { value: 'admin', label: 'System Administrator' },
+  { value: 'hr_admin', label: 'HR Personnel' },
+  { value: 'security', label: 'Security Personnel' },
+  { value: 'instructor', label: 'Clinical Instructor' }
 ];
 
 const getAuthHeaders = () => ({
@@ -38,12 +37,14 @@ const RoleManagement = () => {
   // Authorization context
   const currentUserRole = getUserRole();
   const isAdmin = currentUserRole === 'admin';
+  const { ask, confirmation } = useFormalConfirm();
+  const [roleDetails,setRoleDetails] = useState(null);
+  const [newRole,setNewRole] = useState('');
 
   // Directory, filter, and pagination state
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(null);
-  const [pendingRoleChange, setPendingRoleChange] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [accountTab, setAccountTab] = useState('active');
@@ -72,7 +73,7 @@ const RoleManagement = () => {
 
   // Load role directory on mount
   useEffect(() => {
-    fetchUsers();
+    if (['admin','hr_admin'].includes(currentUserRole)) fetchUsers();
   }, []);
 
   // API: retrieve accounts and pending-role personnel
@@ -94,57 +95,26 @@ const RoleManagement = () => {
     }
   };
 
-  // API: assign a predefined role (Admin only)
-  const handleRoleChange = async (userId, newRole) => {
-    if (!isAdmin) {
-      toast.error('Only System Administrators can change user roles.');
-      return;
-    }
-    if (String(userId) === String(currentUserId)) {
-      toast.error('You cannot change your own role.');
-      return;
-    }
-
-    const target = users.find(u => String(u.id) === String(userId));
-    if (!target || target.role === newRole) return;
-    if (target.employment_status !== 'active' || !['active', 'pending_role'].includes(target.account_status)) {
-      toast.error('Role changes require active employment and an active or pending-role account.');
-      return;
-    }
-    // Display a formal confirmation before changing any access privileges.
-    setPendingRoleChange({ userId, newRole, target });
+  const canAssign = target => isAdmin && target && String(target.id) !== String(currentUserId) && target.employment_status === 'active' && ['active','pending_role'].includes(target.account_status);
+  const roleName = value => ROLE_OPTIONS.find(o=>o.value===value)?.label || 'Not Assigned';
+  const openRole = target => { setRoleDetails(target); setNewRole(target.role || ''); };
+  const closeRole = async () => {
+    if (updating !== null) return;
+    if (roleDetails && newRole !== (roleDetails.role || '') && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    setRoleDetails(null);
   };
-
   const confirmRoleChange = async () => {
-    if (!pendingRoleChange || !isAdmin || updating !== null) return;
-    const { userId, newRole, target } = pendingRoleChange;
-    // Revalidate account state before executing the confirmed action.
-    const latest = users.find(u => String(u.id) === String(userId));
-    if (!latest || String(userId) === String(currentUserId) || latest.role === newRole ||
-        latest.employment_status !== 'active' ||
-        !['active', 'pending_role'].includes(latest.account_status)) {
-      setPendingRoleChange(null);
-      toast.error('This role assignment is no longer available. Refresh the directory.');
-      return;
-    }
-    setUpdating(userId);
-
+    if (!roleDetails || updating !== null || !ROLE_OPTIONS.some(o=>o.value===newRole)) return;
+    const latest = users.find(u=>String(u.id)===String(roleDetails.id));
+    if (!canAssign(latest) || latest.role===newRole) return;
+    const title = latest.role ? 'Change Role' : 'Assign Role';
+    if (!(await ask({title,message:`Assign ${roleName(newRole)}?${latest.requested_role && latest.requested_role!==newRole ? ' Differs from HR recommendation.' : ''}`,confirmLabel:latest.role?'Save':'Assign'}))) return;
+    setUpdating(latest.id);
     try {
-      const res = await axios.put(`${API_BASE}/users/${userId}/role`, { role: newRole }, getAuthHeaders());
-
-      if (res.data.success || res.status === 200) {
-        // Refresh: first role assignment also activates a pending-role account on the backend.
-        await fetchUsers();
-        setPendingRoleChange(null);
-        toast.success(`Role updated for ${target.full_name}`);
-      }
-    } catch (err) {
-      const errorMsg = err.response?.data?.message || err.response?.data?.error || 'Role update failed.';
-      toast.error(errorMsg);
-      setUsers([...users]); // Revert on failure
-    } finally {
-      setUpdating(null);
-    }
+      await axios.put(`${API_BASE}/users/${latest.id}/role`, { role:newRole }, getAuthHeaders());
+      setRoleDetails(null); await fetchUsers(); toast.success('Role updated.');
+    } catch (err) { toast.error(err.response?.data?.message || err.response?.data?.error || 'Role update failed.'); }
+    finally { setUpdating(null); }
   };
 
   // Presentation helpers and derived directory data
@@ -159,9 +129,9 @@ const RoleManagement = () => {
   };
 
   const roleTabs = [
-    { key: 'active', label: 'Active Accounts' },
-    { key: 'pending', label: 'Pending Role Assignment' },
-    { key: 'deactivated', label: 'Deactivated Accounts' }
+    { key: 'active', label: 'Active' },
+    { key: 'pending', label: 'Pending Role' },
+    { key: 'deactivated', label: 'Deactivated' }
   ];
 
   const matchesRoleTab = (user, tab) =>
@@ -179,8 +149,7 @@ const RoleManagement = () => {
     return users.filter(user => {
       const matchesSearch =
         (user.full_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (user.employee_id || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (user.email || '').toLowerCase().includes(searchTerm.toLowerCase());
+        (user.employee_id || '').toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchesRole = roleFilter ? user.role === roleFilter : true;
 
@@ -196,16 +165,7 @@ const RoleManagement = () => {
     return filteredUsers.slice(start, start + rowsPerPage);
   }, [filteredUsers, safePage, rowsPerPage]);
 
-  const roleCounts = useMemo(() => {
-    return {
-      total: users.length,
-      admin: users.filter(u => u.role === 'admin').length,
-      hr: users.filter(u => u.role === 'hr_admin').length,
-      security: users.filter(u => u.role === 'security').length,
-      instructor: users.filter(u => u.role === 'instructor').length,
-    };
-  }, [users]);
-
+  if (!['admin','hr_admin'].includes(currentUserRole)) return null;
   if (loading) {
     return (
       <div className="expert-loading">
@@ -217,12 +177,7 @@ const RoleManagement = () => {
   return (
     <div className="expert-container uv-admin-roles">
       <div className="expert-header">
-        <div className="expert-title-group">
-          <div>
-            
-            <p className="expert-subtitle">Review user roles and assign predefined access levels to eligible provisioned accounts.</p>
-          </div>
-        </div>
+        
       </div>
 
       {!isAdmin && (
@@ -233,32 +188,12 @@ const RoleManagement = () => {
       )}
 
       <div className="rep-stats-row">
-        <div className="rep-stat-box">
-          
-          <div className="rep-stat-info">
-            <div className="rep-stat-label">Personnel</div>
-            <div className="rep-stat-value">{roleCounts.total}</div>
-          </div>
-        </div>
-        <div className="rep-stat-box">
-          
-          <div className="rep-stat-info">
-            <div className="rep-stat-label">Admins & HR</div>
-            <div className="rep-stat-value">{roleCounts.admin + roleCounts.hr}</div>
-          </div>
-        </div>
-        <div className="rep-stat-box">
-         
-          <div className="rep-stat-info">
-            <div className="rep-stat-label">Instructors</div>
-            <div className="rep-stat-value">{roleCounts.instructor}</div>
-          </div>
-        </div>
+        {ROLE_OPTIONS.map(option => <div className="rep-stat-box" key={option.value}><div className="rep-stat-info"><div className="rep-stat-label">{option.label}</div><div className="rep-stat-value">{users.filter(u=>u.role===option.value && u.account_status==='active').length}</div></div></div>)}
       </div>
 
       <div className="expert-card">
         <div className="uv-admin-section-heading">
-          <span>Account directory</span>
+          <span>Active accounts by role · Directory</span>
           <span>{totalUsers} matching accounts</span>
         </div>
         <div className="rm-status-tabs" role="tablist" aria-label="Account lifecycle">
@@ -278,7 +213,7 @@ const RoleManagement = () => {
               <input
                 type="search"
                 aria-label="Search roles by employee"
-                placeholder="Search name, ID, or email"
+                placeholder="Search name or ID"
                 value={searchTerm}
                 onChange={e => { setSearchTerm(e.target.value); setCurrentPage(1); }}
                 className="expert-clean-input"
@@ -293,10 +228,7 @@ const RoleManagement = () => {
                 onChange={e => { setRoleFilter(e.target.value); setCurrentPage(1); }}
               >
                 <option value="">All Roles</option>
-                <option value="admin">Admin</option>
-                <option value="hr_admin">HR</option>
-                <option value="security">Security</option>
-                <option value="instructor">Instructor</option>
+                {ROLE_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
           </div>
@@ -307,11 +239,11 @@ const RoleManagement = () => {
             <thead>
               <tr>
                 <th>Employee ID</th>
-                <th>User Details</th>
-                <th>Requested Role</th>
-                <th>Current Role</th>
+                <th>Employee</th>
+                <th>Recommended Role</th>
+                <th>Assigned Role</th>
                 <th>Account Status</th>
-                <th className="text-right">Access Action</th>
+                <th className="text-right">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -329,7 +261,6 @@ const RoleManagement = () => {
                     <td className="font-mono text-muted">{user.employee_id}</td>
                     <td>
                       <div className="rm-emp-name">{user.full_name}</div>
-                      <div className="rm-emp-email">{user.email}</div>
                     </td>
                     <td>
                       <span className={`rm-badge ${getRoleBadgeClass(user.requested_role)}`}>
@@ -359,33 +290,7 @@ const RoleManagement = () => {
                       </span>
                     </td>
                     <td className="text-right">
-                      <div className="rm-select-wrapper">
-                        <select
-                          value={user.role || ''}
-                          onChange={e => handleRoleChange(user.id, e.target.value)}
-                          disabled={
-                            updating === user.id ||
-                            String(user.id) === String(currentUserId) ||
-                            !isAdmin ||
-                            user.employment_status !== 'active' ||
-                            !['active', 'pending_role'].includes(user.account_status)
-                          }
-                          className="rm-select"
-                          title={String(user.id) === String(currentUserId) ? "You cannot change your own role" : ""}
-                        >
-                          <option value="" disabled>Assign a role</option>
-                          {ROLE_OPTIONS.map(option => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                        {!user.role && user.requested_role && (
-                          <small className="rm-role-suggestion">
-                            HR recommends: {ROLE_OPTIONS.find(option => option.value === user.requested_role)?.label || user.requested_role}
-                          </small>
-                        )}
-                      </div>
+                      <button type="button" className="expert-page-btn" onClick={()=>openRole(user)}>View</button>
                     </td>
                   </tr>
                 ))
@@ -430,41 +335,24 @@ const RoleManagement = () => {
           </div>
         )}
       </div>
-      {pendingRoleChange && (
-        <div className="rm-confirm-overlay" onMouseDown={event => {
-          if (event.target === event.currentTarget && updating === null) setPendingRoleChange(null);
-        }}>
-          <section className="rm-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="rm-confirm-title" aria-describedby="rm-confirm-description">
-            <header className="rm-confirm-header">
-              <div>
-                <h2 id="rm-confirm-title">Confirm Role Assignment</h2>
-                <p id="rm-confirm-description">Review the access change before applying it.</p>
-              </div>
-              <button type="button" className="rm-confirm-close" aria-label="Close confirmation" disabled={updating !== null} onClick={() => setPendingRoleChange(null)}><X size={18} /></button>
-            </header>
-            <div className="rm-confirm-body">
-              <div className="rm-confirm-person">
-                <strong>{pendingRoleChange.target.full_name}</strong>
-                <span>{pendingRoleChange.target.employee_id || '—'} · {pendingRoleChange.target.email || '—'}</span>
-              </div>
-              <dl className="rm-confirm-details">
-                <div><dt>HR Recommended Role</dt><dd>{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.target.requested_role)?.label || 'Not Specified'}</dd></div>
-                <div><dt>Current Role</dt><dd>{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.target.role)?.label || 'Unassigned'}</dd></div>
-                <div><dt>New Role</dt><dd className="rm-confirm-new-role">{ROLE_OPTIONS.find(o => o.value === pendingRoleChange.newRole)?.label}</dd></div>
-              </dl>
-              {pendingRoleChange.target.requested_role && pendingRoleChange.target.requested_role !== pendingRoleChange.newRole ? (
-                <div className="rm-confirm-warning" role="status"><AlertTriangle size={17} /><span>The selected role differs from HR's recommendation. Confirm that the access level is appropriate.</span></div>
-              ) : (
-                <p className="rm-confirm-note">Confirming will apply the selected system access level. A first role assignment may activate the account.</p>
-              )}
-            </div>
-            <footer className="rm-confirm-footer">
-              <button type="button" className="rm-confirm-cancel" disabled={updating !== null} onClick={() => setPendingRoleChange(null)}>Cancel</button>
-              <button type="button" className="rm-confirm-submit" disabled={updating !== null} onClick={confirmRoleChange}>{updating !== null ? 'Applying…' : 'Confirm Assignment'}</button>
-            </footer>
-          </section>
-        </div>
-      )}
+      {roleDetails && <div className="rm-confirm-overlay" onMouseDown={event=>{if(event.target===event.currentTarget) closeRole();}}>
+        <section className="rm-confirm-dialog" role="dialog" aria-modal="true" aria-label="Role Details">
+          <header className="rm-confirm-header"><div><h2>Role Details</h2><p>{roleDetails.full_name} · {roleDetails.employee_id}</p></div><button type="button" className="rm-confirm-close" aria-label="Close" disabled={updating !== null} onClick={closeRole}><X size={18}/></button></header>
+          <div className="rm-confirm-body">
+            <dl className="rm-confirm-details"><div><dt>Recommended Role</dt><dd>{roleName(roleDetails.requested_role)}</dd></div><div><dt>Assigned Role</dt><dd>{roleName(roleDetails.role)}</dd></div><div><dt>Account Status</dt><dd>{({active:'Active',deactivated:'Deactivated',pending_role:'Pending Role'})[roleDetails.account_status] || 'Review Required'}</dd></div></dl>
+            {canAssign(roleDetails) && <label className="ew-role-field">Assign Role<select className="rm-select" value={newRole} onChange={e=>setNewRole(e.target.value)} disabled={updating !== null}><option value="" disabled>Select role</option>{ROLE_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
+            {newRole && roleDetails.requested_role && newRole!==roleDetails.requested_role && <div className="rm-confirm-warning"><AlertTriangle size={17}/><span>Selected role differs from HR recommendation.</span></div>}
+            {!canAssign(roleDetails) && <p className="rm-confirm-note">Role assignment unavailable for this account.</p>}
+            <section aria-label="Role access preview">
+              <strong>Role Access</strong>
+              {(newRole || roleDetails.role) === 'instructor' ? <p className="rm-confirm-note">Mobile instructor access; no administrative web access.</p> : <ul className="ew-access-list">{[['employee-management','Employee Records'],['account-management','Accounts'],['role-management','Roles'],['attendance','Attendance Log'],['employee-requests','Employee Requests'],['payroll-main','Payroll'],['schedule','Scheduling'],['job-postings','Recruitment'],['manage-request','Visitor Appointments'],['today-visitors','Visitor Check-In'],['track-visitor','Visitor Monitoring'],['manage-ble','Tracking Devices'],['reports','Reports'],['system-config','System Settings'],['audit-logs','Audit Logs']].filter(([path])=>canAccessRoute(newRole || roleDetails.role,path)).map(([path,label])=><li key={path}>{label}</li>)}</ul>}
+              <p className="rm-confirm-note">Web navigation preview only. Backend permissions govern actions.</p>
+            </section>
+          </div>
+          <footer className="rm-confirm-footer"><button type="button" className="rm-confirm-cancel" disabled={updating !== null} onClick={closeRole}>Close</button>{canAssign(roleDetails) && <button type="button" className="rm-confirm-submit" disabled={updating !== null || !newRole || newRole===roleDetails.role} onClick={confirmRoleChange}>{updating !== null ? 'Saving…' : roleDetails.role ? 'Save Role' : 'Assign Role'}</button>}</footer>
+        </section>
+      </div>}
+      {confirmation}
     </div>
   );
 };

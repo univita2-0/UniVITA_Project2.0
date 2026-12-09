@@ -3831,293 +3831,15 @@ async function uvSyncCorrectionPending(
 
 
 app.put(
-  '/api/attendance/update/:id',
-  authenticateToken,
-  requireAction('attendance:update'),
-  async (req, res) => {
-    if (req.user.role !== 'hr_admin') {
-      return res.status(403).json({
-        success: false,
-        message: 'HR access required.'
-      });
-    }
-
-    const id = Number(req.params.id);
-    const { time_in, time_out, status, location } = req.body || {};
-
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid attendance record ID.'
-      });
-    }
-
-    const allowedStatuses = ['present', 'late', 'absent', 'on leave'];
-
-    if (
-      status !== undefined &&
-      !allowedStatuses.includes(status)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid attendance status.'
-      });
-    }
-
-    const normalizeTime = value => {
-      if (value === null || value === '') return null;
-
-      if (
-        typeof value !== 'string' ||
-        !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value)
-      ) {
-        throw new RangeError('Invalid clock time format.');
-      }
-
-      return value.length === 5 ? `${value}:00` : value;
-    };
-
-    let connection;
-    let transactionStarted = false;
-
-    try {
-      connection = await db.promise().getConnection();
-      await connection.beginTransaction();
-      transactionStarted = true;
-
-      const [rows] = await connection.query(
-        `SELECT
-           a.*,
-           u.id AS internal_user_id
-         FROM attendance a
-         JOIN users u
-           ON u.employee_id = a.user_id
-         WHERE a.id = ?
-         FOR UPDATE`,
-        [id]
-      );
-
-      if (rows.length !== 1) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(rows.length === 0 ? 404 : 409).json({
-          success: false,
-          message: rows.length === 0
-            ? 'Attendance record not found.'
-            : 'Attendance ownership is ambiguous.'
-        });
-      }
-
-      const original = rows[0];
-
-      if (
-        await uvIsPayrollSnapshotLocked(
-          connection,
-          original.internal_user_id,
-          original.date
-        )
-      ) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(409).json({
-          success: false,
-          message:
-            'Payroll already exists for this attendance period. ' +
-            'Use an authorized payroll adjustment workflow.'
-        });
-      }
-
-      const [pending] = await connection.query(
-        `SELECT id
-         FROM attendance_corrections
-         WHERE (user_id = ? OR user_id = ?)
-           AND schedule_id = ?
-           AND DATE(attendance_date) = DATE(?)
-           AND LOWER(status) = 'pending'
-         LIMIT 1`,
-        [
-          original.internal_user_id,
-          original.user_id,
-          original.schedule_id,
-          original.date
-        ]
-      );
-
-      if (pending.length > 0) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(409).json({
-          success: false,
-          message:
-            'An attendance correction is pending for this shift. ' +
-            'Review the request before editing attendance.'
-        });
-      }
-
-      const nextIn = time_in === undefined
-        ? original.time_in
-        : normalizeTime(time_in);
-
-      const nextOut = time_out === undefined
-        ? original.time_out
-        : normalizeTime(time_out);
-
-      const nextStatus = status === undefined
-        ? original.status
-        : status;
-
-      const nextLocation = location === undefined
-        ? original.location
-        : location === null
-          ? null
-          : typeof location === 'string'
-            ? location.trim()
-            : null;
-
-      if (
-        location !== undefined &&
-        location !== null &&
-        typeof location !== 'string'
-      ) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message: 'Location must be a text value.'
-        });
-      }
-
-      if (String(nextLocation || '').length > 200) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message: 'Location must not exceed 200 characters.'
-        });
-      }
-
-      if (!nextIn && nextOut) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(400).json({
-          success: false,
-          message: 'Clock-out requires an existing clock-in.'
-        });
-      }
-
-      let totalHours = 0;
-
-      if (nextIn && nextOut) {
-        totalHours = c10AttendanceHours(nextIn, nextOut);
-
-        if (totalHours === null) {
-          await connection.rollback();
-          transactionStarted = false;
-
-          return res.status(400).json({
+    '/api/attendance/update/:id',
+    authenticateToken,
+    (req, res) => {
+        return res.status(403).json({
             success: false,
-            message:
-              'Attendance duration must be greater than zero ' +
-              'and no more than 16 hours.'
-          });
-        }
-      }
-
-      const oldValues = {
-        time_in: original.time_in,
-        time_out: original.time_out,
-        status: original.status,
-        location: original.location,
-        total_hours: original.total_hours
-      };
-
-      const newValues = {
-        time_in: nextIn,
-        time_out: nextOut,
-        status: nextStatus,
-        location: nextLocation,
-        total_hours: Number(totalHours.toFixed(2))
-      };
-
-      const [result] = await connection.query(
-        `UPDATE attendance
-         SET time_in = ?,
-             time_out = ?,
-             status = ?,
-             location = ?,
-             total_hours = ?,
-             reviewed_at = NOW(),
-             updated_at = NOW()
-         WHERE id = ?`,
-        [
-          newValues.time_in,
-          newValues.time_out,
-          newValues.status,
-          newValues.location,
-          newValues.total_hours,
-          id
-        ]
-      );
-
-      if (result.affectedRows !== 1) {
-        await connection.rollback();
-        transactionStarted = false;
-
-        return res.status(409).json({
-          success: false,
-          message: 'Attendance could not be updated.'
+            message: 'Direct attendance edits are disabled. Submit a correction or appeal.'
         });
-      }
-
-      await connection.commit();
-      transactionStarted = false;
-
-      logAction(
-        req.user.id,
-        'MANUAL_UPDATE_ATTENDANCE',
-        'attendance',
-        id,
-        req,
-        oldValues,
-        newValues
-      );
-
-      return res.json({
-        success: true,
-        message: 'Attendance updated successfully.'
-      });
-
-    } catch (error) {
-      if (connection && transactionStarted) {
-        await connection.rollback().catch(console.error);
-      }
-
-      if (error instanceof RangeError) {
-        return res.status(400).json({
-          success: false,
-          message: error.message
-        });
-      }
-
-      console.error('Attendance update error:', error);
-
-      return res.status(500).json({
-        success: false,
-        message: 'Attendance update failed.'
-      });
-
-    } finally {
-      if (connection) connection.release();
     }
-  }
 );
-
 // ============================================
 // ATTENDANCE CORRECTIONS (Secured, Validated & Timezone-Synchronized)
 // ============================================
@@ -5205,31 +4927,134 @@ targetScheduleId = schedRows[0].id;
     res.status(500).json({ success: false, error: err.message });
   }
 });
-app.get('/api/attendance-appeals/pending', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ error: 'Forbidden' });
-  }
 
-  const sql = `
-    SELECT 
-      a.*, 
-      DATE_FORMAT(a.date, '%Y-%m-%d') AS date,
-      DATE_FORMAT(a.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at,
-      DATE_FORMAT(a.submitted_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-      DATE_FORMAT(a.reviewed_at, '%Y-%m-%d %H:%i:%s') AS reviewed_at,
-      u.full_name, 
-      u.employee_id 
-    FROM attendance_appeals a 
-    JOIN users u ON (a.user_id = u.employee_id OR a.user_id = u.id) 
-    WHERE a.status = 'pending' 
-    ORDER BY a.submitted_at DESC
-  `;
+// ============================================
+// ATTENDANCE APPEALS — PENDING AND HISTORY
+// ============================================
 
-  db.query(sql, (err, results) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(results || []);
-  });
-});
+const listAttendanceAppeals = (history) => async (req, res) => {
+    try {
+        const [rows] = await db.promise().query(`
+            SELECT
+                a.*,
+
+                DATE_FORMAT(
+                    a.date,
+                    '%Y-%m-%d'
+                ) AS date,
+
+                DATE_FORMAT(
+                    a.submitted_at,
+                    '%Y-%m-%d %H:%i:%s'
+                ) AS submitted_at,
+
+                DATE_FORMAT(
+                    a.reviewed_at,
+                    '%Y-%m-%d %H:%i:%s'
+                ) AS reviewed_at,
+
+                u.full_name,
+                u.employee_id,
+                u.position_level,
+
+                review_log.user_id AS reviewed_by,
+                reviewer.full_name AS reviewer_name,
+                reviewer.employee_id AS reviewer_employee_id,
+
+                s.id AS linked_schedule_id,
+
+                DATE_FORMAT(
+                    s.date,
+                    '%Y-%m-%d'
+                ) AS schedule_date,
+
+                s.start_time AS scheduled_start,
+                s.end_time AS scheduled_end,
+                s.place AS schedule_location,
+                s.course AS schedule_course,
+
+                att.time_in AS current_clock_in,
+                att.time_out AS current_clock_out,
+                att.status AS current_attendance_status
+
+            FROM attendance_appeals a
+
+            JOIN users u
+    ON a.user_id COLLATE utf8mb4_unicode_ci
+       = u.employee_id COLLATE utf8mb4_unicode_ci
+
+            LEFT JOIN audit_logs review_log
+                ON review_log.id = (
+                    SELECT MAX(l.id)
+                    FROM audit_logs l
+                    WHERE l.target_type = 'attendance_appeal'
+                      AND l.target_id COLLATE utf8mb4_unicode_ci
+    = CAST(a.id AS CHAR CHARACTER SET utf8mb4)
+      COLLATE utf8mb4_unicode_ci
+                      AND (
+                          (
+                              a.status = 'approved'
+                              AND l.action = 'APPROVE_APPEAL'
+                          )
+                          OR
+                          (
+                              a.status = 'rejected'
+                              AND l.action = 'REJECT_APPEAL'
+                          )
+                      )
+                )
+
+            LEFT JOIN users reviewer
+                ON reviewer.id = review_log.user_id
+
+            LEFT JOIN schedules s
+    ON s.id = a.schedule_id
+    AND s.user_id COLLATE utf8mb4_unicode_ci
+        = u.employee_id COLLATE utf8mb4_unicode_ci
+    AND s.date = a.date
+
+            LEFT JOIN attendance att
+    ON att.schedule_id = s.id
+    AND att.user_id COLLATE utf8mb4_unicode_ci
+        = u.employee_id COLLATE utf8mb4_unicode_ci
+    AND att.date = a.date
+
+            WHERE ${
+                history
+                    ? "a.status IN ('approved', 'rejected', 'cancelled')"
+                    : "a.status = 'pending'"
+            }
+
+            ORDER BY
+                a.submitted_at DESC,
+                a.id DESC
+        `);
+
+        return res.json(rows || []);
+
+    } catch (error) {
+        console.error('Appeal list error:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to load appeals.'
+        });
+    }
+};
+
+app.get(
+    '/api/attendance-appeals/pending',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    listAttendanceAppeals(false)
+);
+
+app.get(
+    '/api/attendance-appeals/history',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    listAttendanceAppeals(true)
+);
 
 
 app.put('/api/attendance-appeals/:id/status', authenticateToken, requireAction('appeals:review'), async (req, res) => {
@@ -5509,31 +5334,7 @@ app.put('/api/attendance-appeals/:id/status', authenticateToken, requireAction('
 });
 
 
-app.get('/api/attendance-appeals/history', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ error: 'Forbidden' });
-  }
 
-  const sql = `
-    SELECT 
-      a.*, 
-      DATE_FORMAT(a.date, '%Y-%m-%d') AS date,
-      DATE_FORMAT(a.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at,
-      DATE_FORMAT(a.submitted_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-      DATE_FORMAT(a.reviewed_at, '%Y-%m-%d %H:%i:%s') AS reviewed_at,
-      u.full_name, 
-      u.employee_id 
-    FROM attendance_appeals a 
-    JOIN users u ON (a.user_id = u.employee_id OR a.user_id = u.id) 
-    WHERE a.status IN ('approved', 'rejected', 'cancelled') 
-    ORDER BY a.submitted_at DESC
-  `;
-
-  db.query(sql, (err, results) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(results || []);
-  });
-});
 
 
 // ============================================
@@ -5881,31 +5682,118 @@ if (existingReq.length > 0) {
   }
 });
 
-app.get('/api/leave-requests/all', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. You do not have permission.' });
-  }
+app.get(
+    '/api/leave-requests/all',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    async (req, res) => {
+        try {
+            const [rows] = await db.promise().query(`
+                SELECT
+                    lr.*,
 
-  const sql = `
-    SELECT 
-      lr.*,
-      DATE_FORMAT(lr.request_date, '%Y-%m-%d') AS request_date,
-      DATE_FORMAT(lr.submitted_at, '%Y-%m-%d %H:%i:%s') AS submitted_at,
-      DATE_FORMAT(lr.submitted_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-      DATE_FORMAT(lr.reviewed_at, '%Y-%m-%d %H:%i:%s') AS reviewed_at,
-      u.full_name, 
-      u.employee_id 
-    FROM leave_requests lr 
-    LEFT JOIN users u ON (lr.user_id = u.employee_id OR lr.user_id = u.id) 
-    WHERE lr.is_hidden = 0 
-    ORDER BY lr.request_date DESC, lr.id DESC
-  `;
+                    DATE_FORMAT(
+                        lr.request_date, '%Y-%m-%d'
+                    ) AS request_date,
 
-  db.query(sql, (err, results) => {
-    if (err) return res.status(500).json({ success: false, message: "Failed to fetch leave requests." });
-    res.json(results || []);
-  });
-});
+                    DATE_FORMAT(
+                        lr.submitted_at, '%Y-%m-%d %H:%i:%s'
+                    ) AS submitted_at,
+
+                    DATE_FORMAT(
+                        lr.submitted_at, '%Y-%m-%d %H:%i:%s'
+                    ) AS created_at,
+
+                    DATE_FORMAT(
+                        lr.reviewed_at, '%Y-%m-%d %H:%i:%s'
+                    ) AS reviewed_at,
+
+                    u.full_name,
+                    u.employee_id,
+
+                    review_log.user_id AS reviewed_by,
+                    reviewer.full_name AS reviewer_name,
+                    reviewer.employee_id AS reviewer_employee_id
+
+                FROM leave_requests lr
+
+                LEFT JOIN users u
+                    ON (
+                        lr.user_id COLLATE utf8mb4_unicode_ci
+                        = u.employee_id COLLATE utf8mb4_unicode_ci
+
+                        OR lr.user_id COLLATE utf8mb4_unicode_ci
+                        = CAST(u.id AS CHAR CHARACTER SET utf8mb4)
+                          COLLATE utf8mb4_unicode_ci
+                    )
+
+                LEFT JOIN audit_logs review_log
+                    ON review_log.id = (
+                        SELECT MAX(l.id)
+                        FROM audit_logs l
+
+                        WHERE l.target_type = 'leave_request'
+
+                        AND (
+                            (
+                                LOWER(lr.status) = 'approved'
+                                AND l.action IN (
+                                    'APPROVE_LEAVE',
+                                    'BATCH_APPROVED_LEAVE'
+                                )
+                            )
+                            OR
+                            (
+                                LOWER(lr.status) = 'rejected'
+                                AND l.action IN (
+                                    'REJECT_LEAVE',
+                                    'BATCH_REJECTED_LEAVE'
+                                )
+                            )
+                        )
+
+                        AND FIND_IN_SET(
+                            CAST(lr.id AS CHAR CHARACTER SET utf8mb4)
+                                COLLATE utf8mb4_unicode_ci,
+
+                            REPLACE(
+                                REPLACE(
+                                    REPLACE(
+                                        l.target_id,
+                                        'Batch IDs:',
+                                        ''
+                                    ),
+                                    'IDs:',
+                                    ''
+                                ),
+                                ' ',
+                                ''
+                            ) COLLATE utf8mb4_unicode_ci
+                        ) > 0
+                    )
+
+                LEFT JOIN users reviewer
+                    ON reviewer.id = review_log.user_id
+
+                WHERE lr.is_hidden = 0
+
+                ORDER BY
+                    lr.request_date DESC,
+                    lr.id DESC
+            `);
+
+            return res.json(rows || []);
+
+        } catch (error) {
+            console.error('Leave request list error:', error);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to load leave requests.'
+            });
+        }
+    }
+);
 
 // 3. Get Leave History by Identifier (Formatted with PHT Strings to Prevent UTC Shifting)
 
@@ -6401,50 +6289,12 @@ app.get('/api/leave-balances/:userId', authenticateToken, verifyOwnership, async
 });
 
 
-app.put('/api/leave-balances/:userId', authenticateToken, requireAction('leave-balances:write'), async (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden.' });
-  }
-
-  const { userId } = req.params;
-  const { leave_type_id, remaining_days, year } = req.body;
-
-  if (!leave_type_id || remaining_days === undefined || !year) {
-    return res.status(400).json({ success: false, message: "Missing required balance parameters." });
-  }
-
-  try {
-    // 🚨 FIX: Verify the leave type to block CTO bypasses
-    const [typeCheck] = await db.promise().query("SELECT name FROM leave_types WHERE id = ?", [leave_type_id]);
-    if (typeCheck.length > 0) {
-      const tName = typeCheck[0].name.toLowerCase();
-      if (tName.includes('compensatory') || tName.includes('cto')) {
-        return res.status(400).json({ 
-          success: false, 
-          message: "CTO balances must be adjusted using the CTO Ledger modal, not direct edits." 
-        });
-      }
-    }
-
-    const [userRows] = await db.promise().query(
-      "SELECT id FROM users WHERE id = ? OR employee_id = ?",
-      [userId, userId]
-    );
-
-    if (userRows.length === 0) return res.status(404).json({ success: false, message: "User not found." });
-    const internalUserId = userRows[0].id;
-
-    await db.promise().query(
-      `INSERT INTO employee_leave_balances (user_id, leave_type_id, remaining_days, year, last_updated)
-       VALUES (?, ?, ?, ?, CURDATE())
-       ON DUPLICATE KEY UPDATE remaining_days = VALUES(remaining_days), last_updated = CURDATE()`,
-      [internalUserId, leave_type_id, remaining_days, year]
-    );
-
-    res.json({ success: true, message: "Leave balance successfully updated." });
-  } catch (err) {
-    res.status(500).json({ success: false, message: "Failed to update leave balance." });
-  }
+require('./leaveCreditRoutes').registerLeaveCreditRoutes(app, {
+    db,
+    authenticateToken,
+    allowRoles,
+    requireAction,
+    getPHDateTime
 });
 
 // ============================================
@@ -6584,6 +6434,27 @@ app.get('/api/schedules', authenticateToken, allowRoles('admin','hr_admin'), (re
   });
 });
 
+app.get('/api/schedules/conflicts', authenticateToken, allowRoles('admin','hr_admin'), async (req, res) => {
+  const { user_id, date, exclude_id } = req.query;
+  if (!user_id || !date) return res.json([]);
+
+  try {
+    let sql = `SELECT id, start_time, end_time FROM schedules WHERE user_id = ? AND date = ?`;
+    const params = [user_id, date];
+    
+    if (exclude_id) {
+      sql += ` AND id != ?`;
+      params.push(exclude_id);
+    }
+    
+    const [rows] = await db.promise().query(sql, params);
+    res.json(rows || []);
+  } catch (err) {
+    console.error("Conflict check error:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/schedules/:employeeId', authenticateToken, verifyOwnership, (req, res) => {
   const phNow = getPHDateTime();
   const sql = `
@@ -6653,27 +6524,6 @@ async function hasScheduleConflict(user_id, date, start_time, end_time, excludeI
   if (excludeId) return rows.filter(r => r.id != excludeId).length > 0;
   return rows.length > 0;
 }
-
-app.get('/api/schedules/conflicts', authenticateToken, allowRoles('admin','hr_admin'), async (req, res) => {
-  const { user_id, date, exclude_id } = req.query;
-  if (!user_id || !date) return res.json([]);
-
-  try {
-    let sql = `SELECT id, start_time, end_time FROM schedules WHERE user_id = ? AND date = ?`;
-    const params = [user_id, date];
-    
-    if (exclude_id) {
-      sql += ` AND id != ?`;
-      params.push(exclude_id);
-    }
-    
-    const [rows] = await db.promise().query(sql, params);
-    res.json(rows || []);
-  } catch (err) {
-    console.error("Conflict check error:", err);
-    res.status(500).json({ error: err.message });
-  }
-});
 
 app.post('/api/schedules', authenticateToken, requireAction('schedules:write'), async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
@@ -6995,9 +6845,9 @@ app.get(
       SELECT
         p.id,
         p.month_year,
-        p.period_start,
-        p.period_end,
-        p.salary_rate,
+DATE_FORMAT(p.period_start, '%Y-%m-%d') AS period_start,
+DATE_FORMAT(p.period_end, '%Y-%m-%d') AS period_end,
+p.salary_rate,
         p.total_hours,
         p.overtime_hours,
         p.overtime_pay,
@@ -7244,7 +7094,8 @@ app.get('/api/accounts', authenticateToken, requireAction('accounts:view'), asyn
     status AS account_status,
     employment_status,
     account_expiration_date,
-    password_last_changed
+    password_last_changed,
+    must_change_password
  FROM users
  ORDER BY full_name ASC`);
     res.json(rows);
@@ -10208,10 +10059,7 @@ function parseUploadedCompanionCsv(buffer) {
   });
 }
 
-app.post(
-  '/api/appointments/book',
-  receiveOptionalCompanionCsv,
-  async (req, res) => {
+const handleAppointmentBooking = async (req, res) => {
     const {
       firstName,
       lastName,
@@ -10465,8 +10313,20 @@ app.post(
         });
       }
 
-      names.add(normalized);
+            names.add(normalized);
       companions.push(name);
+    }
+
+    // Internal group visits must have at least one companion.
+    if (
+      req.internalGroupBooking &&
+      companions.length < 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Register at least one companion for a group visit.'
+      });
     }
 
     let connection = null;
@@ -10689,6 +10549,17 @@ app.post(
       }
     }
 
+        // Record internal group registration in the audit logs.
+    if (req.internalGroupBooking) {
+      logAction(
+        req.user.id,
+        'REGISTER_GROUP_VISIT',
+        'visitor_request',
+        appointmentId,
+        req
+      );
+    }
+
     res.status(200).json({
       success: true,
       message:
@@ -10753,7 +10624,7 @@ app.post(
           );
         });
 
-    } catch (emailPreparationError) {
+     } catch (emailPreparationError) {
       console.error(
         'Appointment saved, but email preparation failed:',
         {
@@ -10762,6 +10633,24 @@ app.post(
         }
       );
     }
+};
+
+app.post(
+  '/api/appointments/book',
+  receiveOptionalCompanionCsv,
+  handleAppointmentBooking
+);
+
+
+app.post(
+  '/api/appointments/internal-group',
+  authenticateToken,
+  allowRoles('security'),
+  receiveOptionalCompanionCsv,
+  (req, res) => {
+    req.internalGroupBooking = true;
+
+    return handleAppointmentBooking(req, res);
   }
 );
 
@@ -11280,36 +11169,119 @@ const emailBody =
   return res.json({ success: true, message: 'Appointment successfully rescheduled.' });
 });
 
-app.get('/api/appointments/pending', authenticateToken, allowRoles('admin','security'), (req, res) => {
-  db.query(`SELECT
-   vr.*,
-   ad.floor AS approved_floor,
-   ad.room AS approved_room,
-   ad.host_department
- FROM visitor_requests vr
- LEFT JOIN appointment_destinations ad
-   ON ad.appointment_id = vr.id
- WHERE vr.status = 'PENDING'`, (err, results) => {
-    if (err) return res.status(500).json({ success: false, message: "Failed to fetch pending requests." });
-    res.json(results || []);
-  });
-});
+// ============================================
+// GET PENDING VISITOR APPOINTMENTS
+// ============================================
 
-app.get('/api/appointments/history', authenticateToken, allowRoles('admin','security'), (req, res) => {
-  db.query(`SELECT
-   vr.*,
-   ad.floor AS approved_floor,
-   ad.room AS approved_room,
-   ad.host_department
- FROM visitor_requests vr
- LEFT JOIN appointment_destinations ad
-   ON ad.appointment_id = vr.id
- WHERE vr.status != 'PENDING'
- ORDER BY vr.visit_date DESC`, (err, results) => {
-    if (err) return res.status(500).json({ success: false, message: "Failed to fetch history." });
-    res.json(results || []);
-  });
-});
+app.get(
+  '/api/appointments/pending',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  (req, res) => {
+
+    const sql = `
+      SELECT
+        vr.*,
+
+        DATE_FORMAT(
+          vr.visit_date,
+          '%Y-%m-%d'
+        ) AS visit_date_iso,
+
+        (
+          SELECT COUNT(*)
+          FROM appointment_visitors av
+          WHERE av.appointment_id = vr.id
+        ) AS companion_count,
+
+        ad.floor AS approved_floor,
+        ad.room AS approved_room,
+        ad.host_department
+
+      FROM visitor_requests vr
+
+      LEFT JOIN appointment_destinations ad
+        ON ad.appointment_id = vr.id
+
+      WHERE vr.status = 'PENDING'
+    `;
+
+    db.query(sql, (err, results) => {
+      if (err) {
+        console.error(
+          'Pending appointments error:',
+          err
+        );
+
+        return res.status(500).json({
+          success: false,
+          message:
+            'Failed to fetch pending requests.'
+        });
+      }
+
+      return res.json(results || []);
+    });
+  }
+);
+
+// ============================================
+// GET PROCESSED VISITOR APPOINTMENTS
+// ============================================
+
+app.get(
+  '/api/appointments/history',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  (req, res) => {
+
+    const sql = `
+      SELECT
+        vr.*,
+
+        DATE_FORMAT(
+          vr.visit_date,
+          '%Y-%m-%d'
+        ) AS visit_date_iso,
+
+        (
+          SELECT COUNT(*)
+          FROM appointment_visitors av
+          WHERE av.appointment_id = vr.id
+        ) AS companion_count,
+
+        ad.floor AS approved_floor,
+        ad.room AS approved_room,
+        ad.host_department
+
+      FROM visitor_requests vr
+
+      LEFT JOIN appointment_destinations ad
+        ON ad.appointment_id = vr.id
+
+      WHERE vr.status != 'PENDING'
+
+      ORDER BY vr.visit_date DESC
+    `;
+
+    db.query(sql, (err, results) => {
+      if (err) {
+        console.error(
+          'Appointment history error:',
+          err
+        );
+
+        return res.status(500).json({
+          success: false,
+          message:
+            'Failed to fetch history.'
+        });
+      }
+
+      return res.json(results || []);
+    });
+  }
+);
 
 app.get('/api/dashboard/summary', authenticateToken, allowRoles('admin','hr_admin','security'), async (req, res) => {
   try {
@@ -12248,83 +12220,307 @@ app.get('/api/visit-reasons', (req, res) => {
   });
 });
 
-app.post('/api/visit-reasons', authenticateToken, requireAction('system:visit-reasons'), (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. Admin access required.' });
-  }
-  
-  const { reason_text } = req.body;
-  if (!reason_text || !reason_text.trim()) {
-    return res.status(400).json({ success: false, message: "Reason text is required." });
-  }
-  
- 
-  if (reason_text.trim().length > 100) {
-    return res.status(400).json({ success: false, message: "Reason text must be 100 characters or fewer." });
-  }
-  
-  db.query("INSERT INTO visit_reasons (reason_text) VALUES (?)", [reason_text.trim()], (err, result) => {
-    if (err) {
-      console.error("Create visit reason error:", err);
-      return res.status(500).json({ success: false, message: "Failed to create visit reason." });
-    }
-    
-    logAction(req.user.id, 'CREATE_VISIT_REASON', 'visit_reason', result.insertId, req);
-    res.status(201).json({ success: true, message: "Visit reason created successfully.", id: result.insertId });
-  });
-});
+// ============================================
+// VISIT REASONS — ADMINISTRATIVE OPERATIONS
+// ============================================
 
-app.put('/api/visit-reasons/:id', authenticateToken, requireAction('system:visit-reasons'), (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. Admin access required.' });
-  }
-  
-  const { id } = req.params;
-  const { reason_text } = req.body;
-  if (!reason_text || !reason_text.trim()) {
-    return res.status(400).json({ success: false, message: "Reason text is required." });
-  }
-  
-  
-  if (reason_text.trim().length > 100) {
-    return res.status(400).json({ success: false, message: "Reason text must be 100 characters or fewer." });
-  }
-  
-  db.query("UPDATE visit_reasons SET reason_text = ? WHERE id = ?", [reason_text.trim(), id], (err, result) => {
-    if (err) {
-      console.error("Update visit reason error:", err);
-      return res.status(500).json({ success: false, message: "Failed to update visit reason." });
-    }
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ success: false, message: 'Visit reason not found.' });
-    }
-    
-    logAction(req.user.id, 'UPDATE_VISIT_REASON', 'visit_reason', id, req);
-    res.json({ success: true, message: "Visit reason updated successfully." });
-  });
-});
+function uvVisitReasonWrite(mode) {
 
-app.delete('/api/visit-reasons/:id', authenticateToken, requireAction('system:visit-reasons'), (req, res) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. Admin access required.' });
-  }
-  
-  const { id } = req.params;
-  
-  db.query("DELETE FROM visit_reasons WHERE id = ?", [id], (err, result) => {
-    if (err) {
-      console.error("Delete visit reason error:", err);
-      return res.status(500).json({ success: false, message: "Failed to delete visit reason due to dependencies." });
-    }
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ success: false, message: 'Visit reason not found.' });
-    }
-    
-    logAction(req.user.id, 'DELETE_VISIT_REASON', 'visit_reason', id, req);
-    res.json({ success: true, message: "Visit reason deleted successfully." });
-  });
-});
+  return async (req, res) => {
 
+    const id = mode === 'create'
+      ? null
+      : Number(req.params.id);
+
+    const reason =
+      typeof req.body?.reason_text === 'string'
+        ? req.body.reason_text.trim()
+        : '';
+
+    // Validate record identifier.
+
+    if (
+      mode !== 'create' &&
+      (
+        !Number.isSafeInteger(id) ||
+        id < 1
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid reason ID.'
+      });
+    }
+
+    // Validate submitted reason.
+
+    if (
+      mode !== 'delete' &&
+      (
+        !reason ||
+        reason.length > 100
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Reason must contain 1–100 characters.'
+      });
+    }
+
+    let connection;
+    let locked = false;
+    let transaction = false;
+
+    const fail = (status, message) =>
+      Object.assign(
+        new Error(message),
+        { httpStatus: status }
+      );
+
+    try {
+
+      connection =
+        await db.promise().getConnection();
+
+      // Serialize administrative reason changes
+      // to prevent overlapping duplicate inserts.
+
+      const [[lock]] = await connection.query(
+        `SELECT GET_LOCK(
+          'uv_visit_reason_registry',
+          5
+        ) AS acquired`
+      );
+
+      if (Number(lock.acquired) !== 1) {
+        throw fail(
+          503,
+          'Reason registry is busy. Retry shortly.'
+        );
+      }
+
+      locked = true;
+
+      await connection.beginTransaction();
+      transaction = true;
+
+      const [rows] = await connection.query(
+        `SELECT id, reason_text
+         FROM visit_reasons
+         FOR UPDATE`
+      );
+
+      const previous = rows.find(
+        r => Number(r.id) === id
+      );
+
+      if (
+        mode !== 'create' &&
+        !previous
+      ) {
+        throw fail(
+          404,
+          'Visit reason not found.'
+        );
+      }
+
+      // Prevent outdated edits or removals.
+
+      if (
+        mode !== 'create' &&
+        req.body?.expected !== undefined &&
+        req.body.expected !== previous.reason_text
+      ) {
+        throw fail(
+          409,
+          'Visit reason changed. Refresh and retry.'
+        );
+      }
+
+      // Prevent duplicate reason names.
+
+      if (
+        mode !== 'delete' &&
+        rows.some(r =>
+          Number(r.id) !== id &&
+          String(r.reason_text)
+            .trim()
+            .toLowerCase() ===
+          reason.toLowerCase()
+        )
+      ) {
+        throw fail(
+          409,
+          'Visit reason already exists.'
+        );
+      }
+
+      let target = id;
+      let after = null;
+
+      // ======================================
+      // CREATE VISIT REASON
+      // ======================================
+
+      if (mode === 'create') {
+
+        const [r] = await connection.query(
+          `INSERT INTO visit_reasons
+            (reason_text)
+           VALUES (?)`,
+          [reason]
+        );
+
+        target = r.insertId;
+
+        after = {
+          reason_text: reason
+        };
+
+      // ======================================
+      // UPDATE VISIT REASON
+      // ======================================
+
+      } else if (mode === 'update') {
+
+        await connection.query(
+          `UPDATE visit_reasons
+           SET reason_text = ?
+           WHERE id = ?`,
+          [reason, id]
+        );
+
+        after = {
+          reason_text: reason
+        };
+
+      // ======================================
+      // DELETE VISIT REASON
+      // ======================================
+
+      } else {
+
+        await connection.query(
+          `DELETE FROM visit_reasons
+           WHERE id = ?`,
+          [id]
+        );
+      }
+
+      // Record the actual change in Audit Logs.
+
+      await uvAdminAudit(
+        connection,
+        req,
+
+        `${mode.toUpperCase()}_VISIT_REASON`,
+
+        'visit_reason',
+        target,
+
+        previous
+          ? {
+              reason_text: previous.reason_text
+            }
+          : null,
+
+        after
+      );
+
+      await connection.commit();
+      transaction = false;
+
+      return res
+        .status(mode === 'create' ? 201 : 200)
+        .json({
+          success: true,
+          id: target,
+          message: 'Visit reason saved.'
+        });
+
+    } catch (error) {
+
+      if (transaction && connection) {
+        await connection
+          .rollback()
+          .catch(console.error);
+      }
+
+      console.error(
+        'Visit reason update failed:',
+        error
+      );
+
+      return res.status(
+        error.httpStatus ||
+        (
+          error.code === 'ER_ROW_IS_REFERENCED_2' ||
+          error.code === 'ER_DUP_ENTRY'
+            ? 409
+            : 500
+        )
+      ).json({
+        success: false,
+
+        message: error.httpStatus
+          ? error.message
+          : 'Unable to modify visit reason. Check its dependencies.'
+      });
+
+    } finally {
+
+      if (connection) {
+
+        if (locked) {
+
+          try {
+
+            await connection.query(
+              `SELECT RELEASE_LOCK(
+                'uv_visit_reason_registry'
+              )`
+            );
+
+          } catch (e) {
+
+            connection.destroy();
+            connection = null;
+          }
+        }
+
+        if (connection) {
+          connection.release();
+        }
+      }
+    }
+  };
+}
+
+// ============================================
+// REGISTER VISIT REASON ROUTES
+// ============================================
+
+app.post(
+  '/api/visit-reasons',
+  authenticateToken,
+  requireAction('system:visit-reasons'),
+  uvVisitReasonWrite('create')
+);
+
+app.put(
+  '/api/visit-reasons/:id',
+  authenticateToken,
+  requireAction('system:visit-reasons'),
+  uvVisitReasonWrite('update')
+);
+
+app.delete(
+  '/api/visit-reasons/:id',
+  authenticateToken,
+  requireAction('system:visit-reasons'),
+  uvVisitReasonWrite('delete')
+);
 
 db.query("SHOW COLUMNS FROM emergency_alerts LIKE 'created_by'", (err, result) => {
   if (!err && result.length === 0) {
@@ -12340,7 +12536,27 @@ app.post('/api/emergency-alerts', authenticateToken, async (req, res) => {
     return res.status(403).json({ success: false, message: 'Forbidden. Admin or HR access required.' });
   }
 
-  const { title, message, severity, target_roles } = req.body;
+  const {
+    title,
+    message,
+    severity,
+    target_roles,
+    expires_at_epoch = null
+} = req.body;
+
+if (
+    expires_at_epoch !== null &&
+    (
+        !Number.isSafeInteger(expires_at_epoch) ||
+        expires_at_epoch <= Math.floor(Date.now() / 1000) ||
+        expires_at_epoch > 2147483647
+    )
+) {
+    return res.status(400).json({
+        success: false,
+        message: 'Invalid expiration date or time.'
+    });
+}
 
   // 1. Presence
   if (!title || !message || !severity) {
@@ -12388,11 +12604,25 @@ app.post('/api/emergency-alerts', authenticateToken, async (req, res) => {
   const targetRolesJson = JSON.stringify(uniqueRoles);
 
   try {
-    // ✅ FIX: Save created_by to track the sender
     const [result] = await db.promise().query(
-      "INSERT INTO emergency_alerts (title, message, severity, target_roles, created_by) VALUES (?, ?, ?, ?, ?)",
-      [cleanTitle, cleanMessage, severity, targetRolesJson, req.user.id]
-    );
+    `INSERT INTO emergency_alerts (
+        title,
+        message,
+        severity,
+        target_roles,
+        created_by,
+        expires_at
+    )
+    VALUES (?, ?, ?, ?, ?, FROM_UNIXTIME(?))`,
+    [
+        cleanTitle,
+        cleanMessage,
+        severity,
+        targetRolesJson,
+        req.user.id,
+        expires_at_epoch
+    ]
+);
     const alertId = result.insertId;
 
     const rolePlaceholders = uniqueRoles.map(() => '?').join(',');
@@ -12799,15 +13029,204 @@ app.post('/api/emergency-alerts/:id/read', authenticateToken, async (req, res) =
   }
 });
 
+// ============================================
+// ANNOUNCEMENTS — MANAGEMENT LIST
+// ============================================
 
+app.get(
+    '/api/emergency-alerts',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    async (req, res) => {
+        try {
+            const [rows] = await db.promise().query(`
+                SELECT
+                    ea.*,
 
-app.get('/api/emergency-alerts', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') return res.status(403).json({ error: 'Forbidden' });
-  db.query("SELECT * FROM emergency_alerts ORDER BY sent_at DESC", (err, results) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(results);
-  });
-});
+                    UNIX_TIMESTAMP(ea.sent_at)
+                        AS sent_epoch,
+
+                    UNIX_TIMESTAMP(ea.expires_at)
+                        AS expires_epoch,
+
+                    publisher.full_name
+                        AS publisher_name,
+
+                    publisher.employee_id
+                        AS publisher_employee_id,
+
+                    COALESCE(receipts.recipient_count, 0)
+                        AS recipient_count,
+
+                    COALESCE(receipts.acknowledged_count, 0)
+                        AS acknowledged_count,
+
+                    withdrawer.full_name
+                        AS withdrawn_by_name,
+
+                    UNIX_TIMESTAMP(w.created_at)
+                        AS withdrawn_epoch
+
+                FROM emergency_alerts ea
+
+                LEFT JOIN users publisher
+                    ON publisher.id = ea.created_by
+
+                LEFT JOIN (
+                    SELECT
+                        alert_id,
+                        COUNT(*) AS recipient_count,
+                        COUNT(read_at) AS acknowledged_count
+
+                    FROM alert_receipts
+                    GROUP BY alert_id
+
+                ) receipts
+                    ON receipts.alert_id = ea.id
+
+                LEFT JOIN audit_logs w
+                    ON w.id = (
+                        SELECT MAX(l.id)
+                        FROM audit_logs l
+
+                        WHERE l.target_type = 'emergency_alert'
+                          AND l.action = 'WITHDRAW_ALERT'
+
+                          AND l.target_id
+                              COLLATE utf8mb4_unicode_ci
+                              =
+                              CAST(
+                                  ea.id AS CHAR
+                                  CHARACTER SET utf8mb4
+                              )
+                              COLLATE utf8mb4_unicode_ci
+                    )
+
+                LEFT JOIN users withdrawer
+                    ON withdrawer.id = w.user_id
+
+                ORDER BY ea.sent_at DESC, ea.id DESC
+            `);
+
+            return res.json(rows || []);
+
+        } catch (error) {
+            console.error('Announcement list error:', error);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to load announcements.'
+            });
+        }
+    }
+);
+
+// ============================================
+// ANNOUNCEMENTS — WITHDRAW
+// ============================================
+
+app.put(
+    '/api/emergency-alerts/:id/withdraw',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    async (req, res) => {
+        const id = Number(req.params.id);
+
+        if (!Number.isSafeInteger(id) || id <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid announcement ID.'
+            });
+        }
+
+        let connection;
+
+        try {
+            connection = await db.promise().getConnection();
+
+            await connection.beginTransaction();
+
+            const [result] = await connection.query(`
+                UPDATE emergency_alerts
+
+                SET is_active = 0
+
+                WHERE id = ?
+                  AND is_active = 1
+                  AND (
+                      expires_at IS NULL
+                      OR expires_at > NOW()
+                  )
+            `, [id]);
+
+            if (!result.affectedRows) {
+                await connection.rollback();
+
+                return res.status(409).json({
+                    success: false,
+                    message: 'Announcement is no longer active.'
+                });
+            }
+
+            await connection.query(`
+                INSERT INTO audit_logs (
+                    user_id,
+                    action,
+                    target_type,
+                    target_id,
+                    old_value,
+                    new_value,
+                    ip_address,
+                    user_agent
+                )
+                VALUES (
+                    ?,
+                    'WITHDRAW_ALERT',
+                    'emergency_alert',
+                    ?,
+                    ?,
+                    ?,
+                    ?,
+                    ?
+                )
+            `, [
+                req.user.id,
+                String(id),
+                JSON.stringify({ is_active: 1 }),
+                JSON.stringify({ is_active: 0 }),
+                req.ip || null,
+                req.get('user-agent') || null
+            ]);
+
+            await connection.commit();
+
+            return res.json({
+                success: true,
+                message: 'Announcement withdrawn.'
+            });
+
+        } catch (error) {
+            if (connection) {
+                await connection.rollback().catch(() => {});
+            }
+
+            console.error(
+                'Announcement withdrawal error:',
+                error
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to withdraw announcement.'
+            });
+
+        } finally {
+            if (connection) {
+                connection.release();
+            }
+        }
+    }
+);
 
 // ============================================
 // JOBS & APPLICANTS (Secured & Validated)
@@ -14782,65 +15201,123 @@ LEFT JOIN attendance a
   });
 });
 
+function verifyReportPayrollPin(req, res, next) {
+    const token = req.get('X-Payroll-Token');
 
-app.get(
-  '/api/payroll/history',
-  authenticateToken,
-  allowRoles('hr_admin'),
-  (req, res) => {
+    if (!token) {
+        return res.status(403).json({
+            success: false,
+            message: 'Unlock payroll to continue.'
+        });
+    }
+
+    try {
+        const decoded = jwt.verify(
+            token,
+            PAYROLL_JWT_SECRET
+        );
+
+        if (
+            decoded.purpose !== 'payroll-access' ||
+            decoded.role !== 'hr_admin' ||
+            String(decoded.id) !== String(req.user.id) ||
+            !Number.isFinite(decoded.exp) ||
+            decoded.exp * 1000 <= Date.now()
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: 'Payroll access expired or restricted.'
+            });
+        }
+
+        res.set('Cache-Control', 'no-store');
+
+        return next();
+
+    } catch (error) {
+        return res.status(403).json({
+            success: false,
+            message: 'Unlock payroll to continue.'
+        });
+    }
+}
+
+const handlePayrollHistory = (req, res) => {
     if (req.user.role !== 'hr_admin') {
-      return res.status(403).json({
-        success: false,
-        message: 'HR access required for payroll history.'
-      });
+        return res.status(403).json({
+            success: false,
+            message: 'Access restricted.'
+        });
     }
 
     const sql = `
-      SELECT
-        p.id,
-        p.user_id,
-        p.month_year,
-        p.period_start,
-        p.period_end,
-        p.gross_pay,
-        p.net_pay,
-        p.tax_deduction,
-        p.sss_deduction,
-        p.philhealth_deduction,
-        p.pagibig_deduction,
-        p.mbf_deduction,
-        p.loan_deduction,
-        p.other_deduction,
-        p.bonus,
-        p.status,
-        p.salary_rate,
-        p.total_hours,
-        p.overtime_hours,
-        p.overtime_pay,
-        p.transport_allowance,
-        p.meal_allowance,
-        p.housing_allowance,
-        p.late_deduction,
-        p.total_earnings,
-        u.full_name,
-        u.employee_id
-      FROM payroll p
-      JOIN users u ON p.user_id = u.id
-      ORDER BY p.id DESC
+        SELECT
+            p.id,
+            p.user_id,
+            p.month_year,
+            p.period_start,
+            p.period_end,
+            p.gross_pay,
+            p.net_pay,
+            p.tax_deduction,
+            p.sss_deduction,
+            p.philhealth_deduction,
+            p.pagibig_deduction,
+            p.mbf_deduction,
+            p.loan_deduction,
+            p.other_deduction,
+            p.bonus,
+            p.status,
+            p.salary_rate,
+            p.total_hours,
+            p.overtime_hours,
+            p.overtime_pay,
+            p.transport_allowance,
+            p.meal_allowance,
+            p.housing_allowance,
+            p.late_deduction,
+            p.total_earnings,
+            u.full_name,
+            u.employee_id
+        FROM payroll p
+        JOIN users u ON p.user_id = u.id
+        ORDER BY p.id DESC
     `;
 
     db.query(sql, (err, results) => {
-      if (err) {
-        console.error('Payroll history error:', err);
-        return res.status(500).json({
-          success: false,
-          message: 'Failed to retrieve payroll history.'
-        });
-      }
+        if (err) {
+            console.error(
+                'Payroll history error:',
+                err.message
+            );
 
-      res.json(results || []);
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to load payroll records.'
+            });
+        }
+
+        return res.json(results || []);
     });
-  }
+};
+
+
+// Existing Payroll Processing and Payroll Records
+app.get(
+    '/api/payroll/history',
+    authenticateToken,
+    allowRoles('hr_admin'),
+    handlePayrollHistory
+);
+
+
+// PIN-protected Payroll Analytics
+app.get(
+    '/api/reports/payroll-history',
+    authenticateToken,
+    allowRoles('hr_admin'),
+    verifyReportPayrollPin,
+    handlePayrollHistory
 );
 
 
@@ -16894,33 +17371,543 @@ app.get('/api/payroll/access-logs', verifyPayrollAccess, allowRoles('hr_admin'),
 // 13. ADMIN AUDIT LOGS & CONFIGURATION
 // ============================================
 
-app.get('/api/audit-logs', authenticateToken, allowRoles('admin'), (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  const sql = `
-    SELECT 
-      al.id,
-      al.user_id,
-      al.action,
-      al.target_type,
-      al.target_id,
-      al.old_value,
-      al.new_value,
-      al.ip_address,
-      al.user_agent,
-      DATE_FORMAT(al.created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-      u.email AS user_email,
-      u.full_name AS user_name,
-      u.role AS user_role
-    FROM audit_logs al
-    LEFT JOIN users u ON al.user_id = u.id
-    ORDER BY al.id DESC
-    LIMIT 2000
-  `;
-  db.query(sql, (err, results) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(results || []);
-  });
-});
+// ============================================
+// ADMINISTRATION — AUDIT LOG HELPERS
+// ============================================
+
+const uvAuditSafeKeys = new Set([
+  'password_expiry_days',
+  'otp_expiry_minutes',
+  'password_last_changed',
+  'must_change_password'
+]);
+
+function uvAuditRedact(value) {
+  if (Array.isArray(value)) {
+    return value.map(uvAuditRedact);
+  }
+
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) =>
+        uvAuditSafeKeys.has(key) ||
+        !/password|passwd|otp|token|secret|credential|authorization|cookie|api.?key|(^|_)pin($|_)/i.test(key)
+      )
+      .map(([key, val]) => [
+        key,
+        uvAuditRedact(val)
+      ])
+  );
+}
+
+function uvAuditPayload(raw) {
+  if (raw == null) return null;
+
+  try {
+    const data =
+      typeof raw === 'string'
+        ? JSON.parse(raw)
+        : raw;
+
+    return data && typeof data === 'object'
+      ? uvAuditRedact(data)
+      : null;
+
+  } catch {
+    return null;
+  }
+}
+
+// Transactional audit logging.
+// Used by Administration updates.
+
+async function uvAdminAudit(
+  connection,
+  req,
+  action,
+  target,
+  id,
+  before,
+  after
+) {
+  await connection.query(
+    `INSERT INTO audit_logs
+     (
+       user_id,
+       action,
+       target_type,
+       target_id,
+       old_value,
+       new_value,
+       ip_address,
+       user_agent,
+       created_at
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      req.user.id,
+      action,
+      target,
+      id,
+
+      before == null
+        ? null
+        : JSON.stringify(uvAuditRedact(before)),
+
+      after == null
+        ? null
+        : JSON.stringify(uvAuditRedact(after)),
+
+      req.ip || req.socket?.remoteAddress || null,
+      req.headers['user-agent'] || null,
+      getPHDateTime()
+    ]
+  );
+}
+
+// ============================================
+// AUDIT ACTIVITY CLASSIFICATION
+// ============================================
+
+const uvAuditModule = `CASE
+
+  WHEN al.action IN (
+    'LOGIN',
+    'FIRST_LOGIN_PASSWORD_CHANGED',
+    'CHANGE_PASSWORD',
+    'RESET_PASSWORD',
+    'LOGOUT'
+  )
+  THEN 'Authentication'
+
+  WHEN al.action = 'UPDATE_SALARY'
+    OR al.target_type = 'payroll'
+  THEN 'Payroll Management'
+
+  WHEN al.target_type = 'user'
+    AND al.action IN (
+      'CREATE_EMPLOYEE',
+      'UPDATE_EMPLOYEE',
+      'CHANGE_EMPLOYMENT_STATUS',
+      'PERMANENT_DELETE_EMPLOYEE',
+      'DELETE_EMPLOYEE'
+    )
+  THEN 'Employee Management'
+
+  WHEN al.target_type = 'user'
+  THEN 'Account and Access Management'
+
+  WHEN al.target_type IN (
+    'attendance',
+    'attendance_appeal',
+    'attendance_correction',
+    'leave_request',
+    'leave_type',
+    'leave_balance',
+    'overtime_request',
+    'cto'
+  )
+  THEN 'Attendance Management'
+
+  WHEN al.target_type IN (
+    'schedule',
+    'event',
+    'course',
+    'program',
+    'school_location'
+  )
+  THEN 'Scheduling and Calendar Management'
+
+  WHEN al.target_type IN (
+    'job_posting',
+    'job_applicant',
+    'recruitment_interview'
+  )
+  THEN 'Recruitment Management'
+
+  WHEN al.target_type IN (
+    'visitor_request',
+    'ble_tag',
+    'scanner',
+    'visitor_event'
+  )
+  THEN 'Visitor Management'
+
+  WHEN al.target_type IN (
+    'emergency_alert',
+    'announcement',
+    'message',
+    'notification'
+  )
+  THEN 'Communication and Notifications'
+
+  WHEN al.target_type IN (
+    'system_config',
+    'system_settings',
+    'landing_content',
+    'visit_reason'
+  )
+  THEN 'System Administration'
+
+  ELSE 'Other'
+
+END`;
+
+const uvAuditCategory = `CASE
+
+  WHEN (${uvAuditModule}) = 'Authentication'
+  THEN 'authentication'
+
+  WHEN (${uvAuditModule}) IN (
+    'Account and Access Management',
+    'System Administration'
+  )
+  THEN 'administrative'
+
+  WHEN (${uvAuditModule}) = 'Other'
+  THEN 'other'
+
+  ELSE 'operational'
+
+END`;
+
+// ============================================
+// AUDIT LOGS — FILTERING AND PAGINATION
+// ============================================
+
+app.get(
+  '/api/audit-logs',
+  authenticateToken,
+  allowRoles('admin'),
+  async (req, res) => {
+
+    const read = (key, max = 120) => {
+      const value = req.query[key];
+
+      if (value == null) return '';
+
+      if (
+        typeof value !== 'string' ||
+        value.length > max
+      ) {
+        throw Error('Invalid audit filter: ' + key);
+      }
+
+      return value.trim();
+    };
+
+    try {
+      const paginated = req.query.paginated === '1';
+
+      const from = read('from', 10);
+      const to = read('to', 10);
+
+      const role = read('role', 20);
+      const category = read('category', 20);
+      const module = read('module', 80);
+
+      const search = read('search');
+      const action = read('action', 80);
+
+      // Validate the selected date range.
+
+      if (
+        (from && !isValidISOCalendarDate(from)) ||
+        (to && !isValidISOCalendarDate(to)) ||
+        (from && to && from > to)
+      ) {
+        return res.status(400).json({
+          message: 'Invalid date range.'
+        });
+      }
+
+      if (
+        role &&
+        ![
+          'admin',
+          'hr_admin',
+          'security',
+          'instructor'
+        ].includes(role)
+      ) {
+        return res.status(400).json({
+          message: 'Invalid role.'
+        });
+      }
+
+      if (
+        category &&
+        ![
+          'all',
+          'authentication',
+          'administrative',
+          'operational',
+          'other'
+        ].includes(category)
+      ) {
+        return res.status(400).json({
+          message: 'Invalid category.'
+        });
+      }
+
+      // Validate pagination.
+
+      const page = Number(read('page', 12) || '1');
+      const size = Number(read('pageSize', 4) || '20');
+
+      const requestedSnapshot = read('snapshot', 20);
+
+      if (
+        !Number.isSafeInteger(page) ||
+        page < 1 ||
+        !Number.isSafeInteger(size) ||
+        size < 1 ||
+        size > 200 ||
+        (
+          requestedSnapshot &&
+          (
+            !/^\d+$/.test(requestedSnapshot) ||
+            !Number.isSafeInteger(
+              Number(requestedSnapshot)
+            )
+          )
+        ) ||
+        !Number.isSafeInteger((page - 1) * size)
+      ) {
+        return res.status(400).json({
+          message: 'Invalid pagination.'
+        });
+      }
+
+      // Establish an upper audit ID boundary.
+      // This prevents new entries from shifting CSV
+      // export pages while the export is running.
+
+      const [[latest]] = await db.promise().query(
+        `SELECT COALESCE(MAX(id), 0) AS id
+         FROM audit_logs`
+      );
+
+      const snapshot = requestedSnapshot
+        ? Math.min(
+            Number(requestedSnapshot),
+            Number(latest.id)
+          )
+        : Number(latest.id);
+
+      const clauses = ['al.id <= ?'];
+      const args = [snapshot];
+
+      if (from) {
+        clauses.push('al.created_at >= ?');
+        args.push(from + ' 00:00:00');
+      }
+
+      if (to) {
+        clauses.push(
+          'al.created_at < DATE_ADD(?, INTERVAL 1 DAY)'
+        );
+        args.push(to);
+      }
+
+      if (role) {
+        clauses.push('u.role = ?');
+        args.push(role);
+      }
+
+      if (category && category !== 'all') {
+        clauses.push(`(${uvAuditCategory}) = ?`);
+        args.push(category);
+      }
+
+      if (module) {
+        clauses.push(`(${uvAuditModule}) = ?`);
+        args.push(module);
+      }
+
+      if (action) {
+        clauses.push(
+          'LOCATE(LOWER(?), LOWER(al.action)) > 0'
+        );
+        args.push(action);
+      }
+
+      if (search) {
+        clauses.push(`
+          LOCATE(
+            LOWER(?),
+            LOWER(
+              CONCAT_WS(
+                ' ',
+                u.full_name,
+                u.email,
+                al.action,
+                REPLACE(al.action, '_', ' '),
+                al.target_type,
+                al.target_id,
+                al.id
+              )
+            )
+          ) > 0
+        `);
+
+        args.push(search);
+      }
+
+      const base = `
+        FROM audit_logs al
+        LEFT JOIN users u
+          ON al.user_id = u.id
+        WHERE ${clauses.join(' AND ')}
+      `;
+
+      const select = `
+        SELECT
+          al.id,
+          al.user_id,
+          al.action,
+          al.target_type,
+          al.target_id,
+          al.old_value,
+          al.new_value,
+          al.ip_address,
+          al.user_agent,
+
+          DATE_FORMAT(
+            al.created_at,
+            '%Y-%m-%d %H:%i:%s'
+          ) AS created_at,
+
+          u.email AS user_email,
+          u.full_name AS user_name,
+          u.role AS user_role,
+
+          ${uvAuditModule} AS module,
+          ${uvAuditCategory} AS category
+      `;
+
+      const [rows] = await db.promise().query(
+        `${select}
+         ${base}
+         ORDER BY al.id DESC
+         LIMIT ? OFFSET ?`,
+        [
+          ...args,
+          paginated ? size : 2000,
+          paginated ? (page - 1) * size : 0
+        ]
+      );
+
+      // Remove recognized sensitive fields.
+
+      const cleaned = rows.map(r => ({
+        ...r,
+        old_value: uvAuditPayload(r.old_value),
+        new_value: uvAuditPayload(r.new_value)
+      }));
+
+      // Preserve compatibility with older components
+      // that expect an array rather than pagination.
+
+      if (!paginated) {
+        return res.json(
+          cleaned.map((r, i) => ({
+            ...r,
+
+            old_value:
+              typeof rows[i].old_value === 'string' &&
+              r.old_value != null
+                ? JSON.stringify(r.old_value)
+                : r.old_value,
+
+            new_value:
+              typeof rows[i].new_value === 'string' &&
+              r.new_value != null
+                ? JSON.stringify(r.new_value)
+                : r.new_value
+          }))
+        );
+      }
+
+      // Calculate summary values for matching records.
+
+      const [[summary]] = await db.promise().query(
+        `SELECT
+          COUNT(*) AS total,
+
+          COALESCE(
+            SUM(DATE(al.created_at) = ?),
+            0
+          ) AS today,
+
+          COALESCE(
+            SUM(
+              (${uvAuditCategory}) = 'authentication'
+            ),
+            0
+          ) AS authentication,
+
+          COALESCE(
+            SUM(
+              (${uvAuditCategory}) = 'administrative'
+            ),
+            0
+          ) AS administrative
+
+         ${base}`,
+        [phTodayISO(), ...args]
+      );
+
+      const total = Number(summary.total);
+
+      return res.json({
+        rows: cleaned,
+        total,
+        page,
+
+        pages: Math.max(
+          1,
+          Math.ceil(total / size)
+        ),
+
+        snapshot,
+
+        summary: {
+          today: Number(summary.today),
+          authentication:
+            Number(summary.authentication),
+          administrative:
+            Number(summary.administrative)
+        }
+      });
+
+    } catch (error) {
+
+      if (
+        error.message.startsWith(
+          'Invalid audit filter:'
+        )
+      ) {
+        return res.status(400).json({
+          message: error.message
+        });
+      }
+
+      console.error(
+        'Audit retrieval failed:',
+        error
+      );
+
+      return res.status(500).json({
+        message: 'Unable to retrieve audit logs.'
+      });
+    }
+  }
+);
 
 app.put('/api/users/:id/role', authenticateToken, requireAction('roles:assign'), async (req,res) => {
   const {role}=req.body||{};
@@ -17105,11 +18092,36 @@ app.put(
       );
 
       const previousValues = {
-        ...oldRows[0],
-        loiter_threshold_minutes: oldLoiterRows.length
-          ? Number(oldLoiterRows[0].config_value)
-          : UV_CONFIG_DEFAULT_LOITER_MINUTES
-      };
+  ...oldRows[0],
+  loiter_threshold_minutes: oldLoiterRows.length
+    ? Number(oldLoiterRows[0].config_value)
+    : UV_CONFIG_DEFAULT_LOITER_MINUTES
+};
+
+// Prevent overwriting settings that were changed
+// by another Administrator after loading the form.
+
+const expected = req.body?.expected;
+
+if (
+  expected !== undefined &&
+  (
+    !expected ||
+    typeof expected !== 'object' ||
+    Object.keys(previousValues).some(k =>
+      !Object.hasOwn(expected, k) ||
+      Number(expected[k]) !== Number(previousValues[k])
+    )
+  )
+) {
+  const error = new Error(
+    'Configuration changed. Reload before saving.'
+  );
+
+  error.httpStatus = 409;
+
+  throw error;
+}
 
       const [updated] = await connection.query(
         `UPDATE system_config
@@ -17143,33 +18155,33 @@ app.put(
         [loiter_threshold_minutes]
       );
 
-      await connection.commit();
-      transactionStarted = false;
-
       const savedValues = {
-        password_expiry_days,
-        otp_expiry_minutes,
-        geofence_default_radius,
-        max_login_attempts,
-        loiter_threshold_minutes
-      };
+  password_expiry_days,
+  otp_expiry_minutes,
+  geofence_default_radius,
+  max_login_attempts,
+  loiter_threshold_minutes
+};
 
-      systemConfigCache = {
-        password_expiry_days,
-        otp_expiry_minutes,
-        geofence_default_radius,
-        max_login_attempts
-      };
+await uvAdminAudit(
+  connection,
+  req,
+  'UPDATE_SYSTEM_CONFIG',
+  'system_config',
+  1,
+  previousValues,
+  savedValues
+);
 
-      logAction(
-        req.user.id,
-        'UPDATE_SYSTEM_CONFIG',
-        'system_config',
-        1,
-        req,
-        previousValues,
-        savedValues
-      );
+await connection.commit();
+transactionStarted = false;
+
+systemConfigCache = {
+  password_expiry_days,
+  otp_expiry_minutes,
+  geofence_default_radius,
+  max_login_attempts
+};
 
       return res.json({
         success: true,
@@ -20261,60 +21273,246 @@ app.get('/api/visitor-history', authenticateToken, allowRoles('admin','security'
   });
 });
 
-app.get('/api/visitor-requests/history', authenticateToken, allowRoles('admin','security'), (req, res) => {
-  if (req.user.role !== 'security' && req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ error: 'Forbidden' });
-  }
+// ============================================
+// VISITOR APPOINTMENT ACTIVITY HISTORY
+// Administrator and Security Personnel
+// ============================================
 
-  const { startDate, endDate } = req.query;
-  if (!startDate || !endDate) {
-    return res.status(400).json({ error: 'Start and end dates required' });
-  }
-  
-  
-  if (startDate > endDate) {
-    return res.status(400).json({ error: 'Start date cannot be after the end date.' });
-  }
+app.get(
+  '/api/appointments/:id/activity',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  async (req, res) => {
 
-  const sql = `
-    SELECT 
-      id, 
-      DATE_FORMAT(visit_date, '%Y-%m-%d') as visit_date,
-      first_name, last_name, email, phone,
-      visit_time, reason,
-      arrived_at, returned_at,
-      destination, 
-      COALESCE(used_ble_id, ble_id) AS ble_id
-    FROM visitor_requests
-    WHERE status = 'APPROVED'
-      AND arrived = 1
-      AND returned = 1
-      AND visit_date BETWEEN ? AND ?
-    ORDER BY visit_date DESC, arrived_at DESC
-  `;
+    const appointmentId = Number(req.params.id);
 
-  db.query(sql, [startDate, endDate], (err, results) => {
-    if (err) {
-      console.error('Visitor history error:', err);
-      return res.status(500).json({ error: err.message });
+    // Validate appointment identifier.
+    if (
+      !Number.isSafeInteger(appointmentId) ||
+      appointmentId <= 0
+    ) {
+      return res.status(400).json({
+        message: 'Invalid appointment ID.'
+      });
     }
 
-    results.forEach(r => {
-      if (r.arrived_at && r.returned_at) {
-        const durationMs = new Date(r.returned_at) - new Date(r.arrived_at);
-        const hours = Math.floor(durationMs / (1000 * 60 * 60));
-        const minutes = Math.floor((durationMs % (1000 * 60 * 60)) / (1000 * 60));
-        r.duration = `${hours}h ${minutes}m`;
-      } else {
-        r.duration = '—';
-      }
-      r.arrived_time = formatVisitorDateTime(r.arrived_at);
-      r.returned_time = formatVisitorDateTime(r.returned_at);
-    });
+    try {
+      const [rows] = await db.promise().query(
+        `
+        SELECT
+          al.id,
+          al.action,
+          u.full_name AS actor_name,
 
-    res.json(results);
-  });
-});
+          DATE_FORMAT(
+            al.created_at,
+            '%Y-%m-%d %H:%i:%s'
+          ) AS recorded_at
+
+        FROM audit_logs al
+
+        LEFT JOIN users u
+          ON u.id = al.user_id
+
+        WHERE al.target_type = 'visitor_request'
+          AND al.target_id = ?
+
+          AND al.action IN (
+            'REGISTER_GROUP_VISIT',
+            'APPROVE_APPOINTMENT',
+            'REJECT_APPOINTMENT',
+            'RESCHEDULE_APPOINTMENT',
+            'VISITOR_ARRIVE',
+            'VISITOR_RETURN',
+            'VISITOR_NO_SHOW'
+          )
+
+        ORDER BY
+          al.created_at DESC,
+          al.id DESC
+
+        LIMIT 100
+        `,
+        [appointmentId]
+      );
+
+      return res.json(rows);
+
+    } catch (error) {
+      console.error(
+        'Visit activity error:',
+        error
+      );
+
+      return res.status(500).json({
+        message: 'Unable to load activity.'
+      });
+    }
+  }
+);
+
+// ============================================
+// VISIT RECORDS
+// Completed visits and optional no-show records
+// ============================================
+
+app.get(
+  '/api/visitor-requests/history',
+  authenticateToken,
+  allowRoles('admin', 'security'),
+  (req, res) => {
+
+    const { startDate, endDate } = req.query;
+
+    // Validate required date filters.
+    if (!startDate || !endDate) {
+      return res.status(400).json({
+        error: 'Start and end dates required.'
+      });
+    }
+
+    // Validate the selected date range.
+    if (startDate > endDate) {
+      return res.status(400).json({
+        error:
+          'Start date cannot be after the end date.'
+      });
+    }
+
+    // Maintain compatibility with existing callers.
+    // No-show records are included only when requested.
+    const includeNoShow =
+      req.query.includeNoShow === '1';
+
+    const sql = `
+      SELECT
+        id,
+
+        no_show,
+        no_show_at,
+        arrived,
+        returned,
+
+        (
+          SELECT COUNT(*)
+          FROM appointment_visitors av
+          WHERE av.appointment_id =
+            visitor_requests.id
+        ) AS companion_count,
+
+        DATE_FORMAT(
+          visit_date,
+          '%Y-%m-%d'
+        ) AS visit_date,
+
+        first_name,
+        last_name,
+        email,
+        phone,
+
+        visit_time,
+        reason,
+
+        arrived_at,
+        returned_at,
+
+        destination,
+
+        COALESCE(
+          used_ble_id,
+          ble_id
+        ) AS ble_id
+
+      FROM visitor_requests
+
+      WHERE status = 'APPROVED'
+
+        AND (
+          (
+            arrived = 1
+            AND returned = 1
+          )
+
+          ${
+            includeNoShow
+              ? `OR (
+                  no_show = 1
+                  AND arrived = 0
+                  AND returned = 0
+                )`
+              : ''
+          }
+        )
+
+        AND visit_date BETWEEN ? AND ?
+
+      ORDER BY
+        visit_date DESC,
+        arrived_at DESC
+    `;
+
+    db.query(
+      sql,
+      [startDate, endDate],
+      (err, results) => {
+
+        if (err) {
+          console.error(
+            'Visitor history error:',
+            err
+          );
+
+          return res.status(500).json({
+            error: err.message
+          });
+        }
+
+        results.forEach(record => {
+
+          // Calculate completed visit duration.
+          if (
+            record.arrived_at &&
+            record.returned_at
+          ) {
+            const durationMs =
+              new Date(record.returned_at) -
+              new Date(record.arrived_at);
+
+            const hours = Math.floor(
+              durationMs / (1000 * 60 * 60)
+            );
+
+            const minutes = Math.floor(
+              (
+                durationMs %
+                (1000 * 60 * 60)
+              ) /
+              (1000 * 60)
+            );
+
+            record.duration =
+              `${hours}h ${minutes}m`;
+
+          } else {
+            record.duration = '—';
+          }
+
+          record.arrived_time =
+            formatVisitorDateTime(
+              record.arrived_at
+            );
+
+          record.returned_time =
+            formatVisitorDateTime(
+              record.returned_at
+            );
+        });
+
+        return res.json(results);
+      }
+    );
+  }
+);
 
 // ============================================
 // OVERTIME REQUESTS (Secured, Validated & Timezone-Synchronized)
@@ -21109,19 +22307,30 @@ const workDate = reqData.overtime_work_date;
           }
 
           await connection.query(
-            `INSERT INTO cto_credits
-               (user_id, employee_id, credit_hours,
-                adjustment_days, reason, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            [
-              reqData.internal_user_id,
-              reqData.employee_id,
-              overtimeHours,
-              earnedDays,
-              `Approved Overtime: ${reqData.reason || 'No reason provided'}`,
-              phNow
-            ]
-          );
+    `INSERT INTO cto_credits
+        (
+            user_id,
+            employee_id,
+            credit_hours,
+            adjustment_days,
+            reason,
+            created_at,
+            leave_year,
+            transaction_type,
+            adjusted_by
+        )
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'EARNED', ?)`,
+    [
+        reqData.internal_user_id,
+        reqData.employee_id,
+        overtimeHours,
+        earnedDays,
+        `Approved Overtime: ${reqData.reason || 'No reason provided'}`,
+        phNow,
+        leaveYear,
+        req.user.id
+    ]
+);
         }
       }
 
@@ -21211,31 +22420,168 @@ async function hourlyRateFromUser(userId) {
   }
 }
 
-app.get('/api/overtime-requests/all', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. You do not have permission.' });
-  }
+app.get(
+    '/api/overtime-requests/all',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    async (req, res) => {
+        try {
+            const [rows] = await db.promise().query(`
+                SELECT
+                    o.*,
 
-  const sql = `
-    SELECT 
-      o.*, 
-      DATE_FORMAT(o.date, '%Y-%m-%d') AS date,
-      DATE_FORMAT(o.reviewed_at, '%Y-%m-%d %H:%i:%s') AS reviewed_at,
-      DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s') AS created_at,
-      u.full_name, u.employee_id
-    FROM overtime_requests o
-    JOIN users u ON (o.user_id = u.id OR o.user_id = u.employee_id)
-    ORDER BY o.created_at DESC
-  `;
+                    DATE_FORMAT(
+                        o.date, '%Y-%m-%d'
+                    ) AS date,
 
-  db.query(sql, (err, rows) => {
-    if (err) {
-      console.error("Failed to load all overtime requests:", err);
-      return res.status(500).json({ success: false, message: 'Failed to load overtime data.' });
+                    DATE_FORMAT(
+                        o.reviewed_at, '%Y-%m-%d %H:%i:%s'
+                    ) AS reviewed_at,
+
+                    DATE_FORMAT(
+                        o.created_at, '%Y-%m-%d %H:%i:%s'
+                    ) AS created_at,
+
+                    u.full_name,
+                    u.employee_id,
+
+                    COALESCE(
+                        o.reviewed_by,
+                        review_log.user_id
+                    ) AS resolved_reviewer_id,
+
+                    reviewer.full_name AS reviewer_name,
+                    reviewer.employee_id AS reviewer_employee_id
+
+                FROM overtime_requests o
+
+                JOIN users u
+                    ON o.user_id = u.id
+
+                LEFT JOIN audit_logs review_log
+                    ON review_log.id = (
+                        SELECT MAX(l.id)
+                        FROM audit_logs l
+
+                        WHERE l.target_type = 'overtime_request'
+
+                        AND l.target_id COLLATE utf8mb4_unicode_ci
+                            = CAST(o.id AS CHAR CHARACTER SET utf8mb4)
+                              COLLATE utf8mb4_unicode_ci
+
+                        AND (
+                            (
+                                LOWER(o.status) = 'approved'
+                                AND l.action = 'APPROVE_OVERTIME'
+                            )
+                            OR
+                            (
+                                LOWER(o.status) = 'rejected'
+                                AND l.action = 'REJECT_OVERTIME'
+                            )
+                        )
+                    )
+
+                LEFT JOIN users reviewer
+                    ON reviewer.id = COALESCE(
+                        o.reviewed_by,
+                        review_log.user_id
+                    )
+
+                ORDER BY
+                    o.created_at DESC,
+                    o.id DESC
+            `);
+
+            return res.json(rows || []);
+
+        } catch (error) {
+            console.error('Overtime request list error:', error);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to load overtime requests.'
+            });
+        }
     }
-    res.json(rows || []);
-  });
-});
+);
+
+// ==================================================
+// ALL ATTENDANCE CORRECTION REQUESTS
+// ==================================================
+
+app.get(
+    '/api/attendance/corrections/all',
+    authenticateToken,
+    allowRoles('admin', 'hr_admin'),
+    async (req, res) => {
+        try {
+            const [rows] = await db.promise().query(`
+                SELECT
+                    c.id,
+                    c.schedule_id,
+                    c.correction_type,
+                    c.requested_clock_in,
+                    c.requested_clock_out,
+                    c.reason,
+                    c.selfie_url,
+                    c.status,
+                    c.admin_remarks,
+                    c.reviewed_by,
+
+                    DATE_FORMAT(
+                        c.attendance_date,
+                        '%Y-%m-%d'
+                    ) AS attendance_date,
+
+                    DATE_FORMAT(
+                        c.created_at,
+                        '%Y-%m-%d %H:%i:%s'
+                    ) AS created_at,
+
+                    DATE_FORMAT(
+                        c.created_at,
+                        '%Y-%m-%d %H:%i:%s'
+                    ) AS submitted_at,
+
+                    DATE_FORMAT(
+                        c.reviewed_at,
+                        '%Y-%m-%d %H:%i:%s'
+                    ) AS reviewed_at,
+
+                    u.full_name,
+                    u.employee_id,
+                    reviewer.full_name AS reviewer_name,
+reviewer.employee_id AS reviewer_employee_id
+
+                FROM attendance_corrections c
+
+JOIN users u
+    ON c.user_id = u.id
+
+LEFT JOIN users reviewer
+    ON c.reviewed_by = reviewer.id
+
+                ORDER BY
+                    c.created_at DESC,
+                    c.id DESC
+            `);
+
+            return res.json(rows || []);
+
+        } catch (err) {
+            console.error(
+                'Correction requests fetch error:',
+                err
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: 'Unable to load correction requests.'
+            });
+        }
+    }
+);
 
 app.get('/api/attendance/corrections/pending', authenticateToken, (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
@@ -21800,20 +23146,141 @@ if (rows[0].schedule_id) {
 });
 
 
-// 1. Multer setup for Facility Image Uploads
-const facilityDir = path.join(uploadsPath, 'facilities');
-if (!fs.existsSync(facilityDir)) fs.mkdirSync(facilityDir, { recursive: true });
+// ============================================
+// FACILITY IMAGE UPLOAD CONFIGURATION
+// ============================================
+
+const facilityDir = path.join(
+  uploadsPath,
+  'facilities'
+);
+
+fs.mkdirSync(
+  facilityDir,
+  { recursive: true }
+);
+
+// Temporary staging directory outside the
+// publicly accessible uploads directory.
+
+const uvFacilityStage = path.join(
+  require('os').tmpdir(),
+  'univita-facility-staging'
+);
+
+fs.mkdirSync(
+  uvFacilityStage,
+  {
+    recursive: true,
+    mode: 0o700
+  }
+);
+
+// Supported image types.
+
+const uvFacilityTypes = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp'
+};
 
 const uploadFacility = multer({
+
   storage: multer.diskStorage({
-    destination: (req, file, cb) => cb(null, facilityDir),
-    filename: (req, file, cb) => {
-      const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
-      cb(null, `facility_${unique}${path.extname(file.originalname)}`);
-    }
+
+    destination: (req, file, cb) =>
+      cb(null, uvFacilityStage),
+
+    filename: (req, file, cb) =>
+      cb(null, crypto.randomUUID())
+
   }),
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB
+
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 20
+  },
+
+  fileFilter: (req, file, cb) => {
+
+    if (
+      Object.hasOwn(
+        uvFacilityTypes,
+        file.mimetype
+      )
+    ) {
+      return cb(null, true);
+    }
+
+    return cb(
+      new Error(
+        'Only JPEG, PNG and WebP images are supported.'
+      )
+    );
+  }
 });
+
+// Verify the file signature before moving
+// uploaded images into public storage.
+
+async function uvFacilitySignature(file) {
+
+  const handle = await fs.promises.open(
+    file.path,
+    'r'
+  );
+
+  try {
+
+    const bytes = Buffer.alloc(12);
+
+    const { bytesRead } = await handle.read(
+      bytes,
+      0,
+      12,
+      0
+    );
+
+    if (bytesRead < 12) {
+      return false;
+    }
+
+    // JPEG signature
+
+    if (file.mimetype === 'image/jpeg') {
+      return (
+        bytes[0] === 255 &&
+        bytes[1] === 216 &&
+        bytes[2] === 255
+      );
+    }
+
+    // PNG signature
+
+    if (file.mimetype === 'image/png') {
+      return bytes.subarray(0, 8).equals(
+        Buffer.from([
+          137, 80, 78, 71,
+          13, 10, 26, 10
+        ])
+      );
+    }
+
+    // WebP signature
+
+    if (file.mimetype === 'image/webp') {
+      return (
+        bytes.toString('ascii', 0, 4) === 'RIFF' &&
+        bytes.toString('ascii', 8, 12) === 'WEBP'
+      );
+    }
+
+    return false;
+
+  } finally {
+    await handle.close();
+  }
+}
 
 // 2. PUBLIC ENDPOINT: Fetch all landing page content
 app.get('/api/public/landing-content', async (req, res) => {
@@ -21830,49 +23297,486 @@ app.get('/api/public/landing-content', async (req, res) => {
   }
 });
 
-app.put('/api/admin/landing-content/:key', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-  const { key } = req.params;
-  const { data } = req.body;
+// ============================================
+// WEBSITE CONTENT — VALIDATION HELPERS
+// ============================================
 
-  
-  const ALLOWED_KEYS = ['contact_details', 'courses_catalog', 'facilities_gallery'];
-  if (!ALLOWED_KEYS.includes(key)) {
-    return res.status(400).json({ error: 'Invalid content key provided.' });
+const uvCmsObject = v =>
+  v !== null &&
+  typeof v === 'object' &&
+  !Array.isArray(v);
+
+const uvCmsText = (v, max, required = false) =>
+  typeof v === 'string' &&
+  v.trim().length <= max &&
+  (!required || !!v.trim());
+
+const uvCmsUnique = values =>
+  new Set(
+    values.map(v => v.trim().toLowerCase())
+  ).size === values.length;
+
+const uvCmsContactFields = {
+  address: 500,
+  email_admissions: 254,
+  phone_secondary: 40,
+  hours_weekday: 120,
+  hours_weekend: 120,
+  hours_sunday: 120
+};
+
+// Validate image references without requesting
+// the image from an external server.
+
+function uvCmsImageReference(v) {
+  if (
+    typeof v !== 'string' ||
+    v.length > 2048 ||
+    /[\u0000-\u0020\\]/.test(v)
+  ) {
+    return false;
   }
 
-  try {
-    await db.promise().query(
-      "INSERT INTO landing_content (content_key, content_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE content_value = ?",
-      [key, JSON.stringify(data), JSON.stringify(data)]
+  if (/^https?:\/\//i.test(v)) {
+    try {
+      const u = new URL(v);
+
+      return (
+        !!u.hostname &&
+        !u.username &&
+        !u.password
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  return (
+    /^\/?[a-z0-9][a-z0-9_./%\-]*$/i.test(v) &&
+    !v.includes('..') &&
+    !v.includes('%')
+  );
+}
+
+function uvCmsValidate(key, data) {
+
+  // Conservative limit for published section data.
+
+  if (
+    Buffer.byteLength(
+      JSON.stringify(data) ?? '',
+      'utf8'
+    ) > 48000
+  ) {
+    return 'Content is too large.';
+  }
+
+  // ==========================================
+  // CONTACT INFORMATION AND OPERATING HOURS
+  // ==========================================
+
+  if (key === 'contact_details') {
+
+    if (!uvCmsObject(data)) {
+      return 'Contact information must be an object.';
+    }
+
+    for (
+      const [field, max]
+      of Object.entries(uvCmsContactFields)
+    ) {
+      if (
+        !uvCmsText(
+          data[field] ?? '',
+          max,
+          field === 'address'
+        )
+      ) {
+        return `Invalid ${field}.`;
+      }
+    }
+
+    if (
+      data.email_admissions &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        data.email_admissions
+      )
+    ) {
+      return 'Invalid admissions email.';
+    }
+
+    if (
+      data.phone_secondary &&
+      !/^[+0-9() .\-]+$/.test(
+        data.phone_secondary
+      )
+    ) {
+      return 'Invalid contact number.';
+    }
+
+  // ==========================================
+  // TRAINING CATALOG
+  // ==========================================
+
+  } else if (key === 'courses_catalog') {
+
+    if (
+      !Array.isArray(data) ||
+      data.some(t =>
+        !uvCmsObject(t) ||
+
+        !uvCmsText(t.title, 120, true) ||
+
+        !uvCmsText(t.badge ?? '', 120) ||
+
+        !uvCmsText(t.subtitle ?? '', 300) ||
+
+        !uvCmsText(t.description ?? '', 2000) ||
+
+        !Array.isArray(t.courses) ||
+
+        t.courses.some(
+          m => !uvCmsText(m, 200, true)
+        ) ||
+
+        !uvCmsUnique(t.courses)
+      )
+    ) {
+      return 'Invalid training track or duplicate module.';
+    }
+
+    if (
+      !uvCmsUnique(data.map(t => t.title))
+    ) {
+      return 'Duplicate training track title.';
+    }
+
+  // ==========================================
+  // FACILITY GALLERY
+  // ==========================================
+
+  } else if (key === 'facilities_gallery') {
+
+    if (
+      !Array.isArray(data) ||
+      data.some(f =>
+        !uvCmsObject(f) ||
+
+        !uvCmsText(f.name, 100, true) ||
+
+        !uvCmsText(f.description ?? '', 250) ||
+
+        !Array.isArray(f.images) ||
+
+        f.images.some(
+          v => !uvCmsImageReference(v)
+        )
+      )
+    ) {
+      return 'Invalid facility group or image reference.';
+    }
+
+    if (
+      !uvCmsUnique(data.map(f => f.name))
+    ) {
+      return 'Duplicate facility name.';
+    }
+
+  } else {
+    return 'Invalid content key.';
+  }
+
+  return '';
+}
+
+// ============================================
+// WEBSITE CONTENT — SAVE AND PUBLISH
+// ============================================
+
+app.put(
+  '/api/admin/landing-content/:key',
+  authenticateToken,
+  requireAction('system:landing-cms'),
+  async (req, res) => {
+
+    const { key } = req.params;
+    const { data } = req.body || {};
+
+    const invalid = uvCmsValidate(key, data);
+
+    if (invalid) {
+      return res.status(400).json({
+        success: false,
+        message: invalid
+      });
+    }
+
+    let connection;
+    let transaction = false;
+
+    try {
+      connection =
+        await db.promise().getConnection();
+
+      await connection.beginTransaction();
+      transaction = true;
+
+      // Retrieve existing content before modification.
+
+      const [rows] = await connection.query(
+        `SELECT content_value
+         FROM landing_content
+         WHERE content_key = ?
+         FOR UPDATE`,
+        [key]
+      );
+
+      const old = rows.length
+        ? (
+            typeof rows[0].content_value === 'string'
+              ? JSON.parse(rows[0].content_value)
+              : rows[0].content_value
+          )
+        : null;
+
+      let next = data;
+
+      // Preserve existing noneditable contact
+      // and homepage content fields.
+
+      if (key === 'contact_details') {
+
+        next = {
+          ...(uvCmsObject(old) ? old : {})
+        };
+
+        for (
+          const k of Object.keys(uvCmsContactFields)
+        ) {
+          next[k] = String(data[k] ?? '').trim();
+        }
+
+        // Preserve the previous removal of the
+        // obsolete configurable privacy URL.
+
+        delete next.privacy_url;
+      }
+
+      // Normalize catalog titles and module names.
+
+      if (key === 'courses_catalog') {
+        next = data.map(t => ({
+          ...t,
+          title: t.title.trim(),
+          courses: t.courses.map(m => m.trim())
+        }));
+      }
+
+      // Normalize facility names and remove
+      // duplicate image references.
+
+      if (key === 'facilities_gallery') {
+        next = data.map(f => ({
+          ...f,
+          name: f.name.trim(),
+          images: [...new Set(f.images)]
+        }));
+      }
+
+      // Save or update the selected content section.
+
+      await connection.query(
+        `INSERT INTO landing_content
+          (content_key, content_value)
+         VALUES (?, ?)
+
+         ON DUPLICATE KEY UPDATE
+           content_value = VALUES(content_value)`,
+        [
+          key,
+          JSON.stringify(next)
+        ]
+      );
+
+      // Record previous and updated content
+      // in the same transaction.
+
+      await uvAdminAudit(
+        connection,
+        req,
+        'UPDATE_LANDING_CONTENT',
+        'landing_content',
+        key,
+
+        old == null
+          ? null
+          : { [key]: old },
+
+        { [key]: next }
+      );
+
+      await connection.commit();
+      transaction = false;
+
+      return res.json({
+        success: true,
+        message:
+          'Landing content updated successfully',
+        data: next
+      });
+
+    } catch (error) {
+
+      if (transaction && connection) {
+        await connection
+          .rollback()
+          .catch(console.error);
+      }
+
+      console.error(
+        'Website content update failed:',
+        error
+      );
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to publish content.'
+      });
+
+    } finally {
+
+      if (connection) {
+        connection.release();
+      }
+    }
+  }
+);
+
+// ============================================
+// ADMINISTRATION — FACILITY IMAGE UPLOAD
+// ============================================
+
+app.post(
+  '/api/admin/landing/facilities/upload',
+  authenticateToken,
+  requireAction('system:landing-cms'),
+  (req, res) => {
+
+    uploadFacility.array('images', 20)(
+      req,
+      res,
+      async err => {
+
+        const files = req.files || [];
+        const published = [];
+
+        try {
+
+          if (err) {
+            return res.status(400).json({
+              success: false,
+              message: err.message
+            });
+          }
+
+          if (!files.length) {
+            return res.status(400).json({
+              success: false,
+              message: 'No image uploaded.'
+            });
+          }
+
+          // Validate every file before publication.
+
+          for (const file of files) {
+
+            if (
+              !await uvFacilitySignature(file)
+            ) {
+              return res.status(400).json({
+                success: false,
+                message:
+                  'An uploaded file does not match its declared image format.'
+              });
+            }
+          }
+
+          // Copy validated images into permanent
+          // public storage.
+
+          for (const file of files) {
+
+            const filename =
+              `facility_${crypto.randomUUID()}` +
+              uvFacilityTypes[file.mimetype];
+
+            const target = path.join(
+              facilityDir,
+              filename
+            );
+
+            await fs.promises.copyFile(
+              file.path,
+              target,
+              fs.constants.COPYFILE_EXCL
+            );
+
+            published.push({
+              target,
+              url: `/uploads/facilities/${filename}`
+            });
+          }
+
+          const urls = published.map(
+            p => p.url
+          );
+
+          return res.json({
+            success: true,
+            urls,
+            url: urls[0]
+          });
+
+        } catch (error) {
+
+          // Remove files created during a failed
+          // batch upload.
+
+          await Promise.all(
+            published.map(p =>
+              fs.promises
+                .unlink(p.target)
+                .catch(() => {})
+            )
+          );
+
+          console.error(
+            'Facility upload failed:',
+            error
+          );
+
+          return res.status(500).json({
+            success: false,
+            message:
+              'Unable to upload facility images.'
+          });
+
+        } finally {
+
+          // Always remove temporary staging files.
+
+          await Promise.all(
+            files.map(f =>
+              fs.promises
+                .unlink(f.path)
+                .catch(() => {})
+            )
+          );
+        }
+      }
     );
-    logAction(req.user.id, 'UPDATE_LANDING_CONTENT', 'landing_content', key, req);
-    res.json({ success: true, message: 'Landing content updated successfully' });
-  } catch (err) {
-    console.error("Update landing content error:", err);
-    res.status(500).json({ error: err.message });
   }
-});
-
-// ADMIN ENDPOINT: Bulk Upload Facility Images (Supports 1 or multiple files)
-app.post('/api/admin/landing/facilities/upload', authenticateToken, (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
-
-  uploadFacility.array('images', 20)(req, res, (err) => {
-    if (err) {
-      console.error("Facility upload error:", err);
-      return res.status(400).json({ error: err.message });
-    }
-
-    const files = req.files || (req.file ? [req.file] : []);
-    if (!files || files.length === 0) {
-      return res.status(400).json({ error: 'No image uploaded' });
-    }
-
-    const urls = files.map(file => `/uploads/facilities/${file.filename}`);
-    res.json({ success: true, urls, url: urls[0] });
-  });
-});
+);
 
 
 // Get system settings
@@ -22116,110 +24020,13 @@ app.get('/api/activity/recent', authenticateToken, async (req, res) => {
   }
 });
 
-// ============================================
-// MANUAL CTO CREDIT ENTRY (HR / Admin)
-// ============================================
-app.post('/api/leave-balances/manual-cto', authenticateToken, requireAction('cto:write'), async (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. Admin or HR authorization required.' });
-  }
 
-  const { employee_id, credit_hours, reason, year } = req.body;
-  const targetYear = parseInt(year, 10) || new Date().getFullYear();
-  const hours = parseFloat(credit_hours);
-
-  if (!employee_id || isNaN(hours) || hours <= 0 || !reason || !reason.trim()) {
-    return res.status(400).json({ 
-      success: false, 
-      message: 'Valid employee ID, positive credit hours, and detailed reason are required.' 
-    });
-  }
-
-  // Convert hours to days (1 Day = 8 Hours)
-  const creditDays = hours / 8;
-  const phNow = getPHDateTime();
-
-  const connection = await db.promise().getConnection();
-  await connection.beginTransaction();
-
-  try {
-    // 1. Resolve internal integer user ID
-    const [userRows] = await connection.query(
-      "SELECT id, full_name, employee_id FROM users WHERE employee_id = ? OR id = ?",
-      [employee_id, employee_id]
-    );
-
-    if (userRows.length === 0) {
-      await connection.rollback();
-      return res.status(404).json({ success: false, message: 'Employee not found.' });
-    }
-
-    const internalUserId = userRows[0].id;
-    const resolvedEmpId = userRows[0].employee_id;
-    const fullName = userRows[0].full_name;
-
-    // 2. Resolve or create "Compensatory Paid Off" leave type ID
-    let [typeRows] = await connection.query(
-      `SELECT id FROM leave_types WHERE LOWER(name) LIKE '%compensatory%' OR name = 'CTO' LIMIT 1`
-    );
-
-    let leaveTypeId;
-    if (typeRows.length > 0) {
-      leaveTypeId = typeRows[0].id;
-    } else {
-      const [newType] = await connection.query(
-        "INSERT INTO leave_types (name, annual_quota, is_active) VALUES ('Compensatory Paid Off', 0, 1)"
-      );
-      leaveTypeId = newType.insertId;
-    }
-
-    // 3. Ensure balance record exists
-    await connection.query(
-      `INSERT IGNORE INTO employee_leave_balances (user_id, leave_type_id, remaining_days, year, last_updated)
-       VALUES (?, ?, 0, ?, CURDATE())`,
-      [internalUserId, leaveTypeId, targetYear]
-    );
-
-    // 4. Increment balance (Source of Truth)
-    await connection.query(
-      `UPDATE employee_leave_balances 
-       SET remaining_days = remaining_days + ?, last_updated = CURDATE() 
-       WHERE user_id = ? AND leave_type_id = ? AND year = ?`,
-      [creditDays, internalUserId, leaveTypeId, targetYear]
-    );
-
-    // 🔴 5. ADD RECORD TO CTO CREDITS LEDGER (Fixes the sync issue)
-    await connection.query(
-      `INSERT INTO cto_credits (user_id, employee_id, credit_hours, adjustment_days, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [internalUserId, resolvedEmpId, hours, creditDays, reason.trim(), phNow]
-    );
-
-    await connection.commit();
-
-    // 6. Record audit log
-    logAction(
-      req.user.id, 
-      'MANUAL_CTO_CREDIT', 
-      'employee_leave_balances', 
-      internalUserId, 
-      req, 
-      null, 
-      { employee_id: resolvedEmpId, credit_hours: hours, credit_days: creditDays, reason: reason.trim(), year: targetYear }
-    );
-
-    res.json({
-      success: true,
-      message: `Successfully credited ${hours} hrs (${creditDays.toFixed(2)} days) CTO to ${fullName}.`
-    });
-
-  } catch (err) {
-    await connection.rollback();
-    console.error("Manual CTO Credit Error:", err);
-    res.status(500).json({ success: false, message: 'Server error while processing CTO credit entry.' });
-  } finally {
-    connection.release();
-  }
+require('./ctoLedgerRoutes').registerCtoLedgerRoutes(app, {
+    db,
+    authenticateToken,
+    allowRoles,
+    requireAction,
+    getPHDateTime
 });
 
 
@@ -22270,7 +24077,7 @@ app.get('/api/cto-credits/:userId', authenticateToken, verifyOwnership, async (r
       `SELECT id, user_id, employee_id, credit_hours, adjustment_days AS days, reason AS description, 
               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at 
        FROM cto_credits 
-       WHERE (user_id = ? OR employee_id = ? OR user_id = ?) AND YEAR(created_at) = ? 
+       WHERE (user_id = ? OR employee_id = ? OR user_id = ?) AND COALESCE(leave_year, YEAR(created_at)) = ?
        ORDER BY created_at DESC`,
       [internalUserId, stringEmpId, stringEmpId, year]
     );
@@ -22307,109 +24114,7 @@ app.get('/api/cto-credits/:userId', authenticateToken, verifyOwnership, async (r
   }
 });
 
-// 2. POST Manual CTO Credit / Debit Adjustment
-app.post('/api/cto-credits/:userId/adjust', authenticateToken, async (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Forbidden. Admin or HR authorization required.' });
-  }
 
-  const { userId } = req.params;
-  const { adjustment_days, credit_hours, reason, year } = req.body;
-  const targetYear = parseInt(year, 10) || new Date().getFullYear();
-  const days = parseFloat(adjustment_days);
-  const hours = parseFloat(credit_hours);
-
-  if (isNaN(days) || !reason || !reason.trim()) {
-    return res.status(400).json({ 
-      success: false, 
-      message: 'Valid adjustment days and detailed reason are required.' 
-    });
-  }
-
-  const connection = await db.promise().getConnection();
-  await connection.beginTransaction();
-
-  try {
-    // Resolve employee user record
-    const [userRows] = await connection.query(
-      "SELECT id, employee_id, full_name FROM users WHERE id = ? OR employee_id = ?",
-      [userId, userId]
-    );
-
-    if (userRows.length === 0) {
-      await connection.rollback();
-      return res.status(404).json({ success: false, message: 'Employee not found.' });
-    }
-
-    const internalUserId = userRows[0].id;
-    const stringEmpId = userRows[0].employee_id;
-
-    // Ensure cto_credits table exists
-    await connection.query(`
-      CREATE TABLE IF NOT EXISTS cto_credits (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT NOT NULL,
-        employee_id VARCHAR(50) NOT NULL,
-        credit_hours DECIMAL(10,2) DEFAULT 0.00,
-        adjustment_days DECIMAL(10,3) DEFAULT 0.000,
-        reason TEXT NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    // 1. Insert transaction log into cto_credits
-    await connection.query(
-      `INSERT INTO cto_credits (user_id, employee_id, credit_hours, adjustment_days, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, NOW())`,
-      [internalUserId, stringEmpId, hours || (days * 8), days, reason.trim()]
-    );
-
-    // 2. Resolve or create "Compensatory Paid Off" leave type
-    let [typeRows] = await connection.query(
-      `SELECT id FROM leave_types WHERE LOWER(name) LIKE '%compensatory%' OR name = 'CTO' LIMIT 1`
-    );
-
-    let leaveTypeId;
-    if (typeRows.length > 0) {
-      leaveTypeId = typeRows[0].id;
-    } else {
-      const [newType] = await connection.query(
-        "INSERT INTO leave_types (name, annual_quota, is_active) VALUES ('Compensatory Paid Off', 0, 1)"
-      );
-      leaveTypeId = newType.insertId;
-    }
-
-    // 3. Update main employee_leave_balances record
-    await connection.query(
-      `INSERT INTO employee_leave_balances (user_id, leave_type_id, remaining_days, year, last_updated)
-       VALUES (?, ?, ?, ?, CURDATE())
-       ON DUPLICATE KEY UPDATE remaining_days = remaining_days + VALUES(remaining_days), last_updated = CURDATE()`,
-      [internalUserId, leaveTypeId, days, targetYear]
-    );
-
-    await connection.commit();
-
-    logAction(req.user.id, 'ADJUST_CTO_CREDIT', 'cto_credits', internalUserId, req, null, {
-      employee_id: stringEmpId,
-      adjustment_days: days,
-      credit_hours: hours,
-      reason: reason.trim(),
-      year: targetYear
-    });
-
-    res.json({
-      success: true,
-      message: `CTO adjustment of ${days > 0 ? '+' : ''}${days} day(s) successfully recorded.`
-    });
-
-  } catch (err) {
-    await connection.rollback();
-    console.error("CTO Adjustment Error:", err);
-    res.status(500).json({ success: false, message: 'Server error while processing CTO adjustment.' });
-  } finally {
-    connection.release();
-  }
-});
 
 const createLivePositionsTable = `
   CREATE TABLE IF NOT EXISTS visitor_live_positions (

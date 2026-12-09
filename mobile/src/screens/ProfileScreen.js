@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useMemo, useContext, useCallback, useRef } from 'react';
 import { 
@@ -85,7 +86,8 @@ export default function ProfileScreen({ navigation }) {
   const { isDark, toggleTheme } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
   
   const [loading, setLoading] = useState(false);
   const [passwordPolicy, setPasswordPolicy] = useState(null);
@@ -139,8 +141,8 @@ export default function ProfileScreen({ navigation }) {
 
   // Full Read-Only Record Details
   const [fullDetails, setFullDetails] = useState({
-    employee_id: '—', full_name: '—', email: '—', phone: '—', position: 'Simulationist',
-    contract_type: 'Full-time', date_of_joining: '—', date_of_birth: '—', gender: 'Prefer not to say',
+    employee_id: '—', full_name: '—', email: '—', phone: '—', position: '—',
+    contract_type: '—', date_of_joining: '—', date_of_birth: '—', gender: 'Prefer not to say',
     emergency_contact_name: '—', emergency_contact_phone: '—', street: '—', city: '—', state: '—',
     postal_code: '—', country: 'Philippines', sss_number: 'Not Provided', pagibig_number: 'Not Provided',
     philhealth_number: 'Not Provided', tin_number: 'Not Provided',
@@ -231,8 +233,8 @@ export default function ProfileScreen({ navigation }) {
           setFullDetails({
             employee_id: freshUser.employee_id || '—', full_name: freshUser.full_name || freshUser.name || '—',
             email: freshUser.email || '—', phone: freshUser.phone_number || freshUser.phone || '—',
-            position: freshUser.position_level || freshUser.position || 'Simulationist',
-            contract_type: freshUser.contract_type || freshUser.employment_type || 'Full-time',
+            position: freshUser.position_level || freshUser.position || '—',
+            contract_type: freshUser.contract_type || freshUser.employment_type || '—',
             date_of_joining: freshUser.date_of_joining ? String(freshUser.date_of_joining).split('T')[0] : '—',
             date_of_birth: freshUser.date_of_birth ? String(freshUser.date_of_birth).split('T')[0] : '—',
             gender: freshUser.gender || 'Prefer not to say',
@@ -249,7 +251,7 @@ export default function ProfileScreen({ navigation }) {
 
           if (typeof freshUser.profile_picture === 'string' && freshUser.profile_picture.trim()) {
             const fullUrl = getFullImageUrl(freshUser.profile_picture);
-            console.log("🖼️ FETCHED PROFILE URL:", fullUrl); // 👈 CHECK YOUR TERMINAL FOR THIS
+            
             setProfileImage(fullUrl);
             setImageError(false);
             await AsyncStorage.setItem(`@profile_picture_${userId}`, fullUrl);
@@ -318,7 +320,7 @@ export default function ProfileScreen({ navigation }) {
 
       if (res.profile_picture) {
         const fullUrl = getFullImageUrl(res.profile_picture);
-        console.log("🖼️ UPLOADED PROFILE URL:", fullUrl); // 👈 CHECK YOUR TERMINAL FOR THIS
+        
         setProfileImage(fullUrl);
         setImageError(false);
         await AsyncStorage.setItem(`@profile_picture_${userData.id}`, fullUrl);
@@ -578,7 +580,7 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Postal Code / Country</Text><Text style={styles.infoValue}>{fullDetails.postal_code ? `${fullDetails.postal_code}, ` : ''}{fullDetails.country}</Text></View>
               </View>
               <TouchableOpacity style={styles.detailCloseBtn} onPress={() => setShowDetailsModal(false)} activeOpacity={0.8}>
-                <Text style={styles.detailCloseBtnText}>Close Window</Text>
+                <Text style={styles.detailCloseBtnText}>Close</Text>
               </TouchableOpacity>
             </ScrollView>
           </SafeAreaView>
@@ -627,7 +629,7 @@ export default function ProfileScreen({ navigation }) {
               <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.passwordSheetBody}>
                 <Text style={styles.passwordDescription}>Use a unique password to protect your UniVITA account.</Text>
                 <View style={styles.secInputGroup}>
-                  <Text style={styles.inputLabel}>CURRENT PASSWORD</Text>
+                  <Text style={styles.inputLabel}>Current password</Text>
                   <View style={styles.secInputWrapper}>
                     <Lock size={16} color={colors.textSecondary} style={{ marginLeft: 14 }} />
                     <TextInput style={styles.secInput} secureTextEntry={!showCurrent} placeholder="Enter current password" placeholderTextColor={colors.textSecondary} value={currentPassword} onChangeText={setCurrentPassword} autoCapitalize="none" autoCorrect={false} textContentType="password" />
@@ -637,7 +639,7 @@ export default function ProfileScreen({ navigation }) {
                   </View>
                 </View>
                 <View style={styles.secInputGroup}>
-                  <Text style={styles.inputLabel}>NEW PASSWORD</Text>
+                  <Text style={styles.inputLabel}>New password</Text>
                   <View style={styles.secInputWrapper}>
                     <Lock size={16} color={colors.textSecondary} style={{ marginLeft: 14 }} />
                     <TextInput style={styles.secInput} secureTextEntry={!showNew} placeholder="Enter new password" placeholderTextColor={colors.textSecondary} value={newPassword} onChangeText={setNewPassword} autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
@@ -654,7 +656,7 @@ export default function ProfileScreen({ navigation }) {
                   <View style={styles.secCheckRow}>{hasSpecial ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasSpecial && styles.secCheckPassed]}>At least one special character</Text></View>
                 </View>
                 <View style={styles.secInputGroup}>
-                  <Text style={styles.inputLabel}>CONFIRM NEW PASSWORD</Text>
+                  <Text style={styles.inputLabel}>Confirm new password</Text>
                   <View style={styles.secInputWrapper}>
                     <Lock size={16} color={colors.textSecondary} style={{ marginLeft: 14 }} />
                     <TextInput style={styles.secInput} secureTextEntry={!showConfirm} placeholder="Re-enter new password" placeholderTextColor={colors.textSecondary} value={confirmPassword} onChangeText={setConfirmPassword} autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
@@ -680,7 +682,7 @@ export default function ProfileScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 20, paddingBottom: 130, paddingTop: 8 },
   topBar: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 0 },
@@ -780,4 +782,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   infoDivider: { height: 1, backgroundColor: isLight ? '#F8FAFC' : colors.border },
   detailCloseBtn: { backgroundColor: isLight ? '#0F172A' : '#334155', paddingVertical: 16, borderRadius: 16, alignItems: 'center', marginTop: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8, elevation: 3 },
   detailCloseBtnText: { fontFamily: 'Inter_18pt-Bold', fontSize: 14, color: '#FFFFFF' }
-});
+}, layout, 'ProfileScreen'));

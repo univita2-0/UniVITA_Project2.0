@@ -362,21 +362,14 @@
   border-left: 1px solid var(--lay-border);
 }
 
-.lay-profile-trigger {
-  display: inline-flex;
+.lay-user-identity {
+  display: flex;
   align-items: center;
   gap: 10px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 4px;
+  min-width: 0;
+  max-width: 260px;
   text-align: left;
-  cursor: pointer;
-}
-
-.lay-profile-trigger:hover, .lay-profile-trigger.active {
-  background: #f1f7f6;
-  border-color: #d6e8e5;
+  cursor: default;
 }
 
 .lay-avatar {
@@ -394,7 +387,9 @@
 .lay-profile-details {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.35;
 }
 
 .lay-profile-details strong {
@@ -404,14 +399,15 @@
 }
 
 .lay-profile-details small {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--lay-muted);
 }
 
-.lay-profile-chevron {
-  color: #8291a1;
-  margin-left: 4px;
+.lay-profile-details strong, .lay-profile-details small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lay-page-wrapper {
@@ -577,9 +573,18 @@
     gap: 10px;
   }
 
-  .lay-header-date, .lay-header-divider, .lay-profile-details, .lay-profile-chevron {
+  .lay-header-date, .lay-header-divider {
     display: none;
   }
+
+  .lay-header-left { flex: 1; }
+
+  .lay-user-identity { max-width: min(43vw, 240px); gap: 8px; }
+
+  .lay-user-identity .lay-avatar { width: 32px; height: 32px; }
+
+  .lay-profile-details strong { font-size: 12px; }
+  .lay-profile-details small { font-size: 10px; }
 
   .lay-header-info h1 {
     font-size: 19px;

@@ -1,208 +1,81 @@
-// UniVITA / PayrollMain.jsx — cutoff-aware HR interface.
-// Requires the matching server.js and SQL changes described in the delivery notes.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { ChevronLeft, ChevronRight, Search, X, RefreshCw, LockKeyhole } from 'lucide-react';
 import { API_BASE } from '../api';
-import './PayrollMain.css';
 import { getUserRole } from '../permissions';
-
-const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const auth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` } });
-const payrollAuth = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('payroll_token')}` } });
-const money = v => `₱${Number(v || 0).toLocaleString('en-PH', {minimumFractionDigits:2,maximumFractionDigits:2})}`;
-const displayDate = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-PH', {month:'short',day:'numeric',year:'numeric'});
-const periodFor = (year, month, cutoff) => {
-  const mm = String(month).padStart(2,'0');
-  if (cutoff === '11-25') return { label: `${months[month-1]} ${year} | 11-25`, start: `${year}-${mm}-11`, end:`${year}-${mm}-25` };
-  const prior = new Date(year,month-2,26);
-  const yy = prior.getFullYear(), pm = String(prior.getMonth()+1).padStart(2,'0');
-  return {label:`${months[month-1]} ${year} | 26-10`, start:`${yy}-${pm}-26`, end:`${year}-${mm}-10`};
-};
-const fields = [
-  ['transport_allowance','Transport allowance'], ['meal_allowance','Meal allowance'],
-  ['housing_allowance','Housing allowance'], ['bonus','Bonus / 13th month (approved amount)'],
-  ['mbf_deduction','MBF deduction'], ['loan_deduction','Loan / advances'],
-  ['other_deduction','Other authorized deductions']
-];
-const blankAdjustments = () => Object.fromEntries(fields.map(([key])=>[key,'0']));
-const showApiError = e => e?.response?.data?.message || e?.response?.data?.error || e.message || 'Request failed.';
-
-const PayrollMain = ({ setView, onLock, onChangePin, onShowHistory }) => {
-  const isHR = getUserRole() === 'hr_admin';
-  const now = new Date();
-  const [month,setMonth] = useState(now.getMonth()+1);
-  const [year,setYear] = useState(now.getFullYear());
-  const [cutoff,setCutoff] = useState(now.getDate() > 10 ? '11-25' : '26-10');
-  const [people,setPeople] = useState([]);
-  const [history,setHistory] = useState([]);
-  const [query,setQuery] = useState('');
-  const [page,setPage] = useState(1);
-  const [loading,setLoading] = useState(false);
-  const [selected,setSelected] = useState(null);
-  const [adjustments,setAdjustments] = useState(blankAdjustments);
-  const [preview,setPreview] = useState(null);
-  const [previewSource,setPreviewSource] = useState(null);
-  const [busy,setBusy] = useState(false);
-  const [batchOpen,setBatchOpen] = useState(false);
-  const [batchBusy,setBatchBusy] = useState(false);
-  const [periodError,setPeriodError] = useState('');
-  const period = useMemo(()=>periodFor(year,month,cutoff),[year,month,cutoff]);
-  const currentDay = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
-  const incomplete = period.end > currentDay;
-  const records = useMemo(()=>new Map(history.filter(x=>x.month_year===period.label).map(x=>[Number(x.user_id),x])),[history,period.label]);
-
-  const load = useCallback(async()=>{
-    if (!isHR) return;
-    setLoading(true);
-    try {
-      const [a,b]= await Promise.all([
-        axios.get(`${API_BASE}/employees`,auth()),
-        axios.get(`${API_BASE}/payroll/history`,auth())
-      ]);
-      if (!Array.isArray(a.data)||!Array.isArray(b.data)) throw new Error('The server returned an invalid payroll response.');
-      // Historical records remain available even after employment separation.
-      setPeople(a.data.filter(x=>String(x.role||'').toLowerCase()==='instructor' && !['deleted','archived'].includes(String(x.status||'').toLowerCase())));
-      setHistory(b.data);
-      setPeriodError('');
-    } catch(e){setPeriodError(showApiError(e));toast.error(showApiError(e));}
-    finally{setLoading(false);}
-  },[isHR]);
-  useEffect(()=>{load();},[load]);
-  useEffect(()=>{setPage(1);setSelected(null);setPreview(null);},[year,month,cutoff,query]);
-  const matching=people.filter(x=>[x.full_name,x.employee_id,x.position_level].some(v=>String(v||'').toLowerCase().includes(query.toLowerCase())));
-  const pages=Math.max(1,Math.ceil(matching.length/10));
-  const visible=matching.slice((Math.min(page,pages)-1)*10,Math.min(page,pages)*10);
-  const finalized=[...records.values()];
-  const totals=finalized.reduce((a,r)=>({gross:a.gross+Number(r.gross_pay||0),net:a.net+Number(r.net_pay||0)}),{gross:0,net:0});
-  const lock=()=>{localStorage.removeItem('payroll_token');if(onLock)onLock();else if(setView)setView('payroll');};
-  const shiftMonth=d=>{const date=new Date(year,month-1+d,1);setYear(date.getFullYear());setMonth(date.getMonth()+1);};
-  const openEmployee=emp=>{
-    setSelected(emp);setPreview(null);setPreviewSource(null);
-    const record=records.get(Number(emp.id));
-    const values=blankAdjustments();
-    if(record) Object.keys(values).forEach(k=>{values[k]=String(record[k]??0);});
-    setAdjustments(values);
-  };
-  const parseAdjustments=()=>{
-    const output={};
-    for(const [key] of fields){
-      const value=String(adjustments[key]??'').trim();
-      if(!/^\d+(?:\.\d{1,2})?$/.test(value)||Number(value)>1000000) throw new Error(`${key.replaceAll('_',' ')} must be between 0 and 1,000,000 with up to 2 decimals.`);
-      output[key]=Number(value);
-    }
-    return output;
-  };
-  const getPayload=()=>({ user_id: selected.id, month_year:period.label,...parseAdjustments() });
-  const canPrepare = person => String(person?.employment_status || 'active').toLowerCase() === 'active' && String(person?.status || 'active').toLowerCase() === 'active';
-  const calculate=async()=>{
-    if(!selected || records.has(Number(selected.id)) || !canPrepare(selected))return;
-    setBusy(true);
-    try{
-      const data=(await axios.post(`${API_BASE}/payroll/preview`,getPayload(),payrollAuth())).data;
-      if(!data.success||!data.calculated)throw new Error('Server did not return a verified calculation.');
-      setPreview(data.calculated);setPreviewSource(data.source||null);
-      toast.success('Server payroll preview ready.');
-    } catch(e){setPreview(null);toast.error(showApiError(e));if([401,403].includes(e.response?.status))lock();}
-    finally{setBusy(false);}
-  };
-  const finalize=async()=>{
-    if(!selected||!preview||records.has(Number(selected.id))||incomplete||!canPrepare(selected))return;
-    if(!window.confirm(`Finalize ${selected.full_name} for ${period.label}?\n\nNet pay (last server preview): ${money(preview.net_pay)}\nThe server recalculates the cutoff during finalization. Review the resulting saved record before payment confirmation.`))return;
-    setBusy(true);
-    try{
-      const data=(await axios.post(`${API_BASE}/payroll/finalize`,getPayload(),payrollAuth())).data;
-      if(!data.success)throw new Error(data.message||'Finalization failed.');
-      toast.success('Payroll finalized and awaiting actual payment.');setSelected(null);await load();
-    }catch(e){toast.error(showApiError(e));if([401,403].includes(e.response?.status))lock();}
-    finally{setBusy(false);}
-  };
-  const confirmPaid=async rec=>{
-    if(rec.status!=='pending'||!window.confirm(`Confirm actual disbursement of ${money(rec.net_pay)}? This is not an electronic fund transfer.`))return;
-    setBusy(true);
-    try{
-      const data=(await axios.post(`${API_BASE}/payroll/${rec.id}/mark-paid`,{confirm_paid:true},payrollAuth())).data;
-      if(!data.success)throw new Error(data.message||'Payment confirmation failed.');
-      toast.success('Payment confirmation recorded.');await load();
-    }catch(e){toast.error(showApiError(e));}finally{setBusy(false);}
-  };
-  const runBatch=async()=>{
-    if(incomplete)return toast.error('Wait until the cutoff period has ended.');
-    setBatchBusy(true);
-    try{
-      const data=(await axios.post(`${API_BASE}/payroll/run-cutoff`,{month_year:period.label},payrollAuth())).data;
-      if(!data.success)throw new Error(data.message||'Batch failed.');
-      toast.success(`${data.processed} payroll record(s) finalized; ${data.skipped} skipped.`);setBatchOpen(false);await load();
-    }catch(e){toast.error(showApiError(e));}finally{setBatchBusy(false);}
-  };
-  const exportRemittance=()=>{
-    if(!finalized.length)return toast.warning('No finalized cutoff records to export.');
-    const headers=['Employee ID','Name','Cutoff','SSS contribution','PhilHealth','Pag-IBIG','MBF','Tax'];
-    const esc=value=>{const str=String(value??'');return `"${(/^[\s]*[=+@\-]/.test(str)?"'":"")+str.replaceAll('"','""')}"`;};
-    const data=[headers.join(','),...finalized.map(r=>[
-      r.employee_id,r.full_name,r.month_year,r.sss_deduction,r.philhealth_deduction,
-      r.pagibig_deduction,r.mbf_deduction||0,r.tax_deduction
-    ].map(esc).join(','))].join('\r\n');
-    const href=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));
-    const a=document.createElement('a');a.href=href;a.download=`UniVITA_Remittance_${year}_${String(month).padStart(2,'0')}_${cutoff}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
-  };
-  const printSavedPayslip=()=>{
-    if(!saved)return toast.warning('Finalize the payroll before printing an official payslip.');
-    const escape=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-    const rows=[
-      ['Hourly rate',money(saved.salary_rate)],['Payable hours',String(saved.total_hours||0)],
-      ['Overtime',money(saved.overtime_pay)],['Transport',money(saved.transport_allowance)],
-      ['Meal',money(saved.meal_allowance)],['Housing',money(saved.housing_allowance)],
-      ['Bonus',money(saved.bonus)],['Gross pay',money(saved.gross_pay)],
-      ['SSS',money(saved.sss_deduction)],['PhilHealth',money(saved.philhealth_deduction)],
-      ['Pag-IBIG',money(saved.pagibig_deduction)],['MBF',money(saved.mbf_deduction)],
-      ['Tax',money(saved.tax_deduction)],['Loans',money(saved.loan_deduction)],
-      ['Other deductions',money(saved.other_deduction)],['Late deductions',money(saved.late_deduction)],
-      ['NET TAKE-HOME PAY',money(saved.net_pay)]
-    ];
-    const w=window.open('','_blank','width=800,height=900');
-    if(!w)return toast.error('Enable pop-ups to print the payslip.');
-    w.document.write(`<html><head><title>UniVITA Payslip</title><style>body{font:13px Arial,sans-serif;max-width:700px;margin:35px auto;color:#0f172a}h1{text-align:center}p{text-align:center}table{width:100%;border-collapse:collapse}td{padding:9px 7px;border-bottom:1px solid #ddd}td:last-child{text-align:right}tr:last-child{font-weight:bold;font-size:17px;border-top:2px solid black}@media print{body{margin:12mm}}</style></head><body><h1>HCT ACADEMY — PAYSLIP</h1><p>${escape(selected.full_name)} (${escape(selected.employee_id)})</p><p>${escape(period.label)} • ${escape(displayDate(period.start))} – ${escape(displayDate(period.end))}</p><p>PAYMENT STATUS: ${escape(saved.status==='paid'?'PAID':'FINALIZED; PAYMENT NOT CONFIRMED')}</p><table>${rows.map(([name,value])=>`<tr><td>${escape(name)}</td><td>${escape(value)}</td></tr>`).join('')}</table><p>Confidential payroll document — authorized HR issue only.</p></body></html>`);
-    w.document.close();w.focus();w.print();
-  };
-  const exportCsv=()=>{
-    if(!finalized.length)return toast.warning('No finalized records for this cutoff.');
-    const csv=(v)=>{const s=String(v??'');return `"${(/^[\s]*[=+@\-]/.test(s)?"'":"")+s.replaceAll('"','""')}"`;};
-    const keys=['employee_id','full_name','month_year','gross_pay','sss_deduction','philhealth_deduction','pagibig_deduction','mbf_deduction','tax_deduction','net_pay','status'];
-    const data=[keys.join(','),...finalized.map(r=>keys.map(k=>csv(r[k])).join(','))].join('\r\n');
-    const href=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'}));
-    const a=document.createElement('a');a.href=href;a.download=`UniVITA_Payroll_${year}_${String(month).padStart(2,'0')}_${cutoff}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
-  };
-  if(!isHR)return <div className="pm-container"><p>Payroll management is restricted to authorized HR personnel.</p></div>;
-  const saved=selected?records.get(Number(selected.id)):null;
-  const allowanceEligible = selected && (String(selected.contract_type||" ").toLowerCase()==="regular" || String(selected.employment_type||"").toLowerCase()==="part-time");
-  const calc=saved||preview;
-  return <main className="pm-container">
-    <header className="pm-page-heading"><div><p>Prepare, review and finalize instructor payroll by cutoff period.</p></div><div className="pm-toolbar-actions"><button className="pm-btn-outline" onClick={lock}><LockKeyhole size={15}/> Lock payroll</button></div></header>
-    <section className="pm-top-bar">
-      <div className="pm-period-group"><span className="pm-period-label">Payroll cutoff</span><div className="pm-date-navigator"><button className="pm-nav-arrow" onClick={()=>shiftMonth(-1)}><ChevronLeft size={17}/></button><div className="pm-current-date">{months[month-1]} {year}</div><button className="pm-nav-arrow" onClick={()=>shiftMonth(1)} disabled={year>now.getFullYear()||(year===now.getFullYear()&&month>=now.getMonth()+1)}><ChevronRight size={17}/></button></div></div>
-      <div className="pm-period-group"><label className="pm-period-label" htmlFor="pm-cutoff">Cutoff period</label><select id="pm-cutoff" className="pm-input" value={cutoff} onChange={e=>setCutoff(e.target.value)}><option value="26-10">26th (previous month) – 10th</option><option value="11-25">11th – 25th</option></select></div>
-      <div className="pm-period-actions"><span className="pm-period-helper">{displayDate(period.start)} – {displayDate(period.end)} {incomplete?'• In progress':'• Completed'}</span><button className="pm-btn-outline" onClick={load} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
-    </section>
-    {periodError&&<div className="pm-alert" role="alert">{periodError}</div>}
-    <section className="pm-metrics-grid"><div className="pm-metric-card"><span>Instructors in roster</span><strong>{matching.length}</strong></div><div className="pm-metric-card"><span>Finalized for cutoff</span><strong>{finalized.length}</strong></div><div className="pm-metric-card"><span>Finalized gross pay</span><strong>{money(totals.gross)}</strong></div><div className="pm-metric-card"><span>Finalized net pay</span><strong>{money(totals.net)}</strong></div></section>
-    <section className="pm-roster-container"><div className="pm-roster-heading"><div><h2>Cutoff Payroll Register</h2><p>{period.label}. Finalized amounts are loaded from stored payroll records.</p></div><span>{matching.length} people</span></div>
-      <div className="pm-toolbar"><div className="pm-search-box"><Search size={15}/><input aria-label="Search payroll" placeholder="Search employee name or ID" value={query} onChange={e=>setQuery(e.target.value)}/></div><div className="pm-toolbar-actions"><button className="pm-btn-outline" onClick={exportCsv}>Export finalized CSV</button><button className="pm-btn-outline" onClick={exportRemittance}>Export remittance CSV</button><button className="pm-btn-primary" onClick={()=>setBatchOpen(true)} disabled={incomplete||busy||batchBusy||loading||Boolean(periodError)}>Run cutoff batch</button></div></div>
-      <div className="pm-table-wrapper"><table className="pm-table"><thead><tr><th>Employee ID</th><th>Instructor</th><th>Job title</th><th>Contract</th><th>Status</th><th className="text-right">Action</th></tr></thead><tbody>{loading?<tr><td colSpan={6}>Loading payroll data…</td></tr>:visible.length===0?<tr><td colSpan={6}>No matching instructor records.</td></tr>:visible.map(emp=>{const r=records.get(Number(emp.id));return <tr key={emp.id}><td>{emp.employee_id}</td><td>{emp.full_name}</td><td>{emp.position_level||emp.position||'—'}</td><td>{emp.contract_type||emp.employment_type||'—'}</td><td><span className={`pm-status ${r?(r.status==='paid'?'paid':'pending'):'draft'}`}>{r?(r.status==='paid'?'Paid':'Awaiting Payment'):'Not Finalized'}</span></td><td className="text-right"><div className="pm-action-group"><button className="pm-btn-outline pm-table-action" onClick={()=>openEmployee(emp)}>View</button>{r?.status==='pending'&&<button className="pm-btn-primary pm-table-action" onClick={()=>confirmPaid(r)} disabled={busy}>Confirm paid</button>}</div></td></tr>})}</tbody></table></div>
-      <div className="pm-pagination"><span>Page {Math.min(page,pages)} of {pages}</span><div className="pm-pagination-actions"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)}>Previous</button><button disabled={page>=pages} onClick={()=>setPage(p=>p+1)}>Next</button></div></div>
-    </section>
-    {selected&&<div className="pm-modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setSelected(null);}}><section className="pm-modal-card wide" role="dialog" aria-modal="true" aria-label="Payroll details"><header className="pm-modal-header"><div><h3>{saved?'Finalized payslip':'Payroll preview'}</h3><span className="pm-modal-subtitle">{selected.full_name} • {period.label}</span></div><button className="pm-modal-close" onClick={()=>setSelected(null)}><X/></button></header><div className="pm-modal-body">
-      <div className="pm-payslip-summary"><div><span>Employee</span><strong>{selected.employee_id}</strong></div><div><span>Dates</span><strong>{displayDate(period.start)} – {displayDate(period.end)}</strong></div><div><span>Status</span><strong>{saved?(saved.status==='paid'?'Paid':'Finalized'):'Draft (not saved)'}</strong></div></div>
-      {!saved&&<><p className="pm-modal-desc">Enter approved adjustments and request a server-authoritative preview. Changes invalidate the previous preview. Finalization is unavailable before the cutoff ends. Allowances are restricted by employee classification.</p><div className="pm-form-row pm-adjustment-grid">{fields.map(([key,label])=><div className="pm-form-group" key={key}><label htmlFor={`pm-${key}`}>{label}</label><input id={`pm-${key}`} className="pm-input" inputMode="decimal" disabled={!allowanceEligible && ["transport_allowance","meal_allowance","housing_allowance"].includes(key)} value={adjustments[key]} onChange={e=>{setAdjustments(a=>({...a,[key]:e.target.value}));setPreview(null);}}/></div>)}</div><button className="pm-btn-outline" onClick={calculate} disabled={busy||!canPrepare(selected)}>Calculate on server</button></>}
-      {calc?<div className="pm-formal-payslip"><h4>Earnings & deductions</h4>{[
-        ['Recorded / paid hours',Number(calc.total_hours||0).toFixed(2)+' hrs'],['Hourly basis',money(calc.salary_rate)],['Overtime pay',money(calc.overtime_pay)],
-        ['Transport allowance',money(calc.transport_allowance)],['Meal allowance',money(calc.meal_allowance)],['Housing allowance',money(calc.housing_allowance)],['Bonus',money(calc.bonus)],
-        ['Gross earnings',money(calc.gross_pay)],['Tax',money(calc.tax_deduction)],['SSS',money(calc.sss_deduction)],['PhilHealth',money(calc.philhealth_deduction)],['Pag-IBIG',money(calc.pagibig_deduction)],['MBF',money(calc.mbf_deduction)],['Loans',money(calc.loan_deduction)],['Other deductions',money(calc.other_deduction)],['Late / undertime',money(calc.late_deduction)]
-      ].map(([k,v])=><div className="pm-formal-row" key={k}><span>{k}</span><strong>{v}</strong></div>)}<div className="pm-net-banner"><strong>Net take-home pay</strong><strong>{money(calc.net_pay)}</strong></div>{previewSource&&<p className="pm-modal-desc">Verified: {previewSource.regular_hours} working hours, {previewSource.paid_leave_days} approved paid leave days, {previewSource.overtime_hours} approved overtime hours.</p>}</div>:<p className="pm-modal-desc">{saved?'No stored amount available.':'Select Calculate on server to obtain payroll amounts.'}</p>}
-    </div><footer className="pm-modal-footer"><button className="pm-btn-outline" onClick={()=>setSelected(null)}>Close</button>{saved&&<button className="pm-btn-outline" onClick={printSavedPayslip}>Print / Save PDF</button>}{!saved&&<button className="pm-btn-primary" disabled={busy||!preview||incomplete||!canPrepare(selected)} onClick={finalize}>Finalize cutoff</button>}</footer></section></div>}
-    {batchOpen&&<div className="pm-modal-backdrop"><section className="pm-modal-card small" role="dialog" aria-modal="true"><header className="pm-modal-header"><h3>Run cutoff payroll</h3><button className="pm-modal-close" onClick={()=>setBatchOpen(false)}><X/></button></header><div className="pm-modal-body"><p className="pm-modal-desc">Finalize eligible instructors for <strong>{period.label}</strong>. The server validates all records and skips already-finalized employee/cutoff pairs. Confirm approved allowances and payroll policies before proceeding.</p></div><footer className="pm-modal-footer"><button className="pm-btn-outline" onClick={()=>setBatchOpen(false)}>Cancel</button><button className="pm-btn-primary" disabled={batchBusy||incomplete} onClick={runBatch}>{batchBusy?'Processing…':'Run cutoff batch'}</button></footer></section></div>}
+import { useFormalConfirm } from '../components/FormalConfirmModal';
+import { months, adjustmentFields, blankAdjustments, normalize, canPrepare, allowanceEligible, money, num, phToday, periodFor, dateText, statusLabel, parseAdjustments, deductions, totalsMismatch, totals, matches, csvCell, salaryBasis, timestampText } from '../utils/payrollWorkspace.mjs';
+import './PayrollMain.css';
+const auth=()=>({headers:{Authorization:`Bearer ${localStorage.getItem('auth_token')}`}});
+const payrollAuth=()=>({headers:{Authorization:`Bearer ${localStorage.getItem('payroll_token')}`}});
+const apiError=e=>e?.response?.data?.message||e?.response?.data?.error||e.message||'Request failed.';
+const PAGE_SIZE=10;
+const earnings=[['overtime_pay','Overtime pay'],['transport_allowance','Transport allowance'],['meal_allowance','Meal allowance'],['housing_allowance','Housing allowance'],['bonus','Bonus']];
+const deductionRows=[['tax_deduction','Withholding tax'],['sss_deduction','SSS'],['philhealth_deduction','PhilHealth'],['pagibig_deduction','Pag-IBIG'],['mbf_deduction','MBF'],['loan_deduction','Loans / advances'],['other_deduction','Other deductions'],['late_deduction','Late / undertime']];
+const Status=({value})=><span className={`pw-status pw-${normalize(value)==='paid'?'paid':normalize(value)==='pending'?'pending':value==='preview'?'preview':'draft'}`}>{value==='preview'?'Preview':statusLabel(value)}</span>;
+const Amount=({value})=><span className="pw-money">{money(value)}</span>;
+const Metric=({label,value})=><div className="pw-metric"><span>{label}</span><strong>{value}</strong></div>;
+const Field=({label,value})=><div className="pw-field"><span className="pw-field-label">{label}</span><div className="pw-field-value">{value??'—'}</div></div>;
+function Drawer({title,subtitle,onClose,children,footer,busy}){const ref=useRef(null);useEffect(()=>{const el=ref.current;el.showModal();return()=>{if(el.open)el.close();};},[]);return createPortal(<dialog ref={ref} className="pw-drawer" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} onKeyDown={e=>e.stopPropagation()} aria-labelledby="pw-drawer-title"><header><div><h2 id="pw-drawer-title">{title}</h2><p>{subtitle}</p></div><button type="button" className="pw-icon" aria-label="Close" onClick={onClose} disabled={busy}><X size={20}/></button></header><div className="pw-drawer-body">{children}</div><footer>{footer}</footer></dialog>,document.body);}
+function Breakdown({calc,source}){return <div className="pw-breakdown"><section className="pw-detail-section"><h3>Attendance Summary</h3><div className="pw-fields pw-attendance-fields"><Field label="Payable hours" value={`${num(calc.total_hours).toFixed(2)} hrs`}/><Field label="Hourly rate" value={money(calc.salary_rate)}/><Field label="Overtime hours" value={`${num(calc.overtime_hours).toFixed(2)} hrs`}/>{source&&<><Field label="Regular hours" value={`${num(source.regular_hours).toFixed(2)} hrs`}/><Field label="Paid leave" value={`${num(source.paid_leave_days)} days`}/><Field label="Late minutes" value={num(source.late_minutes)}/></>}</div></section><section className="pw-detail-section"><h3>Earnings</h3><div className="pw-amount-list">{source&&<div className="pw-line"><span>Base earnings</span><Amount value={Math.round((num(calc.gross_pay)-earnings.reduce((sum,[key])=>sum+num(calc[key]),0))*100)/100}/></div>}{earnings.map(([k,l])=><div className="pw-line" key={k}><span>{l}</span><Amount value={calc[k]}/></div>)}<div className="pw-line pw-total"><strong>Gross pay</strong><Amount value={calc.gross_pay}/></div></div></section><section className="pw-detail-section"><h3>Deductions</h3><div className="pw-amount-list">{deductionRows.map(([k,l])=><div className="pw-line" key={k}><span>{l}</span><Amount value={calc[k]}/></div>)}<div className="pw-line pw-total"><strong>Total deductions</strong><Amount value={deductions(calc)}/></div></div></section><div className="pw-net"><span>Net pay</span><strong>{money(calc.net_pay)}</strong></div>{totalsMismatch(calc)&&<p className="pw-warning" role="status">Stored amounts do not reconcile. Review before confirming payment.</p>}</div>}
+const downloadCsv=(name,headers,rows)=>{const blob=new Blob(['\uFEFF', [headers,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});const href=URL.createObjectURL(blob);const a=document.createElement('a');a.href=href;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);};
+function printPayslip(r){const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');const rows=[['Hourly rate',money(r.salary_rate)],['Payable hours',num(r.total_hours).toFixed(2)],['Overtime hours',num(r.overtime_hours).toFixed(2)],...earnings.map(([k,l])=>[l,money(r[k])]),['Gross pay',money(r.gross_pay)],...deductionRows.map(([k,l])=>[l,money(r[k])]),['Total deductions',money(deductions(r))],['Net pay',money(r.net_pay)]];const w=window.open('','_blank','width=800,height=900');if(!w)return toast.error('Enable pop-ups to print.');w.opener=null;w.document.write(`<html><head><title>UniVITA Payslip</title><style>body{font:14px Arial;max-width:700px;margin:32px auto;color:#142332}h1,p{text-align:center}table{width:100%;border-collapse:collapse}td{padding:8px;border-bottom:1px solid #ddd}td:last-child{text-align:right}tr:last-child{font-weight:bold;border-top:2px solid #333}</style></head><body><h1>HCT Academy — Payslip</h1><p>${esc(r.full_name)} (${esc(r.employee_id)})</p><p>${esc(r.month_year)}${r.period_start&&r.period_end?' · '+esc(dateText(r.period_start))+' – '+esc(dateText(r.period_end)):''}</p><p>Payment status: ${esc(statusLabel(r.status))}</p><table>${rows.map(([l,v])=>`<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table><p>Confidential payroll document.</p></body></html>`);w.document.close();w.focus();w.print();}
+export default function PayrollMain({setView,onLock,onChangePin,initialView='processing'}){
+  const isHR=getUserRole()==='hr_admin';const today=phToday();const [initialYear,initialMonth,initialDay]=today.split('-').map(Number);
+  const [year,setYear]=useState(initialYear),[month,setMonth]=useState(initialMonth),[cutoff,setCutoff]=useState(initialDay<=10?'26-10':'11-25');
+  const [workspace,setWorkspace]=useState(initialView),[tab,setTab]=useState('preview'),[historyPeriod,setHistoryPeriod]=useState('all'),[decision,setDecision]=useState('all');
+  const [people,setPeople]=useState([]),[history,setHistory]=useState([]),[drafts,setDrafts]=useState({}),[selected,setSelected]=useState(null),[editor,setEditor]=useState('preview');
+  const [values,setValues]=useState(blankAdjustments),[baseline,setBaseline]=useState(blankAdjustments),[detailPreview,setDetailPreview]=useState(null),[query,setQuery]=useState(''),[page,setPage]=useState(1),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[progress,setProgress]=useState('');
+  const lockRef=useRef(false),mounted=useRef(true),loadSeq=useRef(0);const {ask,confirmation}=useFormalConfirm();
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;loadSeq.current++;};},[]);
+  const period=useMemo(()=>periodFor(year,month,cutoff),[year,month,cutoff]);const incomplete=period.end>today;
+  const navigationRef=useRef({onLock,setView});navigationRef.current={onLock,setView};
+  const lock=useCallback(()=>{localStorage.removeItem('payroll_token');const nav=navigationRef.current;nav.onLock?nav.onLock():nav.setView?.('payroll');},[]);
+  const load=useCallback(async()=>{if(!isHR)return;const seq=++loadSeq.current;setLoading(true);setError('');try{const [a,b]=await Promise.all([axios.get(`${API_BASE}/employees`,auth()),axios.get(`${API_BASE}/payroll/history`,auth())]);if(!Array.isArray(a.data)||!Array.isArray(b.data))throw Error('Invalid payroll response.');if(!mounted.current||seq!==loadSeq.current)return;setPeople(a.data.filter(p=>normalize(p.role)==='instructor'));setHistory(b.data);setDrafts(old=>Object.fromEntries(Object.entries(old).map(([k,d])=>[k,{...d,preview:null,source:null}])));}catch(e){if(mounted.current&&seq===loadSeq.current){setError(apiError(e));if(e.response?.status===401)lock();}}finally{if(mounted.current&&seq===loadSeq.current)setLoading(false);}},[isHR,lock]);
+  useEffect(()=>{if(!isHR)return;if(!localStorage.getItem('payroll_token')){lock();return;}load();},[isHR,load,lock]);
+  useEffect(()=>{setWorkspace(initialView);setSelected(null);setQuery('');},[initialView]);
+  useEffect(()=>{setPage(1);},[query,decision,historyPeriod,period.label,workspace,tab]);
+  const eligible=useMemo(()=>people.filter(canPrepare),[people]);const savedForPeriod=useMemo(()=>history.filter(r=>r.month_year===period.label),[history,period.label]);const savedMap=useMemo(()=>new Map(savedForPeriod.map(r=>[Number(r.user_id),r])),[savedForPeriod]);
+  const keyFor=p=>`${period.label}:${p.id}`;const draftFor=p=>drafts[keyFor(p)];const previewFor=p=>draftFor(p)?.preview;
+  const processed=eligible.filter(p=>savedMap.has(Number(p.id))||previewFor(p));const processingAmounts=[...savedForPeriod,...eligible.filter(p=>!savedMap.has(Number(p.id))&&previewFor(p)).map(previewFor)];const processingTotals=totals(processingAmounts);
+  const historyPeriods=useMemo(()=>[...new Set(history.map(r=>r.month_year).filter(Boolean))],[history]);
+  const periodRecords=history.filter(r=>historyPeriod==='all'||r.month_year===historyPeriod);const recordTotals=totals(periodRecords);const filteredRecords=periodRecords.filter(r=>(decision==='all'||normalize(r.status)===decision)&&matches(r,query));const filteredPeople=eligible.filter(p=>matches(p,query));const rows=workspace==='records'?filteredRecords:filteredPeople;const pages=Math.max(1,Math.ceil(rows.length/PAGE_SIZE));const shownPage=Math.min(page,pages);const visible=rows.slice((shownPage-1)*PAGE_SIZE,shownPage*PAGE_SIZE);
+  const task=async fn=>{if(!mounted.current||lockRef.current||loading||error)return;lockRef.current=true;setBusy(true);try{await fn();}catch(e){if(mounted.current){toast.error(apiError(e));if([401,403].includes(e.response?.status))lock();}}finally{lockRef.current=false;if(mounted.current){setBusy(false);setProgress('');}}};
+  const openPerson=(p,mode=tab)=>{const d=draftFor(p);const adj=d?.values||blankAdjustments();setSelected({type:'employee',person:p});setValues({...adj});setBaseline({...adj});setDetailPreview(d?.preview?{calc:d.preview,source:d.source}:null);setEditor(mode);};
+  const openTotals=()=>setSelected({type:'totals'});
+  const openRecord=r=>{setSelected({type:'record',record:r});setEditor('preview');};
+  const dirty=JSON.stringify(values)!==JSON.stringify(baseline);
+  const closeDrawer=async()=>{if(busy||lockRef.current)return;if(selected?.type==='employee'&&dirty&&!await ask({title:'Discard Changes',message:'Unsaved adjustments will be lost.',confirmLabel:'Discard',variant:'danger'}))return;setSelected(null);};
+  const previewOne=async(p,adj)=>{const payload={user_id:p.id,month_year:period.label,...parseAdjustments(adj,p)};const {data}=await axios.post(`${API_BASE}/payroll/preview`,payload,payrollAuth());if(!data?.success||!data.calculated)throw Error(data?.message||'Unable to calculate payroll.');return {values:{...adj},preview:data.calculated,source:data.source||null};};
+  const calculate=()=>task(async()=>{const p=selected?.person;if(!p||!canPrepare(p)||savedMap.has(Number(p.id)))return;const d=await previewOne(p,values);if(!mounted.current)return;setDrafts(old=>({...old,[keyFor(p)]:d}));setBaseline({...values});setDetailPreview({calc:d.preview,source:d.source});toast.success('Preview ready.');});
+  const calculateAll=()=>task(async()=>{const candidates=eligible.filter(p=>!savedMap.has(Number(p.id)));if(!candidates.length)return toast.info('No payroll to calculate.');let ok=0,failed=0;for(const p of candidates){if(!mounted.current)break;setProgress(`${ok+failed+1} / ${candidates.length}`);try{const d=await previewOne(p,draftFor(p)?.values||blankAdjustments());if(!mounted.current)break;setDrafts(old=>({...old,[keyFor(p)]:d}));ok++;}catch(e){if([401,403].includes(e.response?.status))throw e;failed++;setDrafts(old=>({...old,[keyFor(p)]:{...old[keyFor(p)],preview:null,error:apiError(e)}}));}}if(mounted.current)toast[failed?'warning':'success'](`${ok} preview(s) ready${failed?` · ${failed} failed`:''}.`);});
+  const finalize=async()=>{const p=selected?.person;if(!p||dirty||!detailPreview||incomplete||savedMap.has(Number(p.id))||busy||loading||error||lockRef.current)return;if(!await ask({title:'Finalize Payroll',message:`${p.full_name} · Preview net pay: ${money(detailPreview.calc.net_pay)}. The server recalculates before saving.`,confirmLabel:'Finalize'}))return;await task(async()=>{const {data}=await axios.post(`${API_BASE}/payroll/finalize`,{user_id:p.id,month_year:period.label,...parseAdjustments(values,p)},payrollAuth());if(!data?.success)throw Error(data?.message||'Finalization failed.');if(!mounted.current)return;setDrafts(old=>{const next={...old};delete next[keyFor(p)];return next;});setSelected(null);toast.success('Payroll finalized.');await load();});};
+  const markPaid=async r=>{if(normalize(r.status)!=='pending'||busy||loading||error||lockRef.current)return;if(!await ask({title:'Confirm Payment',message:`Confirm actual payment of ${money(r.net_pay)} to ${r.full_name}. This does not transfer funds.${totalsMismatch(r)?' Stored amounts do not reconcile. Verify the payment before confirming.':''}`,confirmLabel:'Mark as Paid'}))return;await task(async()=>{const {data}=await axios.post(`${API_BASE}/payroll/${r.id}/mark-paid`,{confirm_paid:true},payrollAuth());if(!data?.success)throw Error(data?.message||'Payment confirmation failed.');if(!mounted.current)return;setSelected(null);toast.success('Payment recorded.');await load();});};
+  const runBatch=async()=>{if(incomplete||busy||loading||error||lockRef.current)return;if(eligible.some(p=>!savedMap.has(Number(p.id))&&Object.values(draftFor(p)?.values||{}).some(v=>num(v)!==0)))return toast.warning('Individual adjustments exist. Finalize those records separately.');if(!await ask({title:'Finalize Cutoff Batch',message:`${dateText(period.start)} – ${dateText(period.end)}. Finalizes eligible instructors using zero adjustments.`,confirmLabel:'Finalize Batch'}))return;await task(async()=>{const {data}=await axios.post(`${API_BASE}/payroll/run-cutoff`,{month_year:period.label},payrollAuth());if(!data?.success)throw Error(data?.message||'Batch failed.');if(!mounted.current)return;toast.success(`${data.processed} finalized · ${data.skipped} skipped.`);await load();});};
+  const switchWorkspace=async next=>{if(next===workspace||busy)return;setWorkspace(next);setQuery('');setSelected(null);if(setView)setView(next==='records'?'payroll-history':'payroll-main');};
+  const shiftMonth=delta=>{const d=new Date(Date.UTC(year,month-1+delta,1));if(d.getUTCFullYear()<2000||d.getUTCFullYear()>initialYear||(d.getUTCFullYear()===initialYear&&d.getUTCMonth()+1>initialMonth))return;setYear(d.getUTCFullYear());setMonth(d.getUTCMonth()+1);};
+  const exportRecords=async(remittance=false)=>{if(disabled||!filteredRecords.length)return; if(!await ask({title:remittance?'Export Remittance':'Export Payroll',message:'The file contains confidential payroll information.',confirmLabel:'Export'}))return; if(!mounted.current||!localStorage.getItem('payroll_token'))return;const keys=remittance?['employee_id','full_name','month_year','sss_deduction','philhealth_deduction','pagibig_deduction','mbf_deduction','tax_deduction']:['employee_id','full_name','month_year','gross_pay','sss_deduction','philhealth_deduction','pagibig_deduction','mbf_deduction','tax_deduction','loan_deduction','other_deduction','late_deduction','net_pay','status'];downloadCsv(`UniVITA_${remittance?'Remittance':'Payroll'}_${today}.csv`,keys,filteredRecords.map(r=>keys.map(k=>r[k])));};
+  if(!isHR)return <div className="pw-root"><p>HR access required.</p></div>;
+  const p=selected?.person;const record=selected?.record;const calc=record||detailPreview?.calc;const summary=selected?.type==='totals';const disabled=busy||loading||Boolean(error);
+  return <main className="pw-root">
+    <header className="pw-header"><div className="pw-workspace-tabs" aria-label="Payroll workspace"><button className={workspace==='processing'?'active':''} aria-pressed={workspace==='processing'} onClick={()=>switchWorkspace('processing')} disabled={busy}>Payroll Processing</button><button className={workspace==='records'?'active':''} aria-pressed={workspace==='records'} onClick={()=>switchWorkspace('records')} disabled={busy}>Payroll Records</button></div><div className="pw-actions"><button className="pw-btn" disabled={disabled} onClick={load}><RefreshCw size={15}/> Refresh</button><button className="pw-btn" disabled={busy} onClick={lock}><LockKeyhole size={15}/> Lock</button></div></header>
+    {error&&<div role="alert" className="pw-error">{error} <button className="pw-btn" onClick={load} disabled={busy||loading}>Retry</button></div>}
+    {workspace==='processing'?<>
+      <section className="pw-card pw-period"><div><label>Payroll month</label><div className="pw-month"><button aria-label="Previous month" className="pw-icon" disabled={busy} onClick={()=>shiftMonth(-1)}><ChevronLeft size={18}/></button><strong>{months[month-1]} {year}</strong><button aria-label="Next month" className="pw-icon" disabled={busy||(year===initialYear&&month===initialMonth)} onClick={()=>shiftMonth(1)}><ChevronRight size={18}/></button></div></div><div><label htmlFor="pw-cutoff">Cutoff</label><select id="pw-cutoff" value={cutoff} disabled={busy} onChange={e=>setCutoff(e.target.value)}><option value="26-10">26th – 10th</option><option value="11-25">11th – 25th</option></select></div><div className="pw-period-text"><label>Payroll period</label><div className="pw-period-range"><strong>{dateText(period.start)} – {dateText(period.end)}</strong><span className={`pw-status ${incomplete?'pw-pending':'pw-preview'}`}>{incomplete?'Open':'Ready for finalization'}</span></div></div></section>
+      <div className="pw-metrics"><Metric label="Eligible instructors" value={loading||error?'—':eligible.length}/><Metric label="Not calculated" value={loading||error?'—':eligible.length-processed.length}/><Metric label="For review" value={loading||error?'—':eligible.filter(p=>!savedMap.has(Number(p.id))&&previewFor(p)).length}/><Metric label="Finalized" value={loading||error?'—':savedForPeriod.length}/></div>
+      <div className="pw-coverage pw-card"><div className="pw-coverage-info"><span>{loading||error?'Payroll data unavailable.':`${processed.length} of ${eligible.length} eligible instructors calculated.`}</span><button className="pw-btn" disabled={disabled||!processingAmounts.length} onClick={openTotals}>View Totals</button></div><div className="pw-progress" aria-label="Payroll preparation progress"><span className="active">1 Preparation</span><span className={processed.length?'active':''}>2 Review</span><span className={savedForPeriod.length?'active':''}>3 Finalization</span></div></div>
+      <section className="pw-card"><nav className="pw-tabs" aria-label="Processing sections">{[['preview','Payroll Preview'],['salary','Salary Details'],['adjust','Adjustments']].map(([k,l])=><button key={k} disabled={busy} className={tab===k?'active':''} aria-pressed={tab===k} onClick={()=>setTab(k)}>{l}</button>)}</nav><div className="pw-toolbar pw-processing-toolbar"><label className="pw-search"><Search size={15}/><input aria-label="Search instructors" placeholder="Search name or ID" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="pw-actions">{tab==='preview'&&<><button className="pw-btn" disabled={disabled} onClick={calculateAll}>{progress?`Calculating ${progress}`:'Calculate / Recalculate'}</button><button className="pw-primary" disabled={disabled||incomplete||!eligible.length} onClick={runBatch}>Finalize Batch</button></>}</div></div>{incomplete&&tab==='preview'&&<p className="pw-note">Finalization requires the cutoff end date.</p>}
+      <div className="pw-table-scroll"><table className="pw-table"><thead><tr>{(tab==='salary'?['Employee','Position','Status','Action']:tab==='adjust'?['Employee','Position','Adjustment Status','Action']:['Employee','Position','Payroll Status','Action']).map((h,i)=><th key={h} className={i===3?'pw-end':''}>{h}</th>)}</tr></thead><tbody>{loading||error||!visible.length?<tr><td colSpan={4} className="pw-empty">{loading?'Loading payroll…':error?'Payroll unavailable.':'No eligible instructors found.'}</td></tr>:visible.map(emp=>{const saved=savedMap.get(Number(emp.id));const d=draftFor(emp);const hasAdjustments=Object.values(d?.values||{}).some(v=>num(v)!==0);return <tr key={emp.id}><td><strong>{emp.full_name}</strong><small>{emp.employee_id}</small></td><td>{emp.position_level||emp.position||'—'}</td><td>{tab==='salary'?<span className="pw-status pw-preview">Active</span>:tab==='adjust'?<span className="pw-status pw-draft">{saved?'Finalized':hasAdjustments?'Prepared':'Not prepared'}</span>:<><Status value={saved?.status||(d?.preview?'preview':'draft')}/>{d?.error&&<small className="pw-row-error">Calculation failed</small>}</>}</td><td className="pw-end"><button className="pw-btn" disabled={disabled} onClick={()=>tab==='salary'?openPerson(emp,'salary'):saved?openRecord(saved):openPerson(emp)}>View</button></td></tr>;})}</tbody></table></div><Pagination page={shownPage} pages={pages} count={rows.length} setPage={setPage}/></section>
+    </>:<>
+      <div className="pw-metrics"><Metric label="Finalized records" value={loading||error?'—':periodRecords.length}/><Metric label="Awaiting payment" value={loading||error?'—':periodRecords.filter(r=>normalize(r.status)==='pending').length}/><Metric label="Paid records" value={loading||error?'—':periodRecords.filter(r=>normalize(r.status)==='paid').length}/><Metric label="Payroll periods" value={loading||error?'—':new Set(periodRecords.map(r=>r.month_year)).size}/></div>
+      <section className="pw-card"><nav className="pw-tabs" aria-label="Payment status">{[['all','All Records'],['pending','Awaiting Payment'],['paid','Paid']].map(([k,l])=><button key={k} disabled={busy} className={decision===k?'active':''} aria-pressed={decision===k} onClick={()=>setDecision(k)}>{l}</button>)}</nav><div className="pw-toolbar pw-records-toolbar"><label className="pw-search"><Search size={15}/><input aria-label="Search payroll records" placeholder="Search name or ID" value={query} onChange={e=>setQuery(e.target.value)}/></label><select aria-label="Payroll period" value={historyPeriod} disabled={busy} onChange={e=>setHistoryPeriod(e.target.value)}><option value="all">All periods</option>{historyPeriods.map(label=><option key={label}>{label}</option>)}</select><div className="pw-actions"><button className="pw-btn" disabled={disabled||!periodRecords.length} onClick={openTotals}>View Totals</button><button className="pw-btn" disabled={disabled||!filteredRecords.length} onClick={()=>exportRecords(false)}>Export CSV</button><button className="pw-btn" disabled={disabled||!filteredRecords.length} onClick={()=>exportRecords(true)}>Remittance CSV</button></div></div><div className="pw-table-scroll"><table className="pw-table pw-records"><thead><tr>{['Payroll period','Employee','Finalized','Payment status','Action'].map((h,i)=><th key={h} className={i===4?'pw-end':''}>{h}</th>)}</tr></thead><tbody>{loading||error||!visible.length?<tr><td colSpan={5} className="pw-empty">{loading?'Loading payroll…':error?'Payroll unavailable.':'No payroll records found.'}</td></tr>:visible.map(r=><tr key={r.id}><td><strong>{r.month_year||'—'}</strong>{r.period_start&&r.period_end&&<small>{dateText(r.period_start)} – {dateText(r.period_end)}</small>}</td><td><strong>{r.full_name}</strong><small>{r.employee_id}</small></td><td>{timestampText(r.finalized_at)}</td><td><Status value={r.status}/></td><td className="pw-end"><button className="pw-btn" disabled={disabled} onClick={()=>openRecord(r)}>View</button></td></tr>)}</tbody></table></div><Pagination page={shownPage} pages={pages} count={rows.length} setPage={setPage}/></section>
+    </>}
+    {summary&&<Drawer title="Payroll Totals" subtitle={workspace==='records'?(historyPeriod==='all'?'All payroll periods':historyPeriod):period.label} busy={busy} onClose={closeDrawer} footer={<button className="pw-btn" onClick={closeDrawer}>Close</button>}><h3>Confidential Summary</h3><div className="pw-fields"><Field label="Records included" value={workspace==='records'?periodRecords.length:processingAmounts.length}/><Field label="Gross pay" value={money((workspace==='records'?recordTotals:processingTotals).gross)}/><Field label="Total deductions" value={money((workspace==='records'?periodRecords:processingAmounts).every(r=>deductions(r)!=null)?(workspace==='records'?recordTotals:processingTotals).ded:null)}/><Field label="Net pay" value={money((workspace==='records'?recordTotals:processingTotals).net)}/></div><p className="pw-note">{workspace==='records'?'All records for the selected period(s).':'Includes calculated previews and finalized records for the selected cutoff.'}</p></Drawer>}
+    {selected&&!summary&&<Drawer title={record?'Payroll Details':editor==='salary'?'Salary Details':'Payroll Review'} subtitle={`${(p||record).full_name} · ${(p||record).employee_id} · ${record?.month_year||period.label}`} busy={busy} onClose={closeDrawer} footer={<><button className="pw-btn" disabled={busy} onClick={closeDrawer}>Close</button>{record?<><button className="pw-btn" disabled={disabled} onClick={()=>printPayslip(record)}>Print Payslip</button>{workspace==='records'&&normalize(record.status)==='pending'&&<button className="pw-primary" disabled={disabled} onClick={()=>markPaid(record)}>Mark as Paid</button>}</>:editor!=='salary'&&<><button className="pw-btn" disabled={disabled} onClick={calculate}>{busy?'Calculating…':detailPreview?'Recalculate':'Calculate'}</button><button className="pw-primary" disabled={disabled||dirty||!detailPreview||incomplete||savedMap.has(Number(p.id))} onClick={finalize}>Finalize Payroll</button></>}</>}>
+      {record?<><section className="pw-detail-section"><h3>Payroll Information</h3><div className="pw-fields"><Field label="Payment status" value={<Status value={record.status}/>}/><Field label="Period" value={record.period_start?`${dateText(record.period_start)} – ${dateText(record.period_end)}`:record.month_year}/><Field label="Finalized" value={timestampText(record.finalized_at)}/>{normalize(record.status)==='paid'&&<Field label="Payment confirmed" value={timestampText(record.paid_at)}/>}</div></section><Breakdown calc={record}/></>:<><section className="pw-detail-section"><h3>Salary Information</h3><div className="pw-fields"><Field label="Position" value={p.position_level||p.position||'—'}/><Field label="Compensation basis" value={salaryBasis(p).basis}/><Field label="Monthly salary" value={money(p.monthly_salary)}/><Field label="Working days / month" value={p.work_days_per_month}/>{salaryBasis(p).basis==='Hourly'&&<Field label="Configured hourly rate" value={money(salaryBasis(p).rate)}/>}</div></section>{editor!=='salary'&&<><section className="pw-detail-section"><h3>Adjustments</h3>{!allowanceEligible(p)&&<p className="pw-note">Allowances are not available for this classification.</p>}<div className="pw-adjustments">{adjustmentFields.map(([k,l])=><label key={k}>{l}<input inputMode="decimal" value={values[k]} disabled={busy||(!allowanceEligible(p)&&['transport_allowance','meal_allowance','housing_allowance'].includes(k))} onChange={e=>{setValues(old=>({...old,[k]:e.target.value}));setDetailPreview(null);}}/></label>)}</div></section>{calc?<Breakdown calc={calc} source={detailPreview.source}/>:<p className="pw-note">Calculate to review earnings and deductions.</p>}</>}</>}
+    </Drawer>}{confirmation}
   </main>;
-};
-
-export default PayrollMain;
+}
+function Pagination({page,pages,count,setPage}){return <div className="pw-pagination"><span>{count?`Showing ${(page-1)*PAGE_SIZE+1}–${Math.min(page*PAGE_SIZE,count)} of ${count}`:'0 records'}</span><div className="pw-actions"><button className="pw-icon" aria-label="Previous page" disabled={page<=1} onClick={()=>setPage(page-1)}><ChevronLeft size={17}/></button><span>{page} / {pages}</span><button className="pw-icon" aria-label="Next page" disabled={page>=pages} onClick={()=>setPage(page+1)}><ChevronRight size={17}/></button></div></div>}

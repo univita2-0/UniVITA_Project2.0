@@ -1,3 +1,4 @@
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Plus, Edit3, Trash2, MapPin, Search, X, ChevronLeft, ChevronRight, AlertCircle, Crosshair } from 'lucide-react';
@@ -47,12 +48,16 @@ const MapUpdater = ({ center }) => {
 };
 
 const LocationsManagement = () => {
+  const { ask, confirmation } = useFormalConfirm();
+  const [detail,setDetail] = useState(null);
+  const [baseline,setBaseline] = useState(null);
   const { can, isAdmin } = useRole();
   const canWrite = can('locations:write');
 
   const [locations, setLocations] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState(false);
   const [processing, setProcessing] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -74,12 +79,13 @@ const LocationsManagement = () => {
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
 
   const loadLocations = useCallback(async () => {
-    setLoading(true);
+    setLoading(true);setLoadError(false);
     try {
       const res = await axios.get(`${API_BASE}/school-locations`, getAuthHeaders());
       const sorted = (res.data || []).sort((a, b) => b.id - a.id);
       setLocations(sorted);
     } catch (err) {
+      setLoadError(true);
       toast.error("Failed to load locations");
     } finally {
       setLoading(false);
@@ -129,6 +135,7 @@ const LocationsManagement = () => {
       await axios.delete(`${API_BASE}/school-locations/${deleteTargetId}`, getAuthHeaders());
       toast.success("Location deleted successfully");
       loadLocations();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to delete location");
     } finally {
@@ -139,7 +146,15 @@ const LocationsManagement = () => {
     }
   };
 
+  const snapshot = JSON.stringify(locationForm);
+  useEffect(()=>{if(showModal)setBaseline(snapshot);else setBaseline(null);},[showModal]);
+  const closeForm = async () => {
+    if (processing) return;
+    if (baseline !== null && baseline !== snapshot && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    setShowModal(false);resetForm();
+  };
   const handleSave = async () => {
+    if(processing)return;
     // FIX 10.9 — defense-in-depth
     if (!canWrite) {
       toast.error('You do not have permission to save locations.');
@@ -148,6 +163,7 @@ const LocationsManagement = () => {
     if (!locationForm.name.trim()) return toast.warning("Location name required");
     if (locationForm.latitude === 0 || locationForm.longitude === 0) return toast.warning("Please pin a valid location on the map.");
 
+    if (!(await ask({title:'Save Location',message:'Confirm resource details.',confirmLabel:'Save'}))) return;
     setProcessing(true);
     try {
       if (editingLocation) {
@@ -160,6 +176,7 @@ const LocationsManagement = () => {
       setShowModal(false);
       resetForm();
       loadLocations();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       toast.error(err.response?.data?.message || "Error saving location");
     } finally {
@@ -195,7 +212,8 @@ const LocationsManagement = () => {
     !searchQuery || loc.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const totalPages = Math.ceil(filteredLocations.length / itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredLocations.length / itemsPerPage));
+  useEffect(()=>setCurrentPage(p=>Math.min(p,totalPages)),[totalPages]);
   const currentLocations = filteredLocations.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   const mapCenter = locationForm.latitude && locationForm.longitude
@@ -223,16 +241,10 @@ const LocationsManagement = () => {
           <strong>{locations.filter(loc => Number(loc.radius) > 0).length}</strong>
         </div>
       </section>
-      {canWrite && (
-        <div className="expert-header facility-header-actions">
-          <button className="expert-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
-          <Plus size={16} aria-hidden="true" />
-            Register New Location
-          </button>
-        </div>
-      )}
 
-      <div className="expert-search-card">
+
+      <div className="expert-card arm-resource-card">
+      <div className="expert-search-card arm-resource-toolbar">
         <div className="expert-search-row">
           <div className="expert-search-input-group">
             <Search size={18} className="text-muted" />
@@ -245,22 +257,27 @@ const LocationsManagement = () => {
             />
             {searchQuery && <button type="button" className="facility-clear-search" aria-label="Clear location search" onClick={() => setSearchQuery('')}><X size={16} /></button>}
           </div>
+          
+          <div className="arm-toolbar-actions">
           <div className="expert-stats-badge">
             Showing <strong>{filteredLocations.length}</strong> of {locations.length}
           </div>
+            {canWrite && (<button className="expert-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+          <Plus size={16} aria-hidden="true" />
+            Add Location
+          </button>)}
+          </div>
         </div>
       </div>
-
-      <div className="expert-card">
         {loading ? (
           <div className="expert-loading">Loading locations...</div>
-        ) : filteredLocations.length === 0 ? (
+        ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load locations. <button onClick={loadLocations}>Retry</button></div>) : filteredLocations.length === 0 ? (
           <div className="expert-empty">
             <p>No locations found.</p>
             {searchQuery
               ? <span>Try adjusting your search criteria.</span>
               : (canWrite
-                  ? <span>Click "Register New Location" to configure options.</span>
+                  ? <span>Click "Add Location" to configure options.</span>
                   : <span>No locations configured yet.</span>)}
           </div>
         ) : (
@@ -270,10 +287,7 @@ const LocationsManagement = () => {
                 <thead>
                   <tr>
                     <th>Location Name</th>
-                    <th className="text-center">Latitude</th>
-                    <th className="text-center">Longitude</th>
-                    <th className="text-center">Radius (m)</th>
-                    {canWrite && <th className="text-right">Actions</th>}
+                    <th className="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -282,19 +296,7 @@ const LocationsManagement = () => {
                       <td>
                         <span className="font-semibold text-dark">{loc.name}</span>
                       </td>
-                      <td className="text-center font-mono text-muted">{Number(loc.latitude).toFixed(6)}</td>
-                      <td className="text-center font-mono text-muted">{Number(loc.longitude).toFixed(6)}</td>
-                      <td className="text-center">
-                        <span className="expert-chip default">{loc.radius}m</span>
-                      </td>
-                      {canWrite && (
-                        <td>
-                          <div className="expert-action-group right">
-                            <button className="expert-btn-icon" onClick={() => handleEdit(loc)} title="Edit Location">Edit</button>
-                            <button className="expert-btn-icon danger" onClick={() => handleDeleteClick(loc.id, loc.name)} title="Delete Location">Delete</button>
-                          </div>
-                        </td>
-                      )}
+<td className="text-right"><button className="expert-btn-icon" onClick={()=>setDetail(loc)}>View</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -318,12 +320,12 @@ const LocationsManagement = () => {
       {/* Add/Edit Modal — reachable only via HR-gated openers */}
       <FormalModal
         show={showModal}
-        onClose={() => { setShowModal(false); resetForm(); }}
-        title={editingLocation ? 'Edit Campus Location' : 'Register New Location'}
+        onClose={closeForm}
+        title={editingLocation ? 'Edit Campus Location' : 'Add Location'}
         wide
         footer={
           <>
-            <button className="expert-btn-secondary" onClick={() => { setShowModal(false); resetForm(); }} disabled={processing}>Cancel</button>
+            <button className="expert-btn-secondary" onClick={closeForm} disabled={processing}>Cancel</button>
             <button className="expert-btn-primary" onClick={handleSave} disabled={processing}>
               {processing ? 'Saving...' : (editingLocation ? 'Update Location' : 'Save Location')}
             </button>
@@ -452,13 +454,15 @@ const LocationsManagement = () => {
       >
         <div className="expert-confirm-body">
           <p className="expert-confirm-title">
-            Are you sure you want to permanently delete <strong>"{deleteTargetName}"</strong>?
+            Remove <strong>{deleteTargetName}</strong>?
           </p>
           <div className="expert-confirm-note danger">
-            <p>Warning: This may affect existing instructor schedules and attendance routing logic.</p>
+            <p>Locations used by schedules cannot be removed.</p>
           </div>
         </div>
       </FormalModal>
+      {detail&&<FormalModal show={true} onClose={()=>setDetail(null)} title="Location Details" wide footer={<><button className="expert-btn-secondary" onClick={()=>setDetail(null)}>Close</button>{canWrite&&<><button className="expert-btn-icon danger" onClick={()=>{handleDeleteClick(detail.id,detail.name);setDetail(null);}}>Remove</button><button className="expert-btn-primary" onClick={()=>{handleEdit(detail);setDetail(null);}}>Edit</button></>}</>}><div className="arm-detail-grid"><div><span>Location Name</span><strong>{detail.name || "—"}</strong></div><div><span>Latitude</span><strong>{detail.latitude || "—"}</strong></div><div><span>Longitude</span><strong>{detail.longitude || "—"}</strong></div><div><span>Geofence Radius</span><strong>{`${detail.radius} m` || "—"}</strong></div></div>{Number.isFinite(Number(detail.latitude))&&Number.isFinite(Number(detail.longitude))&&<div className="arm-detail-map"><MapContainer center={[Number(detail.latitude),Number(detail.longitude)]} zoom={15} style={{height:280,width:'100%'}}><TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'/><Marker position={[Number(detail.latitude),Number(detail.longitude)]} icon={customMarker}/><Circle center={[Number(detail.latitude),Number(detail.longitude)]} radius={Number(detail.radius)||0}/></MapContainer></div>}</FormalModal>}
+      {confirmation}
     </div>
   );
 };

@@ -1,29 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Download, Calendar, FileText, CheckCircle, Clock, ShieldCheck, Award, Users, ShieldAlert, Layers, BookOpen } from 'lucide-react';
 import './ComplianceReports.css';
+import {ReportDocument,ReportPreview,ReportSection,ReportTable,reportTimestamp} from './ReportDocument';
 import { API_BASE } from '../api';
 import { getUserRole } from '../permissions';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
 });
-
-const readBlobError = async (err) => {
-  const data = err?.response?.data;
-  if (!data) return null;
-  if (data instanceof Blob) {
-    try {
-      const text = await data.text();
-      const parsed = JSON.parse(text);
-      return parsed.message || parsed.error || null;
-    } catch {
-      return null;
-    }
-  }
-  return data.message || data.error || null;
-};
 
 const ComplianceReports = () => {
   // ---- Role detection (Fix 10.13) ----
@@ -38,7 +23,7 @@ const ComplianceReports = () => {
   const [loading, setLoading] = useState(false);
   const [lastGenerated, setLastGenerated] = useState(null);
   const [printReport, setPrintReport] = useState(null);
-  const autoPrintRef = useRef(false);
+
 
   const [programs, setPrograms] = useState([]);
   const [courses, setCourses] = useState([]);
@@ -66,14 +51,7 @@ const ComplianceReports = () => {
     fetchFilterData();
   }, []);
 
-  useEffect(() => {
-    if (!printReport || !autoPrintRef.current) return;
-    autoPrintRef.current = false;
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => window.print());
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [printReport]);
+
 
   const generateReport = async () => {
     // ---- Defense-in-depth: HR only ----
@@ -102,28 +80,25 @@ const ComplianceReports = () => {
         ...getAuthHeaders()
       });
       if (!response.data?.success || !Array.isArray(response.data?.records)) {
-        throw new Error('The compliance source returned invalid report data.');
+        throw new Error('Unable to prepare report.');
       }
-      autoPrintRef.current = true;
       setPrintReport(response.data);
 
       const nowMs = Date.now();
       localStorage.setItem('last_compliance_report', nowMs.toString());
       setLastGenerated(new Date(nowMs));
 
-      toast.info('Print preview opened. Select Save as PDF to export the report.');
+      toast.info('Report ready for review.');
     } catch (err) {
       console.error(err);
-      autoPrintRef.current = false;
-      let errorMsg = err.message || 'Failed to generate attendance report.';
+      let errorMsg = 'Unable to prepare report.';
       const status = err.response?.status;
 
       if (status === 401) errorMsg = 'Session expired. Please log in again.';
       else if (status === 403) errorMsg = 'You do not have permission to generate compliance reports.';
       else if (status === 404) errorMsg = 'No active instructor records found for this period.';
       else if (status === 400) {
-        const backendMsg = await readBlobError(err);
-        errorMsg = backendMsg || 'Invalid report parameters.';
+        errorMsg = 'Check the report filters.';
       } else if (!err.response) errorMsg = 'Network error. Please check your connection and try again.';
 
       toast.error(errorMsg);
@@ -159,12 +134,12 @@ const ComplianceReports = () => {
         {/* Left: Configuration */}
         <div className="formal-cr-card">
           <div className="formal-cr-card-header">
-            <h3>Report Scope Parameters</h3>
+            <h3>Report Filters</h3>
           </div>
           <div className="formal-cr-card-body">
             <div className="formal-cr-form-row">
               <div className="formal-cr-form-group">
-                <label>Program Filter (Optional)</label>
+                <label>Program</label>
                 <div className="formal-cr-input-wrapper">
                   <select value={programId} onChange={e => { setProgramId(e.target.value); setCourseName(''); }} disabled={loading || !canWrite}>
                     <option value="">All Programs</option>
@@ -174,7 +149,7 @@ const ComplianceReports = () => {
               </div>
 
               <div className="formal-cr-form-group">
-                <label>Course Filter (Optional)</label>
+                <label>Course</label>
                 <div className="formal-cr-input-wrapper">
                   <select value={courseName} onChange={e => setCourseName(e.target.value)} disabled={loading || !canWrite}>
                     <option value="">All Courses</option>
@@ -186,7 +161,7 @@ const ComplianceReports = () => {
 
             <div className="formal-cr-form-row">
               <div className="formal-cr-form-group">
-                <label>Target Month</label>
+                <label>Month</label>
                 <div className="formal-cr-input-wrapper">
                   <select value={month} onChange={e => setMonth(parseInt(e.target.value, 10))} disabled={loading || !canWrite}>
                     {monthNames.map((name, idx) => (
@@ -197,7 +172,7 @@ const ComplianceReports = () => {
               </div>
 
               <div className="formal-cr-form-group">
-                <label>Fiscal Year</label>
+                <label>Year</label>
                 <div className="formal-cr-input-wrapper">
                   <select value={year} onChange={e => setYear(parseInt(e.target.value, 10))} disabled={loading || !canWrite}>
                     {years.map(y => (
@@ -213,11 +188,11 @@ const ComplianceReports = () => {
             <div className="formal-cr-status-area">
               {lastGenerated ? (
                 <div className="formal-cr-status success">
-                  <span>Last exported: {lastGenerated.toLocaleString()}</span>
+                  <span>Last prepared: {lastGenerated.toLocaleString('en-US',{timeZone:'Asia/Manila',hour12:true})}</span>
                 </div>
               ) : (
                 <div className="formal-cr-status neutral">
-                  <span>No recent exports on this device.</span>
+                  <span>No recent reports.</span>
                 </div>
               )}
 
@@ -225,9 +200,9 @@ const ComplianceReports = () => {
               {canWrite && (
                 <button className="formal-cr-btn-primary" onClick={generateReport} disabled={loading}>
                   {loading ? (
-                    <><span className="formal-cr-spinner"></span> Preparing Internal Report...</>
+                    <><span className="formal-cr-spinner"></span> Preparing report…</>
                   ) : (
-                    <>Print / Save as PDF</>
+                    <>Preview Report</>
                   )}
                 </button>
               )}
@@ -238,7 +213,7 @@ const ComplianceReports = () => {
         {/* Right: Output Specifications */}
         <div className="formal-cr-card">
           <div className="formal-cr-card-header">
-            <h3>Auditing Methodology & Document Specifications</h3>
+            <h3>Report Information</h3>
           </div>
           <div className="formal-cr-card-body bg-light">
             <p className="formal-cr-specs-desc">
@@ -249,13 +224,13 @@ const ComplianceReports = () => {
               <li>
                 <div>
                   <strong>Approved Leave Adjustment</strong>
-                  <span>Source formula: Present shifts ÷ (Scheduled shifts − Approved leave days) × 100. Reconcile leave-unit differences and source records before formal sign-off.</span>
+                  <span>Attendance rate uses present shifts and adjusted scheduled shifts. Verify leave units before sign-off.</span>
                 </div>
               </li>
               <li>
                 <div>
                   <strong>Undertime & Equivalent Days</strong>
-                  <span>Displays recorded undertime and equivalent days from the report source. Validate calculations and employment rules before using the data for payroll.</span>
+                  <span>Review recorded undertime and equivalent days before payroll use.</span>
                 </div>
               </li>
               <li>
@@ -266,7 +241,7 @@ const ComplianceReports = () => {
               </li>
               <li>
                 <div>
-                  <strong>Timekeeping Source & Privacy Notice</strong>
+                  <strong>Confidentiality and Review</strong>
                   <span>Includes a confidential handling notice and document review fields; individual employee DTR acknowledgment is recorded separately.</span>
                 </div>
               </li>
@@ -276,66 +251,23 @@ const ComplianceReports = () => {
       </div>
 
       {canWrite && printReport && (
-        <section className="cr-print-only" aria-label="Monthly attendance and timekeeping summary">
-          <div className="cr-document-header">
-            <div>
-              <h1>HCT ACADEMY</h1>
-              <p className="cr-doc-accent">MONTHLY ATTENDANCE AND TIMEKEEPING COMPLIANCE SUMMARY — INTERNAL</p>
-              <p>Healthcare Training Center & Clinical Simulation Laboratories</p>
-              <p>611 Shaw Boulevard, Pasig City, Metro Manila</p>
-            </div>
-            <div className="cr-document-meta">
-              <strong>REF: ATT-SUM-{printReport.period.year}{String(printReport.period.month).padStart(2, '0')}</strong>
-              <span>Period: {new Date(printReport.period.year, printReport.period.month - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' })}</span>
-              <span>Prepared for: Internal HR Review</span>
-              <span>Generated (PHT): {new Date(printReport.generated_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })}</span>
-              <span>Scope: {printReport.filters.course || (printReport.filters.program_id ? `Program ${printReport.filters.program_id}` : 'All programs')}</span>
-            </div>
-          </div>
-
-          <div className="cr-summary">
-            <div><span>Faculty Records</span><strong>{printReport.records.length}</strong></div>
-            <div><span>Scheduled Hours</span><strong>{printReport.records.reduce((sum, r) => sum + Number(r.scheduled_hours || 0), 0).toFixed(1)} h</strong></div>
-            <div><span>Rendered Hours</span><strong>{printReport.records.reduce((sum, r) => sum + Number(r.rendered_hours || 0), 0).toFixed(1)} h</strong></div>
-            <div><span>Attendance Rate</span><strong>{(() => {
-              const expected = printReport.records.reduce((sum, r) => sum + Math.max(0, Number(r.scheduled_shifts || 0) - Number(r.leave_days || 0)), 0);
-              const present = printReport.records.reduce((sum, r) => sum + Number(r.present_shifts || 0), 0);
-              return expected > 0 ? `${Math.min(100, present / expected * 100).toFixed(1)}%` : 'N/A';
-            })()}</strong></div>
-          </div>
-
-          <div className="cr-methodology">
-            <strong>REPORT BASIS & LIMITATIONS</strong>
-            <p>Source: UniVITA schedules, recorded attendance, approved leave, and overtime requests. Attendance rate uses present shifts divided by scheduled shifts minus approved leave days, where the denominator is positive. Counts and hour totals require source reconciliation; this is not a government-prescribed DTR, an audited certification, or proof of payroll disbursement.</p>
-          </div>
-
-          <table className="cr-document-table">
-            <thead><tr>
-              <th>Employee ID</th><th>Instructor</th><th>Position</th>
-              <th>Sched</th><th>Pres</th><th>Late</th><th>UT (min)</th><th>Leave</th>
-              <th>Unexc Abs</th><th>Sched Hrs</th><th>Rend Hrs</th><th>Eqv Days</th>
-              <th>OT Hrs</th><th>Att Rate</th><th>Verification Status</th>
-            </tr></thead>
-            <tbody>{printReport.records.map((r, idx) => (
-              <tr key={`${r.employee_id}-${idx}`}>
-                <td>{r.employee_id}</td><td>{r.full_name}</td><td>{r.position}</td>
-                <td>{r.scheduled_shifts}</td><td>{r.present_shifts}</td><td>{r.late_count}</td>
-                <td>{r.total_undertime_mins}</td><td>{r.leave_days}</td><td>{r.unexcused_absences}</td>
-                <td>{r.scheduled_hours}</td><td>{r.rendered_hours}</td><td>{r.equivalent_days}</td>
-                <td>{r.overtime_hours}</td><td>{r.attendance_rate}</td>
-                <td>{Number(r.scheduled_shifts) === 0 ? 'NO SCHEDULE DATA' : 'FOR HR REVIEW'}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-
-          <div className="cr-legend">SCHED = scheduled shifts; PRES = recorded present shifts; UT = undertime minutes; UNEXC ABS = derived unexcused absence count; EQV DAYS = rendered hours / 8; OT HRS = approved overtime hours; ATT RATE = derived attendance rate. A zero may indicate no source records, not verified absence.</div>
-          <div className="cr-signatures">
-            <div><span className="cr-sign-line"/><strong>PREPARED BY: HR REPRESENTATIVE</strong><small>Name / Signature / Date</small></div>
-            <div><span className="cr-sign-line"/><strong>REVIEWED BY: DESIGNATED SUPERVISOR</strong><small>Name / Signature / Date</small></div>
-            <div><span className="cr-sign-line"/><strong>APPROVED BY: AUTHORIZED SIGNATORY</strong><small>Name / Signature / Date</small></div>
-          </div>
-          <footer className="cr-document-footer"><strong>CONFIDENTIAL — AUTHORIZED HR AND MANAGEMENT USE ONLY</strong><span>Handle according to HCT Academy records-management policies and the Data Privacy Act of 2012 (RA 10173). Individual daily time records and acknowledgment, when required, are maintained separately.</span></footer>
-        </section>
+        <ReportPreview orientation="landscape" subtitle="Monthly Attendance and Timekeeping Compliance Summary" onClose={()=>setPrintReport(null)} guard={()=>getUserRole()==='hr_admin'}>
+          <ReportDocument title="Monthly Attendance and Timekeeping Compliance Summary" metadata={[
+            ['Reference',`ATT-SUM-${printReport.period.year}${String(printReport.period.month).padStart(2,'0')}`],
+            ['Reporting Period',new Date(printReport.period.year,printReport.period.month-1,1).toLocaleString('en-US',{month:'long',year:'numeric'})],
+            ['Prepared For','Internal HR Review'],['Prepared (PHT)',reportTimestamp(printReport.generated_at)],
+            ['Program',programs.find(p=>String(p.id)===String(printReport.filters.program_id))?.program_name||(printReport.filters.program_id?'Selected program':'All Programs')],['Course',printReport.filters.course||'All Courses']
+          ]} summary={[
+            ['Instructor Records',printReport.records.length],
+            ['Scheduled Hours',`${printReport.records.reduce((sum,r)=>sum+Number(r.scheduled_hours||0),0).toFixed(1)} h`],
+            ['Rendered Hours',`${printReport.records.reduce((sum,r)=>sum+Number(r.rendered_hours||0),0).toFixed(1)} h`],
+            ['Attendance Rate',(()=>{const expected=printReport.records.reduce((sum,r)=>sum+Math.max(0,Number(r.scheduled_shifts||0)-Number(r.leave_days||0)),0);const present=printReport.records.reduce((sum,r)=>sum+Number(r.present_shifts||0),0);return expected>0?`${Math.min(100,present/expected*100).toFixed(1)}%`:'N/A';})()]
+          ]} signatures={['Prepared By: HR Representative','Reviewed By: Designated Supervisor','Approved By: Authorized Signatory']} confidential="CONFIDENTIAL — AUTHORIZED HR AND MANAGEMENT USE ONLY" footer="Handle according to HCT Academy records-management policies and the Data Privacy Act of 2012 (RA 10173). Individual daily time records and acknowledgment, when required, are maintained separately.">
+            <ReportSection title="Attendance Records"><ReportTable dense numeric={[3,4,5,6,7,8,9,10,11,12,13]} headers={['Employee ID','Instructor','Position','Sched','Pres','Late','UT (min)','Leave','Unexc Abs','Sched Hrs','Rend Hrs','Eqv Days','OT Hrs','Att Rate','Verification Status']} rows={printReport.records.map(r=>[r.employee_id,r.full_name,r.position,r.scheduled_shifts,r.present_shifts,r.late_count,r.total_undertime_mins,r.leave_days,r.unexcused_absences,r.scheduled_hours,r.rendered_hours,r.equivalent_days,r.overtime_hours,r.attendance_rate,Number(r.scheduled_shifts)===0?'No schedule data':'For HR review'])}/></ReportSection>
+            <p className="ur-note">Sched = scheduled shifts; Pres = present shifts; UT = undertime minutes; Unexc Abs = derived unexcused absences; Eqv Days = rendered hours ÷ 8; OT Hrs = approved overtime hours; Att Rate = derived attendance rate. Zero may indicate missing records, not verified absence.</p>
+            <ReportSection title="Report Basis and Limitations"><p className="ur-note">Based on recorded schedules, attendance, approved leave and overtime. Attendance rate uses present shifts divided by scheduled shifts less approved leave days, where positive. Verify counts and hours before sign-off. This is an internal summary, not a government-prescribed DTR, audited certification or proof of payroll payment.</p></ReportSection>
+          </ReportDocument>
+        </ReportPreview>
       )}
     </div>
   );

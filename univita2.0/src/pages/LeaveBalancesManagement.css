@@ -1,6 +1,6 @@
 .lbm-page { 
   background: #F8FAFC; 
-  padding: 5px 10px 10px;
+  padding: 2px 5px 5px;
   min-height: 100vh; 
   font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif; 
   color: #0F172A;
@@ -501,7 +501,7 @@
   margin-bottom: 1.25rem;
 }
 @media  (max-width: 768px)  {
-.lbm-page { padding: 1.25rem; }
+.lbm-page { padding: 2px 5px 5px; }
 .lbm-page .lbm-toolbar { flex-direction: column; align-items: stretch; }
 .lbm-page .lbm-tabs { justify-content: center; }
 .lbm-page .lbm-actions-group { justify-content: space-between; }
@@ -513,7 +513,7 @@
 }
 
 /* UniVITA enterprise refinement */
-.lbm-page { padding:5px 10px 10px !important; min-height:100%; background:transparent; font-family:Inter,system-ui,sans-serif;color:#172B3A; }
+.lbm-page { padding:2px 5px 5px !important; min-height:100%; background:transparent; font-family:Inter,system-ui,sans-serif;color:#172B3A; }
 .lbm-page .lbm-header {margin-bottom:14px;}
 .lbm-page .lbm-eyebrow {font-size:10px;font-weight:750;letter-spacing:.13em;color:#0D9488;margin-bottom:5px;}
 .lbm-page .lbm-title{font-size:clamp(20px,2vw,25px);line-height:1.25;letter-spacing:-.035em;color:#122938;margin:0 0 5px;}
@@ -547,7 +547,7 @@
 
 
 .lbm-page {
-  padding: 5px 10px 10px;
+  padding: 2px 5px 5px;
   min-height: 100%;
   background: transparent;
   color: #0f172a;
@@ -720,7 +720,7 @@
 
 
 .lbm-page {
-  padding: 5px 10px 10px;
+  padding: 2px 5px 5px;
   min-height: 0;
   color: #0f172a;
   font-family: Inter, system-ui, sans-serif;
@@ -1128,4 +1128,231 @@
   ) {
     max-width: 100% !important;
   }
+}
+
+/* Annual balance table and right-side detail drawer, scoped to this page. */
+.lbm-page .lbm-employee-id{display:block;color:#64748b;font-size:11px;margin-top:3px}.lbm-page .lbm-credit-value{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}.lbm-page .lbm-other-credit{display:flex;gap:8px;justify-content:space-between;font-size:11.5px;min-width:160px}.lbm-page .lbm-other-credit strong{white-space:nowrap}.lbm-page .lbm-drawer-overlay{justify-content:flex-end;align-items:stretch;padding:0}.lbm-page .lbm-credit-drawer{display:flex;flex-direction:column;width:min(560px,100vw);max-width:100%;height:100%;max-height:100%;border-radius:0;margin:0}.lbm-page .lbm-credit-drawer .lbm-custom-modal-body{flex:1;min-height:0;max-height:none;overflow:auto}.lbm-page .lbm-credit-drawer .lbm-custom-modal-footer,.lbm-page .lbm-credit-drawer .lbm-custom-modal-header{flex-shrink:0}.lbm-page .lbm-section-label{font-size:14px;font-weight:700;margin:16px 0 9px}.lbm-page .lbm-detail-note{font-size:12px;color:#64748b;margin:7px 0;line-height:1.5}.lbm-page .lbm-credit-card,.lbm-page .lbm-history-entry{padding:12px;border:1px solid #dce5df;border-radius:7px;margin:9px 0;background:#fff;overflow-wrap:anywhere}.lbm-page .lbm-credit-card-top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px}.lbm-page .lbm-credit-card-top b{font-size:15px;color:#216748;font-variant-numeric:tabular-nums}.lbm-page .lbm-credit-progress{height:7px;border-radius:7px;background:#edf1ef;margin:12px 0;overflow:hidden}.lbm-page .lbm-credit-progress span{height:100%;display:block;background:#28734c;border-radius:7px}.lbm-page .lbm-credit-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.lbm-page .lbm-credit-stats small,.lbm-page .lbm-credit-stats strong{display:block;font-size:12px}.lbm-page .lbm-credit-stats small{color:#64748b;margin-bottom:3px}.lbm-page .lbm-adjust-form{border-top:1px solid #dce5df;padding-top:12px;margin-top:12px;display:grid;gap:9px}.lbm-page .lbm-adjust-form label{display:grid;gap:5px;font-size:12px;font-weight:600}.lbm-page .lbm-adjust-form :is(input,select,textarea){width:100%;padding:8px;border:1px solid #cbd5d1;border-radius:5px;font:inherit}.lbm-page .lbm-adjust-actions{display:flex;justify-content:flex-end;gap:8px}.lbm-page .lbm-invalid,.lbm-page .lbm-credit-card-top b.lbm-invalid{color:#b33636}.lbm-page .lbm-history-entry small{color:#64748b;font-size:11px}.lbm-page .lbm-history-entry p{font-size:12px;margin-top:5px}.lbm-page .lbm-credit-drawer :is(button,input,select,textarea):focus-visible{outline:2px solid #28734c;outline-offset:2px}
+
+
+/* Employee balance table: preserve data and actions; scope layout to this view. */
+.lbm-page .lbm-content-card { min-width: 0; max-width: 100%; }
+.lbm-page .lbm-employee-table-scroll {
+  width: 100%; max-width: 100%; min-width: 0; overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.lbm-page .lbm-employee-table-scroll:focus-visible {
+  outline: 2px solid #0d9488; outline-offset: -2px;
+}
+.lbm-page .lbm-employee-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.lbm-page .lbm-employee-table th,
+.lbm-page .lbm-employee-table td {
+  box-sizing: border-box; padding: 12px 11px;
+  white-space: normal; overflow-wrap: anywhere; vertical-align: middle;
+}
+.lbm-page .lbm-employee-table th {
+  font-size: 11px; line-height: 1.4; font-weight: 700;
+  letter-spacing: .025em; text-align: left;
+}
+.lbm-page .lbm-employee-table td { font-size: 12px; line-height: 1.5; }
+.lbm-page .lbm-employee-table .lbm-col-employee strong { display: block; font-weight: 650; color: #24364a; }
+.lbm-page .lbm-employee-table .lbm-employee-id { margin-top: 3px; line-height: 1.35; }
+.lbm-page .lbm-employee-table .lbm-col-position { color: #475569; }
+.lbm-page .lbm-employee-table :is(.lbm-col-balance,.lbm-col-updated,.lbm-col-actions) { text-align: center; }
+.lbm-page .lbm-employee-table .lbm-col-updated { font-variant-numeric: tabular-nums; }
+.lbm-page .lbm-employee-table .lbm-credit-value { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
+.lbm-page .lbm-employee-table .lbm-credit-uninitialized { font-weight: 400; color: #64748b; font-size: 11px; }
+.lbm-page .lbm-employee-table .lbm-other-credits-list { display: grid; gap: 4px; min-width: 0; }
+.lbm-page .lbm-employee-table .lbm-other-credit {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,86px); gap: 8px;
+  align-items: start; min-width: 0; font-size: 11.5px; line-height: 1.45;
+}
+.lbm-page .lbm-employee-table .lbm-other-label { min-width: 0; overflow-wrap: anywhere; color: #475569; }
+.lbm-page .lbm-employee-table .lbm-other-credit strong { min-width: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.lbm-page .lbm-employee-table .lbm-action-row-buttons {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+  width: 100%; max-width: 110px; min-width: 0; margin: 0 auto;
+}
+.lbm-page .lbm-employee-table .lbm-action-row-buttons > button {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0;
+  height: auto; min-height: 32px; padding: 6px 5px;
+  font-size: 11.5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere;
+  justify-content: center; text-align: center; flex-shrink: 0;
+}
+.lbm-page .lbm-employee-table .lbm-btn-balances { background: #f0fdfa; border-color: #a7ccc7; color: #0f766e; }
+.lbm-page .lbm-employee-table .lbm-btn-cto { background: #fff; border-color: #d6e0e8; color: #334155; }
+.lbm-page .lbm-employee-table .lbm-btn-cto:hover { background: #f8fafc; border-color: #99bfb9; color: #0f766e; }
+.lbm-page .lbm-search-row { gap: 10px; }
+.lbm-page .lbm-search-row .lbm-search-input-group { flex: 1 1 260px; min-width: 0 !important; max-width: 400px; }
+.lbm-page .lbm-search-row > .lbm-btn-outline { flex: 0 0 auto; }
+@media (max-width: 640px) {
+  .lbm-page .lbm-search-row .lbm-search-input-group { flex: 1 1 100%; max-width: 100% !important; }
+  .lbm-page .lbm-search-row > .lbm-btn-outline { margin-left: auto; }
+  .lbm-page .lbm-toolbar .lbm-tabs { flex-wrap: wrap; }
+}
+
+/* Unified employee leave details: single entry point and independent CTO ledger. */
+.lbm-page .lbm-unified-overlay { padding: 24px 16px; overflow: hidden; }
+.lbm-page .lbm-unified-details { width: min(100%, 1000px); max-width: 1000px; max-height: 90vh; max-height: 90dvh; display: flex; flex-direction: column; }
+.lbm-page .lbm-unified-details .lbm-custom-modal-header { gap: 12px; padding: 18px 24px; }
+.lbm-page .lbm-unified-details .lbm-custom-modal-header > div { min-width: 0; overflow-wrap: anywhere; }
+.lbm-page .lbm-unified-details .lbm-custom-modal-body { display: block; flex: 1 1 auto; min-height: 0; padding: 20px 24px; overflow: auto; overscroll-behavior: contain; }
+.lbm-page .lbm-unified-details .lbm-custom-modal-footer { padding: 12px 24px; }
+.lbm-page .lbm-detail-tabs { display:flex; gap: 20px; padding: 0 24px; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; }
+.lbm-page .lbm-detail-tabs > button { appearance: none; border: 0; border-bottom: 2px solid transparent; padding: 13px 2px 11px; background: transparent; color:#64748b; font: inherit; font-weight: 600; cursor:pointer; }
+.lbm-page .lbm-detail-tabs > button.active { color: #0f766e; border-bottom-color: #0d9488; }
+.lbm-page .lbm-cto-workspace { display: grid; gap: 16px; min-width:0; }
+.lbm-page .lbm-cto-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.lbm-page .lbm-cto-heading h4, .lbm-page .lbm-cto-adjust-v2 h4 { margin:0; font-size:15px; font-weight:650; color:#0f172a; }
+.lbm-page .lbm-cto-heading p { margin:4px 0 0; font-size:12px; color:#64748b; line-height:1.5; }
+.lbm-page .lbm-cto-summary-v2 { padding:0; border:0; background:transparent; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card { min-width:0; gap:5px; padding:14px; background:#fff; border-color:#e2e8f0; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card.highlight { background:#f0fdfa; border-color:#a7d9d1; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card-label { text-transform:none; letter-spacing:0; font-size:12px; line-height:1.4; font-weight:600; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card-value { display:flex; gap:4px; flex-wrap:wrap; align-items:baseline; line-height:1.25; font-size:24px; font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.lbm-page .lbm-cto-summary-v2 .highlight .lbm-cto-card-value { color:#0f766e; }
+.lbm-page .lbm-cto-summary-v2 .lbm-unit { font-size:12px; font-weight:500; margin:0; }
+.lbm-page .lbm-cto-summary-v2 small { color:#64748b; font-size:11px; }
+.lbm-page .lbm-cto-note { display:grid; gap:4px; color:#64748b; font-size:12px; line-height:1.5; }
+.lbm-page .lbm-cto-note p { margin:0; }
+.lbm-page .lbm-cto-utilization { border:1px solid #e2e8f0; border-radius:8px; padding:12px; }
+.lbm-page .lbm-cto-utilization > div:first-child { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; color:#475569; }
+.lbm-page .lbm-cto-utilization .lbm-credit-progress { margin:8px 0; }
+.lbm-page .lbm-cto-utilization .lbm-credit-progress span { background:#0d9488; }
+.lbm-page .lbm-cto-utilization small { font-size:11px; color:#64748b; }
+.lbm-page .lbm-cto-filters { display:flex; flex-wrap:wrap; gap:5px; }
+.lbm-page .lbm-cto-filters button { font:inherit; font-size:12px; padding:7px 11px; background:#fff; color:#475569; border:1px solid #dbe4ed; border-radius:6px; cursor:pointer; }
+.lbm-page .lbm-cto-filters button.active { background:#f0fdfa; color:#0f766e; border-color:#9fcfc8; font-weight:600; }
+.lbm-page .lbm-cto-table-scroll { max-width:100%; min-width:0; overflow-x:auto; border:1px solid #e2e8f0; border-radius:8px; }
+.lbm-page .lbm-cto-table-v2 { width:100%; min-width:560px; table-layout:fixed; border-collapse:collapse; }
+.lbm-page .lbm-cto-table-v2 th,.lbm-page .lbm-cto-table-v2 td { box-sizing:border-box; text-align:left; white-space:normal; overflow-wrap:anywhere; padding:12px; vertical-align:top; font-size:12px; line-height:1.45; }
+.lbm-page .lbm-cto-table-v2 th { background:#f5f7fa; color:#475569; font-weight:650; font-size:11px; }
+.lbm-page .lbm-cto-table-v2 td { border-top:1px solid #e8edf2; color:#334155; }
+.lbm-page .lbm-cto-table-v2 td strong { font-weight:600; }
+.lbm-page .lbm-cto-table-v2 td small { display:block; font-size:11px; margin-top:4px; color:#64748b; }
+.lbm-page .lbm-cto-table-v2 .lbm-cto-number { text-align:right; font-variant-numeric:tabular-nums; }
+.lbm-page .lbm-cto-type { display:inline-block; max-width:100%; padding:3px 7px; border-radius:4px; background:#f1f5f9; color:#475569; font-size:11px; }
+.lbm-page .lbm-cto-type.earned { background:#f0fdfa; color:#0f766e; }
+.lbm-page .lbm-cto-table-v2 .lbm-positive-credit { color:#0f766e; }
+.lbm-page .lbm-cto-empty { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:8px; min-height:128px; color:#64748b; }
+.lbm-page .lbm-cto-empty strong { color:#334155; }
+.lbm-page .lbm-cto-adjust-v2 { border:1px solid #dbe4ed; border-radius:8px; background:#f8fafc; padding:16px; margin:0; gap:12px; }
+.lbm-page .lbm-cto-form-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.lbm-page .lbm-unified-details :is(button,input,select,textarea,[tabindex]):focus-visible { outline:2px solid #0d9488; outline-offset:2px; }
+@media(max-width:760px) {
+  .lbm-page .lbm-cto-summary-v2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lbm-page .lbm-cto-form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .lbm-page .lbm-unified-details .lbm-custom-modal-body { padding:16px; }
+  .lbm-page .lbm-unified-details .lbm-custom-modal-header,.lbm-page .lbm-unified-details .lbm-custom-modal-footer,.lbm-page .lbm-detail-tabs { padding-left:16px; padding-right:16px; }
+}
+@media(max-width:480px) {
+  .lbm-page .lbm-unified-overlay { padding:0; align-items:stretch; }
+  .lbm-page .lbm-unified-details { border-radius:0; max-height:100dvh; height:100dvh; width:100%; }
+  .lbm-page .lbm-cto-summary-v2 { gap:8px; }
+  .lbm-page .lbm-cto-summary-v2 .lbm-cto-card { padding:10px; }
+  .lbm-page .lbm-cto-summary-v2 .lbm-cto-card-value { font-size:20px; }
+  .lbm-page .lbm-cto-form-grid { grid-template-columns:1fr; }
+}
+
+/* Employee Requests / Leave Balances refinement. No new global selectors. */
+.lbm-page { padding:2px 5px 5px !important; width:100%; min-width:0; min-height:0; font-size:13px; line-height:1.45; }
+.lbm-page .lbm-overview { gap:12px; margin-bottom:10px; }
+.lbm-page .lbm-overview-item { padding:10px 13px; gap:5px; }
+.lbm-page .lbm-overview-item span { font-size:12px; }
+.lbm-page .lbm-overview-item strong { font-size:22px; line-height:1.25; }
+.lbm-page .lbm-toolbar { padding:8px 12px; align-items:center; gap:10px; flex-direction:row; border-radius:7px 7px 0 0; }
+.lbm-page .lbm-tabs { justify-content:flex-start; max-width:100%; gap:3px; }
+.lbm-page .lbm-tab { padding:5px 12px; min-height:30px; border-radius:5px; font-size:12px; }
+.lbm-page .lbm-content-card { border-radius:0 0 7px 7px; border-top:0; }
+.lbm-page .lbm-search-row { padding:10px 12px; gap:10px; flex-direction:row; align-items:center; }
+.lbm-page .lbm-search-row .lbm-search-input-group { flex:1 1 260px; max-width:480px; min-width:0; height:36px !important; padding:0 10px !important; gap:7px !important; }
+.lbm-page .lbm-search-row .lbm-search-input-group > input { font-size:13px !important; }
+.lbm-page .lbm-balance-controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-left:auto; min-width:0; }
+.lbm-page .lbm-year-control { display:flex; align-items:center; gap:7px; color:#64748b; font-size:12px; font-weight:600; }
+.lbm-page .lbm-year-selector { height:36px; min-width:104px; padding:0 10px; box-shadow:none; border-radius:6px; }
+.lbm-page .lbm-year-selector select { font-size:13px; font-weight:500; min-width:62px; }
+.lbm-page .lbm-btn-outline,.lbm-page .lbm-btn-primary { height:36px; min-height:36px; font-size:12px; padding:0 11px; line-height:1.3; gap:6px; box-shadow:none; }
+.lbm-page .lbm-card-subtitle { font-size:12px; }
+.lbm-page .lbm-table-wrapper,.lbm-page .lbm-cto-table-scroll { min-width:0; max-width:100%; overscroll-behavior-x:contain; }
+.lbm-page .lbm-table th,.lbm-page .lbm-table td { padding:9px 10px; line-height:1.4; }
+.lbm-page .lbm-table th { font-size:11px; text-transform:none; letter-spacing:0; white-space:normal; }
+.lbm-page .lbm-table td { font-size:13px; overflow-wrap:anywhere; }
+.lbm-page .lbm-employee-table th,.lbm-page .lbm-employee-table td { padding:9px 10px; }
+.lbm-page .lbm-employee-table td { font-size:12px; }
+.lbm-page .lbm-employee-table .lbm-col-employee strong { font-size:13px; }
+.lbm-page .lbm-employee-table .lbm-other-credits-list { gap:3px; }
+.lbm-page .lbm-employee-table .lbm-other-credit { grid-template-columns:minmax(0,1fr) minmax(0,86px); gap:7px; font-size:12px; line-height:1.4; }
+.lbm-page .lbm-employee-table .lbm-col-actions { text-align:right; }
+.lbm-page .lbm-employee-table .lbm-action-row-buttons { margin:0 0 0 auto; max-width:66px; }
+.lbm-page .lbm-employee-table .lbm-action-row-buttons > button { height:30px; min-height:30px; padding:0 8px; font-size:12px; white-space:nowrap; background:#fff; border-color:#d6e0e8; color:#334155; }
+.lbm-page .lbm-employee-table .lbm-action-row-buttons > button:hover { color:#0f766e; border-color:#99bfb9; }
+.lbm-page .lbm-types-table { min-width:480px; }
+.lbm-page .lbm-types-table th:first-child { width:40%; }
+.lbm-page .lbm-types-table :is(th,td).text-center { text-align:center; }
+.lbm-page .lbm-types-table :is(th,td).text-right { text-align:right; }
+.lbm-page .lbm-types-table .lbm-btn-toggle { font-size:12px; min-height:30px; padding:4px 9px; }
+.lbm-page .lbm-status-dot { font-size:11px; min-height:23px; padding:3px 7px; }
+.lbm-page .lbm-pagination { padding:8px 12px; gap:8px; }
+.lbm-page .lbm-page-info,.lbm-page .lbm-page-current { font-size:12px; }
+.lbm-page .lbm-page-btn { width:30px; height:30px; padding:0; }
+.lbm-page .lbm-empty,.lbm-page .lbm-loading { font-size:12px; padding:24px 12px; }
+.lbm-page .lbm-unified-details { width:min(100%,940px); max-width:940px; max-height:90vh; max-height:90dvh; }
+.lbm-page .lbm-custom-modal-header,.lbm-page .lbm-unified-details .lbm-custom-modal-header { padding:14px 18px; align-items:center; gap:10px; }
+.lbm-page .lbm-custom-modal-header h3 { font-size:17px; line-height:1.35; margin:0 0 3px; }
+.lbm-page .lbm-custom-modal-subtitle { font-size:12px; line-height:1.45; }
+.lbm-page .lbm-custom-close-btn { flex:none; }
+.lbm-page .lbm-detail-tabs { padding:0 18px; gap:20px; }
+.lbm-page .lbm-detail-tabs > button { font-size:13px; padding:10px 2px 9px; }
+.lbm-page .lbm-custom-modal-body,.lbm-page .lbm-unified-details .lbm-custom-modal-body { padding:14px 18px; font-size:13px; gap:12px; }
+.lbm-page .lbm-custom-modal-footer,.lbm-page .lbm-unified-details .lbm-custom-modal-footer { padding:10px 18px; }
+.lbm-page .lbm-section-label { font-size:14px; margin:14px 0 8px; }
+.lbm-page .lbm-unified-details .lbm-custom-modal-body > .lbm-section-label:first-child { margin-top:0; }
+.lbm-page .lbm-detail-note { font-size:12px; margin:5px 0; }
+.lbm-page .lbm-credit-card,.lbm-page .lbm-history-entry { padding:10px 12px; margin:8px 0; }
+.lbm-page .lbm-credit-card-top { font-size:13px; flex-wrap:wrap; }
+.lbm-page .lbm-credit-card-top b { font-size:14px; }
+.lbm-page .lbm-credit-stats { gap:8px; margin:8px 0; }
+.lbm-page .lbm-credit-stats > div { background:#f8fafc; border:1px solid #e2e8f0; border-radius:5px; padding:8px 10px; min-width:0; overflow-wrap:anywhere; }
+.lbm-page .lbm-credit-progress { height:6px; margin:9px 0; }
+.lbm-page .lbm-adjust-form { gap:10px; margin-top:10px; }
+.lbm-page .lbm-adjust-form h4 { font-size:14px; margin:0; }
+.lbm-page .lbm-leave-adjust-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.lbm-page .lbm-adjust-form label { min-width:0; font-size:12px; gap:4px; }
+.lbm-page .lbm-adjust-form :is(input,select),.lbm-page .lbm-clean-input.border { height:36px; min-height:36px; padding:0 9px; font-size:13px; }
+.lbm-page .lbm-adjust-form textarea { min-height:80px; font-size:13px; resize:vertical; }
+.lbm-page .lbm-adjust-actions { flex-wrap:wrap; }
+.lbm-page .lbm-form-grid { gap:12px; }
+.lbm-page .lbm-form-group label { font-size:12px; text-transform:none; letter-spacing:0; }
+.lbm-page .lbm-cto-workspace { gap:12px; }
+.lbm-page .lbm-cto-heading h4,.lbm-page .lbm-cto-adjust-v2 h4 { font-size:14px; }
+.lbm-page .lbm-cto-summary-v2 { gap:10px; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card { padding:10px 12px; gap:5px; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card-label { font-size:12px; }
+.lbm-page .lbm-cto-summary-v2 .lbm-cto-card-value { font-size:20px; }
+.lbm-page .lbm-cto-summary-v2 .lbm-unit { font-size:11px; }
+.lbm-page .lbm-cto-utilization { padding:10px 12px; }
+.lbm-page .lbm-cto-adjust-v2 { padding:12px; gap:10px; }
+.lbm-page .lbm-cto-filters { gap:6px; }
+.lbm-page .lbm-cto-filters button { min-height:30px; font-size:12px; padding:4px 10px; }
+.lbm-page .lbm-cto-table-v2 { min-width:570px; }
+.lbm-page .lbm-cto-table-v2 th,.lbm-page .lbm-cto-table-v2 td { padding:9px 10px; vertical-align:middle; }
+.lbm-page .lbm-cto-table-v2 th { font-size:11px; }
+.lbm-page .lbm-cto-table-v2 td { font-size:12px; }
+.lbm-page .lbm-cto-table-v2 .lbm-cto-number { text-align:right; }
+.lbm-page .lbm-cto-empty { min-height:96px; gap:6px; }
+@media(max-width:760px){
+ .lbm-page .lbm-overview { gap:8px; }
+ .lbm-page .lbm-search-row .lbm-search-input-group { flex:1 1 100%; max-width:100% !important; }
+ .lbm-page .lbm-balance-controls { width:100%; justify-content:space-between; }
+ .lbm-page .lbm-toolbar { align-items:flex-start; }
+ .lbm-page .lbm-custom-modal-body,.lbm-page .lbm-unified-details .lbm-custom-modal-body { padding:12px; }
+ .lbm-page .lbm-custom-modal-header,.lbm-page .lbm-unified-details .lbm-custom-modal-header,.lbm-page .lbm-custom-modal-footer,.lbm-page .lbm-unified-details .lbm-custom-modal-footer,.lbm-page .lbm-detail-tabs { padding-left:12px; padding-right:12px; }
+}
+@media(max-width:480px){
+ .lbm-page .lbm-overview { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .lbm-page .lbm-overview-item:last-child { grid-column:1/-1; }
+ .lbm-page .lbm-unified-details { width:100%; max-height:100dvh; height:100dvh; }
+ .lbm-page .lbm-credit-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .lbm-page .lbm-credit-stats > div:last-child { grid-column:1/-1; }
+ .lbm-page .lbm-leave-adjust-grid { grid-template-columns:1fr; }
+ .lbm-page .lbm-cto-summary-v2 .lbm-cto-card { padding:9px; }
 }

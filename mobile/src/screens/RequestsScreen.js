@@ -1,10 +1,12 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { phDate, shiftPHDate } from './MobileLayout';
 // src/screens/RequestsScreen.js
-import React, { useState, useContext, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useContext, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  View, Text, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, Alert, ActivityIndicator, Image, Modal as RNModal, StatusBar, Platform
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Calendar } from 'react-native-calendars';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -135,18 +137,9 @@ const getPHNowString = () => {
 };
 
 // ✅ FIX M1 — Helper for computing a date offset (in days) in PH timezone
-const getPHDateOffset = (daysOffset) => {
-  const now = new Date();
-  now.setDate(now.getDate() + daysOffset);
-  const options = { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' };
-  return now.toLocaleDateString('en-CA', options);
-};
+const getPHDateOffset = daysOffset => shiftPHDate(new Date(),daysOffset);
 
-const getPHDateOffsetIn = (days) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-};
+const getPHDateOffsetIn = days => shiftPHDate(new Date(),days);
 
 const parseServerResponse = async (response) => {
   if (!response) {
@@ -165,14 +158,47 @@ const parseServerResponse = async (response) => {
 };
 
 export default function RequestsScreen({ navigation, route }) {
-  const prefill = route.params || {};
+  const prefill = route?.params || {};
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
-  const [activeTab, setActiveTab] = useState(prefill.prefillTab || 'leave');
+  const [activeTab, setActiveTab] = useState(prefill.prefillTab || 'overview');
+  const [overviewRows,setOverviewRows]=useState([]);
+  const [overviewLoading,setOverviewLoading]=useState(false);
+  const [overviewError,setOverviewError]=useState('');
+  const [overviewFilter,setOverviewFilter]=useState('all');
+  const [overviewType,setOverviewType]=useState('all');
+  const shiftSequence = useRef({});
+  const [shiftErrors,setShiftErrors]=useState({});
+  const [overtimeLoadError,setOvertimeLoadError]=useState(false);
+  const [overtimeHistoryLoading,setOvertimeHistoryLoading]=useState(false);
+  const overviewSequence=useRef(0);
+  const loadOverview=useCallback(async()=>{
+    const seq=++overviewSequence.current;
+    setOverviewLoading(true); setOverviewError('');
+    try {
+      const token=await AsyncStorage.getItem('auth_token');
+      const id=await AsyncStorage.getItem('employee_id');
+      if(!token||!id) throw Error('Sign in again to view requests.');
+      const emp=encodeURIComponent(id);
+      const sources=[['Leave','LeaveHistory',`/leave-requests/history/${emp}`],['Correction','CorrectionHistory',`/attendance/corrections/user/${emp}`],['Appeal','AppealHistory',`/attendance-appeals/user/${emp}`],['Overtime','OvertimeHistory','/overtime-requests']];
+      const results=await Promise.allSettled(sources.map(async([kind,screen,path])=>{
+        const res=await fetch(API_URL+path,{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'}});
+        if(!res.ok) throw Error(kind+' history unavailable');
+        const rows=await res.json(); if(!Array.isArray(rows)) throw Error('Invalid history response');
+        return rows.map(r=>({key:`${kind}_${r.id}`,id:r.id,kind,screen,status:String(r.status||'').toLowerCase(),date:String(r.request_date||r.attendance_date||r.date||r.created_at||r.submitted_at||'').slice(0,10)}));
+      }));
+      if(seq!==overviewSequence.current) return;
+      setOverviewRows(results.flatMap(r=>r.status==='fulfilled'?r.value:[]).sort((a,b)=>b.date.localeCompare(a.date)));
+      if(results.some(r=>r.status==='rejected')) setOverviewError('Some request histories could not be loaded. Counts reflect available records only.');
+    } catch(e) { if(seq===overviewSequence.current) setOverviewError(e.message); }
+    finally { if(seq===overviewSequence.current) setOverviewLoading(false); }
+  },[]);
+  useEffect(()=>{ if(activeTab==='overview') loadOverview(); return navigation.addListener('focus',()=>{if(activeTab==='overview')loadOverview();}); },[activeTab,loadOverview,navigation]);
 
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [timePickerMode, setTimePickerMode] = useState('');
@@ -257,7 +283,7 @@ export default function RequestsScreen({ navigation, route }) {
     try {
       const token = await AsyncStorage.getItem('auth_token');
       const userId = await AsyncStorage.getItem('user_id');
-      const year = new Date().getFullYear();
+      const year = Number(phDate().slice(0,4));
 
       const resTypes = await fetch(`${API_URL}/leave-types`, {
         headers: { Authorization: `Bearer ${token || ''}` }
@@ -291,19 +317,24 @@ export default function RequestsScreen({ navigation, route }) {
   try {
     const token = await AsyncStorage.getItem('auth_token');
     const empId = await AsyncStorage.getItem('employee_id');
-    if (!empId) return [];
+    if (!empId || !token) return null;
     const url = kind === 'corrections'
       ? `${API_URL}/attendance/corrections/user/${empId}`
       : `${API_URL}/attendance-appeals/user/${empId}`;
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token || ''}` } });
+    if (!res.ok) return null;
     const data = await res.json();
-    return Array.isArray(data) ? data : [];
+    return Array.isArray(data) ? data : null;
   } catch { return null; }
 };
 
   // Fetch all instructor-owned shifts for a selected request date.
   // Do not guess which shift is intended when more than one exists.
-  const loadRequestShifts = async (date, setShifts, setSelected, setId, setLoading, preferredId = null) => {
+  const loadRequestShifts = async (date, setShifts, setSelected, setId, setLoading, preferredId = null, kind = 'correction') => {
+    const seq=(shiftSequence.current[kind]||0)+1;
+    shiftSequence.current[kind]=seq;
+    const latest=()=>shiftSequence.current[kind]===seq;
+    setShiftErrors(old=>({...old,[kind]:''}));
     setShifts([]);
     setSelected(null);
     setId(null);
@@ -326,14 +357,15 @@ export default function RequestsScreen({ navigation, route }) {
       if (!Array.isArray(data)) throw new Error('Unexpected schedule response.');
       const matches = data.filter(item => String(item.date || '').slice(0, 10) === date && item.id != null)
         .sort((a, b) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      if (!latest()) return;
       setShifts(matches);
       const auto = matches.length === 1 ? matches[0] : (preferredId && matches.find(item => String(item.id) === String(preferredId)));
       if (auto) { setSelected(auto); setId(String(auto.id)); }
     } catch (error) {
       console.warn('Request shift loading failed:', error);
-      setShifts([]);
+      if(latest()){setShifts([]);setShiftErrors(old=>({...old,[kind]:'Unable to load assigned shifts. Select the date again to retry.'}));}
     } finally {
-      setLoading(false);
+      if(latest()) setLoading(false);
     }
   };
 
@@ -365,6 +397,7 @@ export default function RequestsScreen({ navigation, route }) {
       }
 
       setLoadingSchedule(true);
+      setShiftErrors(old=>({...old,overtime:''}));
       try {
         const token = await AsyncStorage.getItem('auth_token');
         const userStr = await AsyncStorage.getItem('user');
@@ -396,6 +429,7 @@ export default function RequestsScreen({ navigation, route }) {
       } catch (err) {
         if (!cancelled) {
           console.error('Failed to fetch schedule for overtime:', err);
+          setShiftErrors(old=>({...old,overtime:'Unable to retrieve assigned shifts. Select the date again to retry.'}));
           setOvertimeShifts([]);
           setScheduleForOTDate(null);
         }
@@ -420,13 +454,13 @@ export default function RequestsScreen({ navigation, route }) {
   useEffect(() => {
     loadRequestShifts(correctionDate, setCorrectionShifts, setScheduleForCorrection,
       setSelectedCorrectionScheduleId, setCorrectionScheduleLoading,
-      prefill.prefillDate === correctionDate ? prefill.prefillScheduleId : null);
+      prefill.prefillDate === correctionDate ? prefill.prefillScheduleId : null,'correction');
   }, [correctionDate]);
 
   useEffect(() => {
     loadRequestShifts(appealDate, setAppealShifts, setScheduleForAppeal,
       setSelectedAppealScheduleId, setAppealScheduleLoading,
-      prefill.prefillDate === appealDate ? prefill.prefillScheduleId : null);
+      prefill.prefillDate === appealDate ? prefill.prefillScheduleId : null,'appeal');
   }, [appealDate]);
 
   useEffect(() => {
@@ -441,19 +475,22 @@ export default function RequestsScreen({ navigation, route }) {
   }, [leaveBalances, leaveType]);
 
   const loadMyOvertimeRequests = async () => {
+    setOvertimeHistoryLoading(true);setOvertimeLoadError(false);
     try {
       const token = await AsyncStorage.getItem('auth_token');
       const res = await fetch(`${API_URL}/overtime-requests`, {
         headers: { Authorization: `Bearer ${token || ''}` }
       });
       const data = await res.json();
-      setMyOvertimeRequests(Array.isArray(data) ? data : []);
+      if(!res.ok || !Array.isArray(data)) throw Error('Unable to verify overtime history');
+      setMyOvertimeRequests(data);
     } catch (e) {
-      setMyOvertimeRequests([]);
-    }
+      setOvertimeLoadError(true);
+    } finally {setOvertimeHistoryLoading(false);}
   };
 
   const handleTabSwitch = (tab) => {
+    if(submittingLeave||submittingCorrection||submittingAppeal||submittingOvertime)return;
     setActiveTab(tab);
     setLeaveStep(1);
     setAppealStep(1);
@@ -473,7 +510,7 @@ export default function RequestsScreen({ navigation, route }) {
   const renderShiftOptions = (shifts, selectedId, loading, onSelect, kind) => (
     <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: isLight ? '#F1F5F9' : colors.iconBg }}>
       {loading ? <Text style={{ color: colors.textSecondary }}>Checking assigned shifts...</Text> :
-       !shifts.length ? <Text style={{ color: '#EF4444' }}>No assigned shift found for this date.</Text> : (
+       !shifts.length ? <Text style={{ color: '#EF4444' }}>{shiftErrors[String(kind).toLowerCase()] || 'No assigned shift found for this date.'}</Text> : (
         <>
           <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary, marginBottom: 8 }}>
             {shifts.length > 1 ? `Select Shift for ${kind} (Required)` : `Assigned Shift for ${kind}`}
@@ -501,6 +538,11 @@ export default function RequestsScreen({ navigation, route }) {
   );
 
   const handleBackPress = () => {
+    const busy=submittingLeave||submittingCorrection||submittingAppeal||submittingOvertime;
+    if(busy)return;
+    const dirty=Boolean(leaveDateFrom||leaveReason||leaveImage||correctionDate||correctionReason||correctionAttachment||appealDate||appealReason||appealImage||overtimeDate||overtimeReason||overtimeImage);
+    const leave=()=>{if(navigation.canGoBack())navigation.goBack();else navigation.navigate('Main');};
+    if(dirty){Alert.alert('Leave without saving?','Unsubmitted request details will be discarded.',[{text:'Stay',style:'cancel'},{text:'Leave',style:'destructive',onPress:leave}]);return;}
     try {
       if (navigation.canGoBack()) navigation.goBack();
       else navigation.navigate('Main');
@@ -530,7 +572,7 @@ export default function RequestsScreen({ navigation, route }) {
     if (!userId) { Alert.alert('Error', 'User account not found.'); setLoadingBalances(false); return; }
     try {
       const token = await AsyncStorage.getItem('auth_token'); // ✅ ADD THIS
-      const year = new Date().getFullYear();
+      const year = Number(phDate().slice(0,4));
       
       
       const res = await fetch(`${API_URL}/leave-balances/${userId}?year=${year}`, {
@@ -738,6 +780,7 @@ export default function RequestsScreen({ navigation, route }) {
   };
 
   const handleSubmitLeave = async () => {
+    if(submittingLeave) return;
     let totalRequired = 0;
     leaveBreakdown.forEach(item => {
       totalRequired += item.duration === 'Whole Day' ? 1.0 : 0.5;
@@ -858,6 +901,7 @@ export default function RequestsScreen({ navigation, route }) {
   };
 
   const handleSubmitAppeal = async () => {
+    if(submittingAppeal) return;
     if (appealScheduleLoading || !scheduleForAppeal || !selectedAppealScheduleId ||
         String(scheduleForAppeal.id) !== String(selectedAppealScheduleId) ||
         String(scheduleForAppeal.date || '').slice(0, 10) !== appealDate) {
@@ -981,6 +1025,7 @@ export default function RequestsScreen({ navigation, route }) {
   
 
   const handleSubmitCorrection = async () => {
+    if(submittingCorrection) return;
     if (correctionScheduleLoading || !scheduleForCorrection || !selectedCorrectionScheduleId ||
         String(scheduleForCorrection.id) !== String(selectedCorrectionScheduleId) ||
         String(scheduleForCorrection.date || '').slice(0, 10) !== correctionDate) {
@@ -1043,6 +1088,7 @@ export default function RequestsScreen({ navigation, route }) {
   // OVERTIME
   // ============================================================
     const handleNextOvertime = () => {
+    if(overtimeLoadError || overtimeHistoryLoading){Alert.alert('Unable to Verify','Refresh overtime history before continuing.');loadMyOvertimeRequests();return;}
     if (!overtimeDate) {
       Alert.alert('Validation Error', 'Please select a date.');
       return;
@@ -1159,6 +1205,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
   };
 
   const handleSubmitOvertime = async () => {
+    if(submittingOvertime || overtimeLoadError || overtimeHistoryLoading){return;}
     if (!overtimeImage) {
       Alert.alert('Proof Required', 'Please attach your overtime supporting document before submission.');
       setOvertimeStep(1);
@@ -1260,7 +1307,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
   return (
     <>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={styles.safeArea.backgroundColor} />
-      <SafeAreaView style={[styles.safeArea, { paddingTop: insets.top }]}>
+      <SafeAreaView style={styles.safeArea}>
 
         <View style={styles.header}>
           <TouchableOpacity onPress={handleBackPress} style={styles.backButton}>
@@ -1272,7 +1319,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
         <View style={styles.tabBar}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {['leave', 'appeal', 'correction', 'overtime'].map((tab) => (
+            {['overview','leave', 'appeal', 'correction', 'overtime'].map((tab) => (
               <TouchableOpacity
                 key={tab}
                 style={[styles.tab, activeTab === tab && styles.activeTab]}
@@ -1286,7 +1333,20 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
           </ScrollView>
         </View>
 
-        <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {activeTab==='overview' && <View style={{gap:12}}>
+            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Request Overview</Text>
+            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:12,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:10,backgroundColor:colors.surface}}><Text style={{fontSize:22,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
+            <TouchableOpacity style={styles.balancesButton} onPress={fetchLeaveBalances}><Text style={styles.balancesButtonText}>View Leave Balances</Text></TouchableOpacity>
+            <Text style={[styles.label,{marginTop:0}]}>New Request</Text>
+            {[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text></TouchableOpacity>)}
+            <Text style={styles.label}>Request History</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all','Leave','Correction','Appeal','Overtime'].map(kind=><TouchableOpacity key={kind} onPress={()=>setOverviewType(kind)} style={[styles.typeChip,overviewType===kind&&styles.typeChipActive]}><Text style={[styles.typeChipText,overviewType===kind&&styles.typeChipTextActive]}>{kind==='all'?'All types':kind}</Text></TouchableOpacity>)}</ScrollView>
+            <TouchableOpacity style={styles.historyButton} onPress={loadOverview}><Text style={styles.historyButtonText}>Refresh History</Text></TouchableOpacity>
+            {overviewError ? <Text style={{color:colors.textSecondary}}>{overviewError}</Text>:null}
+            {overviewLoading?<ActivityIndicator color={colors.primary}/>:overviewRows.filter(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType)).map(r=><TouchableOpacity key={r.key} style={[styles.reviewBox,{marginBottom:0}]} onPress={()=>navigation.navigate(r.screen,{targetId:String(r.id)})}><Text style={styles.reviewLabel}>{r.kind} Request · #{r.id}</Text><Text style={{fontSize:13,color:colors.textPrimary,textTransform:'capitalize'}}>{r.date||'Date unavailable'} · {r.status||'Status unavailable'}</Text><Text style={{fontSize:12,color:colors.primary,marginTop:6}}>Open history</Text></TouchableOpacity>)}
+            {!overviewLoading&&!overviewRows.length&&!overviewError&&<Text style={styles.emptyText}>No request records found.</Text>}
+          </View>}
 
           {/* ======================================= */}
           {/* LEAVE TAB */}
@@ -1403,7 +1463,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     </View>
                   ))}
 
-                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+                  <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 12, marginTop: 20 }}>
                     <TouchableOpacity style={[styles.submitBtn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => setLeaveStep(1)}>
                       <Text style={[styles.submitBtnText, { color: colors.textPrimary }]}>Back</Text>
                     </TouchableOpacity>
@@ -1454,7 +1514,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     </View>
                   </View>
 
-                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+                  <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 12, marginTop: 20 }}>
                     <TouchableOpacity style={[styles.submitBtn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => setLeaveStep(2)}>
                       <Text style={[styles.submitBtnText, { color: colors.textPrimary }]}>Edit Dates</Text>
                     </TouchableOpacity>
@@ -1556,7 +1616,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     </View>
                   </View>
 
-                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+                  <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 12, marginTop: 20 }}>
                     <TouchableOpacity style={[styles.submitBtn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => setAppealStep(1)}>
                       <Text style={[styles.submitBtnText, { color: colors.textPrimary }]}>Edit Details</Text>
                     </TouchableOpacity>
@@ -1682,7 +1742,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     </View>
                   </View>
 
-                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+                  <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 12, marginTop: 20 }}>
                     <TouchableOpacity style={[styles.submitBtn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => setCorrectionStep(1)}>
                       <Text style={[styles.submitBtnText, { color: colors.textPrimary }]}>Edit Details</Text>
                     </TouchableOpacity>
@@ -1756,7 +1816,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Checking your assigned shifts...</Text>
                        ) : overtimeShifts.length === 0 ? (
                          <Text style={{ color: '#EF4444', fontSize: 12 }}>
-                           No assigned shift found for this date. An assigned shift is required.
+                           {shiftErrors.overtime || 'No assigned shift found for this date. An assigned shift is required.'}
                          </Text>
                        ) : (
                          <>
@@ -1886,7 +1946,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
                     </View>
                   </View>
 
-                  <View style={{ flexDirection: 'row', gap: 12, marginTop: 20 }}>
+                  <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 12, marginTop: 20 }}>
                     <TouchableOpacity style={[styles.submitBtn, { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]} onPress={() => setOvertimeStep(1)}>
                       <Text style={[styles.submitBtnText, { color: colors.textPrimary }]}>Edit Details</Text>
                     </TouchableOpacity>
@@ -1913,14 +1973,14 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
         )}
 
         {/* Leave Balances Modal */}
-        <RNModal visible={showBalancesModal} transparent animationType="fade">
+        <RNModal visible={showBalancesModal} transparent animationType="fade" onRequestClose={()=>setShowBalancesModal(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.balancesModal}>
               <View style={styles.modalHeaderRow}>
                 <Text style={styles.modalTitle}>Leave Balances ({new Date().getFullYear()})</Text>
                 <TouchableOpacity onPress={() => setShowBalancesModal(false)}><X size={22} color={colors.textSecondary} /></TouchableOpacity>
               </View>
-              {loadingBalances ? (
+              <ScrollView keyboardShouldPersistTaps="handled">{loadingBalances ? (
                 <ActivityIndicator size="small" color="#00897B" style={{ marginVertical: 20 }} />
               ) : leaveBalances.length === 0 ? (
                 <Text style={styles.emptyText}>No balances found.</Text>
@@ -1928,11 +1988,11 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
                 leaveBalances.map((item, idx) => (
                   <View key={idx} style={styles.balanceRow}>
                     <Text style={styles.balanceType}>{item.leave_type}</Text>
-                    <Text style={styles.balanceDays}>{parseFloat(item.remaining_days).toFixed(2)} / {item.annual_quota || 15} left</Text>
+                    <Text style={styles.balanceDays}>{parseFloat(item.remaining_days).toFixed(2)} / {item.annual_quota ?? '—'} left</Text>
                   </View>
                 ))
               )}
-              <TouchableOpacity style={styles.closeBalancesBtn} onPress={() => setShowBalancesModal(false)}>
+              </ScrollView><TouchableOpacity style={styles.closeBalancesBtn} onPress={() => setShowBalancesModal(false)}>
                 <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary }}>Close</Text>
               </TouchableOpacity>
             </View>
@@ -1943,7 +2003,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: isLight ? '#E2E8F0' : colors.border, backgroundColor: isLight ? '#FFFFFF' : colors.surface },
   backButton: { padding: 4 },
@@ -2059,4 +2119,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
     height: 1,
     backgroundColor: isLight ? '#F1F5F9' : colors.border,
   }
-});
+}, layout, 'RequestsScreen'));

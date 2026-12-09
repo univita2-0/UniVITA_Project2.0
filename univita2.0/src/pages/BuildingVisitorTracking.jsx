@@ -5,6 +5,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { toast } from 'react-toastify';
 import './BuildingVisitorTracking.css';
+import './VisitorManagement.css';
 import useBLEPositions from '../hooks/useBLEPositions';
 import { API_BASE } from '../api';
 import FormalModal from '../components/FormalModal';
@@ -73,6 +74,7 @@ const IMAGE_HEIGHT = 400;
 
 const BuildingVisitorTracking = () => {
   const [currentFloor, setCurrentFloor] = useState('3');
+  const [visitorSearch,setVisitorSearch]=useState('');
   const [activeTab, setActiveTab] = useState('live');
   const [reviewEvents, setReviewEvents] = useState([]);
   const [reviewLoading, setReviewLoading] = useState(false);
@@ -421,18 +423,18 @@ const saveDestination = async () => {
       <nav className="v03-tabs" aria-label="Visitor tracking views">
         <button type="button" className={activeTab === 'live' ? 'selected' : ''} aria-current={activeTab === 'live' ? 'page' : undefined} onClick={() => setActiveTab('live')}> Live Tracking</button>
         <button type="button" className={activeTab === 'history' ? 'selected' : ''} aria-current={activeTab === 'history' ? 'page' : undefined} onClick={openHistoryModal}> Tracking History</button>
-        <button type="button" className={activeTab === 'reviews' ? 'selected' : ''} aria-current={activeTab === 'reviews' ? 'page' : undefined} onClick={() => setActiveTab('reviews')}> Event Reviews {activeTab === 'reviews' && pendingReviews > 0 && <span className="v03-tab-count">{pendingReviews}</span>}</button>
+        <button type="button" className={activeTab === 'reviews' ? 'selected' : ''} aria-current={activeTab === 'reviews' ? 'page' : undefined} onClick={() => setActiveTab('reviews')}> Monitoring Alerts & Reviews {activeTab === 'reviews' && pendingReviews > 0 && <span className="v03-tab-count">{pendingReviews}</span>}</button>
       </nav>
       <div style={{ display: activeTab === 'live' ? undefined : 'none' }}>
       <section className="stats-row" aria-label="Tracking summary">
-        <div className="stat-card"><div className="stat-meta"><span>Checked-in visitors</span></div><div className="stat-number">{totalVisitors}</div></div>
-        <div className="stat-card active"><div className="stat-meta"><span>Actively detected</span></div><div className="stat-number">{globallyActiveVisitors}</div></div>
-        <div className="stat-card"><div className="stat-meta"><span>Awaiting first scan</span></div><div className="stat-number">{awaitingVisitors}</div></div>
-        <div className="stat-card warning"><div className="stat-meta"><span>Signal interruptions</span></div><div className="stat-number">{disconnectedVisitors.length}</div></div>
+        <div className="stat-card"><div className="stat-meta"><span>Active Visits</span></div><div className="stat-number">{totalVisitors}</div></div>
+        <div className="stat-card active"><div className="stat-meta"><span>Located</span></div><div className="stat-number">{globallyActiveVisitors}</div></div>
+        <div className="stat-card"><div className="stat-meta"><span>Awaiting Detection</span></div><div className="stat-number">{awaitingVisitors}</div></div>
+        <div className="stat-card warning"><div className="stat-meta"><span>Signal Lost</span></div><div className="stat-number">{disconnectedVisitors.length}</div></div>
       </section>
 
       <div className="floor-controls">
-        <div className="floor-toolbar-title"><div><strong>Facility floor plan</strong><span>Select a floor to view confirmed visitor positions</span></div></div>
+        <div className="floor-toolbar-title"><div><strong>Facility floor plan</strong><span>Select a floor to view estimated visitor detection zones</span></div></div>
         <div className="floor-toolbar-actions">
           <div className="floor-toggles" aria-label="Choose facility floor">
             <button type="button" className={`floor-btn ${currentFloor === '3' ? 'active' : ''}`} aria-pressed={currentFloor === '3'} onClick={() => setCurrentFloor('3')}>Floor 3 <span className="count-badge">{floor3Count}</span></button>
@@ -444,7 +446,7 @@ const saveDestination = async () => {
 
       <div className="tracking-main">
         <div className={`map-panel-wrapper ${isMapExpanded ? 'expanded' : ''}`}>
-          <div className="map-panel-label"> Floor {currentFloor} · Confirmed positions</div>
+          <div className="map-panel-label"> Floor {currentFloor} · Estimated detection zones</div>
           <div id="floorMapContainer" className="map-panel"></div>
           <button type="button" className="fullscreen-btn" onClick={toggleMapExpand}>
             
@@ -463,27 +465,29 @@ const saveDestination = async () => {
               <div className="percentage-bar"><div className="percentage-fill" style={{ width: `${percentage}%` }}></div></div>
               <div className="percentage-label">{percentage}% of total</div>
             </div>
+            <input className="uv-track-search" aria-label="Search visitors" placeholder="Search visitor" value={visitorSearch} onChange={e=>setVisitorSearch(e.target.value)}/>
+            <p className="uv-track-note">BLE shows an estimated detection zone. Group locations represent the tagged representative only.</p>
             <div className="visitors-list">
-              {currentVisitors.length === 0 ? (
+              {currentVisitors.filter(v=>v.name.toLowerCase().includes(visitorSearch.trim().toLowerCase())).length === 0 ? (
                 <div className="no-visitors">
                   <p>No active visitors on this floor.</p>
                   <p className="empty-hint">Switch floors or check BLE connection.</p>
                 </div>
               ) : (
-                currentVisitors.map(visitor => (
+                currentVisitors.filter(v=>v.name.toLowerCase().includes(visitorSearch.trim().toLowerCase())).map(visitor => (
                   <button type="button" key={visitor.id} className="visitor-card" onClick={() => openDestinationModal(visitor)} aria-label={`Edit destination for ${visitor.name}`}>
                     <div className="visitor-card-header">
                       <div className="visitor-avatar">{visitor.name.charAt(0).toUpperCase()}</div>
                       <div className="visitor-name">{visitor.name}</div>
-                      <span className="visitor-live-tag"><span className="visitor-status live"/> Active</span>
+                      <span className="visitor-live-tag"><span className="visitor-status live"/> Located</span>
                     </div>
                     <div className="visitor-details">
                       <div className="detail-row"><span>BLE: {visitor.bleId}</span></div>
                       <div className="detail-row">
                         {visitor.isDisconnected ? (
-                          <span style={{ color: '#DC2626' }}>Last Known: <strong>{visitor.currentRoom}</strong></span>
+                          <span style={{ color: '#DC2626' }}>Last detected zone: <strong>{visitor.currentRoom}</strong></span>
                         ) : (
-                          <span>Current: <strong>{visitor.currentRoom}</strong></span>
+                          <span>Detected zone: <strong>{visitor.currentRoom}</strong></span>
                         )}
                       </div>
                       <div className="detail-row"><span>Destination: <strong>{visitor.destination}</strong></span></div>
@@ -508,11 +512,11 @@ const saveDestination = async () => {
             {disconnectedVisitors.length > 0 && (
               <div className="disconnected-panel">
                 <div className="visitors-header disconnected-header">
-                  <h3>Disconnected</h3>
+                  <h3>Signal Lost</h3>
                   <span className="count-badge offline-badge">{disconnectedVisitors.length}</span>
                 </div>
                 <div className="visitors-list">
-                  {disconnectedVisitors.map(visitor => (
+                  {disconnectedVisitors.filter(v=>v.name.toLowerCase().includes(visitorSearch.trim().toLowerCase())).map(visitor => (
                     <div key={visitor.id} className="visitor-card offline-card">
                       <div className="visitor-card-header">
                         <div className="visitor-avatar offline-avatar">{visitor.name.charAt(0).toUpperCase()}</div>

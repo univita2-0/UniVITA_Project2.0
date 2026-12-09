@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../api';
 import { getUserRole } from '../permissions';
 import FormalModal from '../components/FormalModal';
 import './ManageBLETags.css';
+import './VisitorManagement.css';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
@@ -19,6 +20,8 @@ const BLETagsPanel = () => {
 
   const [bleTags, setBleTags] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter,setStatusFilter]=useState('all');
+  const [detail,setDetail]=useState(null);
   const [loading, setLoading] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
 
@@ -149,7 +152,7 @@ const BLETagsPanel = () => {
 
   const filteredTags = bleTags.filter(tag => {
     const searchString = `${tag.ble_id} ${tag.label} ${tag.mac_address}`.toLowerCase();
-    return !searchQuery || searchString.includes(searchQuery.toLowerCase());
+    return (!searchQuery || searchString.includes(searchQuery.toLowerCase())) && (statusFilter==='all' || String(tag.current_status).toUpperCase()===statusFilter);
   });
 
   const totalPages = Math.ceil(filteredTags.length / itemsPerPage);
@@ -157,7 +160,7 @@ const BLETagsPanel = () => {
   const currentTags = filteredTags.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
-    <div className="expert-container univita-ble-page">
+    <div className="expert-container univita-ble-page uv-compact-visitor uv-device-page">
       <div className="expert-header">
         <div className="expert-title-group">
           <div>
@@ -184,22 +187,17 @@ const BLETagsPanel = () => {
         <div className="uv-hardware-metric"><span>Available</span><strong>{bleTags.filter(tag => String(tag.current_status || '').toUpperCase() === 'AVAILABLE').length}</strong><small>Ready for assignment</small></div>
       </section>
 
-      <div className="expert-search-card">
-        <div className="expert-search-row">
-          <div className="expert-search-input-group">
-            <Search size={18} className="text-muted" />
-            <input
-              type="text"
-              placeholder="Search by BLE ID, Label, or MAC Address..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="expert-clean-input"
-            />
-            {searchQuery && <button type="button" className="uv-search-clear" aria-label="Clear search" onClick={() => setSearchQuery('')}><X size={16} /></button>}
+      <div className="expert-search-card uv-workspace-toolbar uv-device-toolbar">
+        <div className="uv-toolbar-filters uv-device-filters">
+          <div className="uv-field uv-search-field"><label htmlFor="uv-tag-search">Search</label>
+            <span className="uv-search-control"><Search size={15} aria-hidden="true" />
+              <input id="uv-tag-search" type="search" aria-label="Search devices" placeholder="BLE ID, label or MAC address" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />
+              {searchQuery && <button type="button" className="uv-clear-input" aria-label="Clear search" onClick={() => setSearchQuery('')}><X size={14} /></button>}
+            </span>
           </div>
-          <div className="expert-stats-badge">
-            Showing <strong>{filteredTags.length}</strong> of {bleTags.length}
-          </div>
+          <label className="uv-field"><span>Availability</span><select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setCurrentPage(1); }}><option value="all">All statuses</option><option value="AVAILABLE">Available</option><option value="IN USE">In use</option></select></label>
+          <button type="button" className="uv-control-btn" onClick={fetchBleTags} disabled={initialLoad}><RefreshCw size={14} /> Refresh</button>
+          <span className="uv-record-count uv-filter-count" aria-live="polite">Showing {filteredTags.length} of {bleTags.length}</span>
         </div>
       </div>
 
@@ -219,7 +217,7 @@ const BLETagsPanel = () => {
                   <tr>
                     <th>BLE ID Code</th>
                     <th>Assigned Label</th>
-                    <th>MAC Address</th>
+                    <th>Availability</th><th>Battery</th>
                     {canWrite && <th className="text-right">Actions</th>}
                   </tr>
                 </thead>
@@ -228,12 +226,11 @@ const BLETagsPanel = () => {
                     <tr key={tag.id}>
                       <td><strong className="text-dark">{tag.ble_id}</strong></td>
                       <td>{tag.label || '—'}</td>
-                      <td><span className="bt-mac-badge">{tag.mac_address}</span></td>
+                      <td>{tag.current_status==='IN USE'?'In Use':tag.current_status==='AVAILABLE'?'Available':'Unknown'}</td><td>{Number(tag.battery_level)>=2000 && Number(tag.battery_level)<=3600 ? (Number(tag.battery_level)<=2200?'Low':'Normal') : 'Unknown'}</td>
                       {canWrite && (
                         <td>
                           <div className="expert-action-group right">
-                            <button type="button" className="expert-btn-icon" onClick={() => triggerEdit(tag)} title="Edit Tag">Edit</button>
-                            <button type="button" className="expert-btn-icon danger" onClick={() => triggerDelete(tag)} title="Delete Tag">Delete</button>
+                            <button type="button" className="expert-btn-icon" onClick={()=>setDetail(tag)}>View</button>
                           </div>
                         </td>
                       )}
@@ -259,6 +256,15 @@ const BLETagsPanel = () => {
         )}
       </div>
 
+      <FormalModal show={Boolean(detail)} title="BLE Tag Details" onClose={()=>setDetail(null)} footer={<><button className="expert-btn-secondary" onClick={()=>setDetail(null)}>Close</button>{canWrite&&detail&&<><button className="expert-btn-primary" onClick={()=>{triggerEdit(detail);setDetail(null);}}>Edit</button><button className="expert-btn-secondary uv-danger-control" disabled={detail.current_status!=="AVAILABLE"} onClick={()=>{triggerDelete(detail);setDetail(null);}}>Remove</button></>}</>}>
+        {detail && <div className="uv-device-detail">
+          <div className="uv-detail-heading"><div><span className="uv-detail-kicker">BLE tracking device</span><h4>{detail.label || detail.ble_id}</h4></div><span className={`uv-detail-status ${detail.current_status === 'AVAILABLE' ? 'is-positive' : 'is-neutral'}`}>{detail.current_status === 'AVAILABLE' ? 'Available' : detail.current_status === 'IN USE' ? 'In use' : 'Unknown'}</span></div>
+          <section className="uv-detail-section"><h5>Device information</h5><dl className="uv-detail-grid">
+            <div><dt>Tag ID</dt><dd>{detail.ble_id}</dd></div><div><dt>Device address</dt><dd className="uv-mono">{detail.mac_address || 'Not recorded'}</dd></div>
+            <div><dt>Reported battery voltage</dt><dd>{detail.battery_level ? `${detail.battery_level} mV` : 'Not recorded'}</dd></div><div><dt>Assigned visitor</dt><dd>{detail.active_first ? `${detail.active_first} ${detail.active_last || ''}`.trim() : 'None recorded'}</dd></div>
+          </dl></section>
+        </div>}
+      </FormalModal>
       {canWrite && (
         <>
           <FormalModal

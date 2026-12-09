@@ -1,8 +1,10 @@
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Plus, Edit3, Trash2, Search, X, ChevronLeft, ChevronRight, AlertCircle, BookOpen, Layers } from 'lucide-react';
 import { toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
+import FormalModal from '../components/FormalModal';
 import { API_BASE } from '../api';
 import { useRole } from '../permissions';
 import './CoursesManagement.css';
@@ -12,12 +14,16 @@ const getAuthHeaders = () => ({
 });
 
 const CoursesManagement = () => {
+  const { ask, confirmation } = useFormalConfirm();
+  const [detail,setDetail] = useState(null);
+  const [baseline,setBaseline] = useState(null);
   const { can, isAdmin } = useRole();
   const canWrite = can('courses:write');
 
   const [courses, setCourses] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState(false);
   const [processing, setProcessing] = useState(false);
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -37,12 +43,13 @@ const CoursesManagement = () => {
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
 
   const loadCourses = useCallback(async () => {
-    setLoading(true);
+    setLoading(true);setLoadError(false);
     try {
       const res = await axios.get(`${API_BASE}/courses`, getAuthHeaders());
       const sorted = (res.data || []).sort((a, b) => b.id - a.id);
       setCourses(sorted);
     } catch (err) {
+      setLoadError(true);
       console.error("Failed to load courses", err);
       toast.error("Failed to load courses");
     } finally {
@@ -109,6 +116,7 @@ const CoursesManagement = () => {
       await axios.delete(`${API_BASE}/courses/${deleteTargetId}`, getAuthHeaders());
       toast.success("Course deleted successfully");
       loadCourses();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       const errorMsg = err.response?.data?.message || "Failed to delete course";
       toast.error(errorMsg);
@@ -120,7 +128,15 @@ const CoursesManagement = () => {
     }
   };
 
+  const snapshot = JSON.stringify({courseName,selectedProgramId});
+  useEffect(()=>{if(showModal)setBaseline(snapshot);else setBaseline(null);},[showModal]);
+  const closeForm = async () => {
+    if (processing) return;
+    if (baseline !== null && baseline !== snapshot && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    setShowModal(false);resetForm();
+  };
   const handleSave = async () => {
+    if(processing)return;
     // FIX 10.8 — defense-in-depth
     if (!canWrite) {
       toast.error('You do not have permission to save courses.');
@@ -142,6 +158,7 @@ const CoursesManagement = () => {
       return;
     }
 
+    if (!(await ask({title:'Save Course',message:'Confirm resource details.',confirmLabel:'Save'}))) return;
     setProcessing(true);
     try {
       const payload = { 
@@ -159,6 +176,7 @@ const CoursesManagement = () => {
       setShowModal(false);
       resetForm();
       loadCourses();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       const errorMsg = err.response?.data?.message || "Error saving course";
       toast.error(errorMsg);
@@ -172,7 +190,8 @@ const CoursesManagement = () => {
     (c.program_name && c.program_name.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
-  const totalPages = Math.ceil(filteredCourses.length / itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredCourses.length / itemsPerPage));
+  useEffect(()=>setCurrentPage(p=>Math.min(p,totalPages)),[totalPages]);
   const currentCourses = filteredCourses.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
@@ -197,20 +216,13 @@ const CoursesManagement = () => {
         </div>
       </section>
       {/* Header Area */}
-      {canWrite && (
-        <div className="cm-header facility-header-actions">
-          <button className="cm-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
-            <Plus size={16} aria-hidden="true" />
-            Add New Course
-          </button>
-        </div>
-      )}
+
 
       {/* Main Content Card */}
       <div className="cm-content-card">
         
         {/* Toolbar */}
-        <div className="cm-toolbar">
+        <div className="cm-toolbar arm-resource-toolbar">
           <div className="cm-search-input-group">
             <Search size={18} className="cm-search-icon" />
             <input
@@ -226,15 +238,22 @@ const CoursesManagement = () => {
               </button>
             )}
           </div>
+          
+          <div className="arm-toolbar-actions">
           <div className="cm-total-count">
             Showing <span>{filteredCourses.length} of {courses.length}</span>
+          </div>
+            {canWrite && (<button className="cm-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+            <Plus size={16} aria-hidden="true" />
+            Add Course
+          </button>)}
           </div>
         </div>
 
         {/* Content Area */}
         {loading ? (
           <div className="cm-loading">Loading courses...</div>
-        ) : filteredCourses.length === 0 ? (
+        ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load courses. <button onClick={loadCourses}>Retry</button></div>) : filteredCourses.length === 0 ? (
           <div className="cm-empty">
             <h3>No courses found</h3>
             <p>
@@ -256,7 +275,7 @@ const CoursesManagement = () => {
                   <tr>
                     <th>Program</th>
                     <th>Course Name</th>
-                    {canWrite && <th className="text-right">Actions</th>}
+                    <th className="text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -270,18 +289,7 @@ const CoursesManagement = () => {
                       <td>
                         <span className="cm-course-name">{course.name}</span>
                       </td>
-                      {canWrite && (
-                        <td>
-                          <div className="cm-action-group">
-                            <button className="cm-action-btn edit" onClick={() => handleEdit(course)} title="Edit Course">
-                              Edit
-                            </button>
-                            <button className="cm-action-btn delete" onClick={() => handleDeleteClick(course.id, course.name)} title="Delete Course">
-                              Delete
-                            </button>
-                          </div>
-                        </td>
-                      )}
+<td className="text-right"><button className="cm-action-btn edit" onClick={()=>setDetail(course)}>View</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -318,11 +326,11 @@ const CoursesManagement = () => {
 
       {/* Add/Edit Modal — reachable only via HR-gated openers */}
       {showModal && (
-        <div className="cm-custom-modal-backdrop" onClick={() => { setShowModal(false); resetForm(); }}>
+        <div className="cm-custom-modal-backdrop" onClick={closeForm}>
           <div className="cm-custom-modal small" onClick={e => e.stopPropagation()}>
             <div className="cm-custom-modal-header">
-              <h3>{editingCourse ? 'Edit Course' : 'Add New Course'}</h3>
-              <button className="cm-custom-close-btn" onClick={() => { setShowModal(false); resetForm(); }}>
+              <h3>{editingCourse ? 'Edit Course' : 'Add Course'}</h3>
+              <button className="cm-custom-close-btn" onClick={closeForm}>
                 <X size={20} />
               </button>
             </div>
@@ -361,7 +369,7 @@ const CoursesManagement = () => {
             </div>
 
             <div className="cm-custom-modal-footer">
-              <button className="cm-btn-outline" onClick={() => { setShowModal(false); resetForm(); }} disabled={processing}>Cancel</button>
+              <button className="cm-btn-outline" onClick={closeForm} disabled={processing}>Cancel</button>
               <button className="cm-btn-primary" onClick={handleSave} disabled={processing}>
                 {processing ? 'Saving...' : (editingCourse ? 'Update Course' : 'Save Course')}
               </button>
@@ -383,10 +391,10 @@ const CoursesManagement = () => {
 
             <div className="cm-custom-modal-body">
               <p className="cm-delete-text">
-                Are you sure you want to permanently delete <strong>"{deleteTargetName}"</strong>?
+                Remove <strong>{deleteTargetName}</strong>?
               </p>
               <div className="cm-alert-box danger">
-                <span>Warning: This action cannot be undone and may affect instructors currently assigned to this course.</span>
+                <span>Courses used by schedules cannot be removed.</span>
               </div>
             </div>
 
@@ -399,6 +407,8 @@ const CoursesManagement = () => {
           </div>
         </div>
       )}
+      {detail&&<FormalModal show={true} onClose={()=>setDetail(null)} title="Course Details" wide footer={<><button className="cm-action-btn edit" onClick={()=>setDetail(null)}>Close</button>{canWrite&&<><button className="cm-action-btn delete" onClick={()=>{handleDeleteClick(detail.id,detail.name);setDetail(null);}}>Remove</button><button className="cm-action-btn edit" onClick={()=>{handleEdit(detail);setDetail(null);}}>Edit</button></>}</>}><div className="arm-detail-grid"><div><span>Course Name</span><strong>{detail.name || "—"}</strong></div><div><span>Program</span><strong>{detail.program_name || "—"}</strong></div></div></FormalModal>}
+      {confirmation}
     </div>
   );
 };

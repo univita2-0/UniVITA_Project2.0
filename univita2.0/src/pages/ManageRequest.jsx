@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import FormalModal from '../components/FormalModal';
 import { API_BASE } from '../api';
 import { getUserRole } from '../permissions';
 import './ManageRequest.css';
+import './VisitorManagement.css';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
@@ -14,7 +15,7 @@ const getAuthHeaders = () => ({
 const formatDate = (dateStr) => {
   if (!dateStr) return '—';
   return new Date(dateStr).toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric'
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila'
   });
 };
 
@@ -57,14 +58,16 @@ const ManageRequest = () => {
   const [historyData, setHistoryData] = useState([]);
   const [historySearch, setHistorySearch] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(true);
-  const [activeHistoryTab, setActiveHistoryTab] = useState('all');
+  const [activeHistoryTab, setActiveHistoryTab] = useState('pending');
+  const [visitDateFilter, setVisitDateFilter] = useState('');
+  const [visitTypeFilter, setVisitTypeFilter] = useState('all');
 
   const [pendingData, setPendingData] = useState([]);
-  const [pendingSearch, setPendingSearch] = useState('');
-  const [showPendingModal, setShowPendingModal] = useState(false);
   const [loadingPending, setLoadingPending] = useState(true);
 
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [decision,setDecision]=useState(null);
+  useEffect(()=>{if(!selectedRequest)return;let active=true;setDecision(null);axios.get(`${API_BASE}/appointments/${selectedRequest.id}/activity`,getAuthHeaders()).then(r=>{if(active)setDecision((r.data||[]).find(a=>['APPROVE_APPOINTMENT','REJECT_APPOINTMENT','RESCHEDULE_APPOINTMENT'].includes(a.action))||null);}).catch(()=>{});return()=>{active=false;};},[selectedRequest]);
   const [approvedFloor, setApprovedFloor] = useState('');
   const [approvedRoom, setApprovedRoom] = useState('');
   const [hostDepartment, setHostDepartment] = useState('');
@@ -87,11 +90,9 @@ const ManageRequest = () => {
   const [isPastAppointment, setIsPastAppointment] = useState(false);
 
   const [historyPage, setHistoryPage] = useState(1);
-  const [pendingPage, setPendingPage] = useState(1);
   const itemsPerPage = 20;
 
-  useEffect(() => { setHistoryPage(1); }, [historySearch, activeHistoryTab]);
-  useEffect(() => { setPendingPage(1); }, [pendingSearch]);
+  useEffect(() => { setHistoryPage(1); }, [historySearch, activeHistoryTab, visitDateFilter, visitTypeFilter]);
 
   const fetchHistory = useCallback(async () => {
     setLoadingHistory(true);
@@ -352,101 +353,107 @@ const ManageRequest = () => {
       toast.success('Appointment schedule updated!');
       setShowEditScheduleModal(false);
       fetchHistory();
+      fetchPending();
     } catch (err) {
       console.error(err);
       toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to update schedule.');
     }
   };
 
-  const approvedCount = historyData.filter(item => ['approved', 'completed'].includes(item.status?.toLowerCase())).length;
+  const approvedCount = historyData.filter(item => ['approved', 'completed', 'rescheduled'].includes(item.status?.toLowerCase())).length;
   const rejectedCount = historyData.filter(item => ['rejected', 'cancelled'].includes(item.status?.toLowerCase())).length;
-  const totalRequests = historyData.length + pendingData.length;
-
-  const filteredHistory = historyData.filter(item => {
-    const searchString = `${item.first_name} ${item.last_name} ${item.email} ${item.reason}`.toLowerCase();
-    const matchesSearch = !historySearch || searchString.includes(historySearch.toLowerCase());
-    let matchesTab = true;
-    if (activeHistoryTab === 'approved') matchesTab = ['approved', 'completed'].includes(item.status?.toLowerCase());
-    else if (activeHistoryTab === 'rejected') matchesTab = ['rejected', 'cancelled'].includes(item.status?.toLowerCase());
-    return matchesSearch && matchesTab;
+  const allAppointments = [...new Map([...historyData, ...pendingData].map(item => [item.id, item])).values()];
+  const totalRequests = allAppointments.length;
+  const filteredHistory = allAppointments.filter(item => {
+    const status = String(item.status || '').toLowerCase();
+    const searchString = `${item.first_name} ${item.last_name} ${item.id} ${item.reason}`.toLowerCase();
+    const matchesTab = activeHistoryTab === 'all' || (activeHistoryTab === 'pending' && status === 'pending') || (activeHistoryTab === 'approved' && ['approved','completed','rescheduled'].includes(status)) || (activeHistoryTab === 'rejected' && ['rejected','cancelled'].includes(status));
+    const group = Number(item.companion_count) > 0;
+    return matchesTab && searchString.includes(historySearch.trim().toLowerCase()) && (!visitDateFilter || (item.visit_date_iso || String(item.visit_date).slice(0,10)) === visitDateFilter) && (visitTypeFilter === 'all' || (item.companion_count != null && (visitTypeFilter === 'group' ? group : !group)));
   });
-
-  const filteredPending = pendingData.filter(item => {
-    const searchString = `${item.first_name} ${item.last_name} ${item.email} ${item.reason}`.toLowerCase();
-    return !pendingSearch || searchString.includes(pendingSearch.toLowerCase());
-  });
-
   const historyTotalPages = Math.max(1, Math.ceil(filteredHistory.length / itemsPerPage));
-  const currentHistory = filteredHistory.slice((historyPage - 1) * itemsPerPage, historyPage * itemsPerPage);
-
-  const pendingTotalPages = Math.max(1, Math.ceil(filteredPending.length / itemsPerPage));
-  const currentPending = filteredPending.slice((pendingPage - 1) * itemsPerPage, pendingPage * itemsPerPage);
+  const currentHistory = filteredHistory.slice((Math.min(historyPage, historyTotalPages) - 1) * itemsPerPage, Math.min(historyPage, historyTotalPages) * itemsPerPage);
+  useEffect(() => { setHistoryPage(p => Math.min(p, historyTotalPages)); }, [historyTotalPages]);
 
   return (
-    <div className="vm-container">
+    <div className="vm-container uv-compact-visitor uv-appointment-page">
       <header className="vm-header">
         <div className="vm-title-group">
           
           <p className="vm-subtitle">Manage appointment submissions, monitor decisions, and maintain accurate visitor schedules.</p>
         </div>
-        <div className="vm-header-actions">
-          <button type="button" className="vm-btn-primary" onClick={() => setShowPendingModal(true)}>
-            Pending Requests <span className="vm-header-count">{pendingData.length}</span>
-          </button>
-        </div>
       </header>
 
       <section className="vm-metric-grid" aria-label="Visitor request summary">
-        <div className="vm-metric"><div className="vm-metric-top"><span>Total Requests</span></div><strong>{totalRequests}</strong><small>Pending and processed</small></div>
+        <div className="vm-metric"><div className="vm-metric-top"><span>Total Appointments</span></div><strong>{totalRequests}</strong><small>Pending and processed</small></div>
         <div className="vm-metric"><div className="vm-metric-top"><span>Pending Review</span></div><strong>{pendingData.length}</strong><small>Awaiting decision</small></div>
         <div className="vm-metric"><div className="vm-metric-top"><span>Approved</span></div><strong>{approvedCount}</strong><small>Accepted appointments</small></div>
         <div className="vm-metric"><div className="vm-metric-top"><span>Rejected</span></div><strong>{rejectedCount}</strong><small>Declined or cancelled</small></div>
       </section>
 
-      <div className="vm-section-heading"><div><p>Search, filter, and review processed visitor appointments.</p></div><span className="vm-record-counter">{filteredHistory.length} records</span></div>
 
       {!canWrite && (
         <p className="vm-readonly-banner" role="note">View-only access</p>
       )}
 
-      <div className="vm-search-card">
-        <div className="vm-filter-tabs">
-          <button className={`vm-filter-tab ${activeHistoryTab === 'all' ? 'active' : ''}`} onClick={() => setActiveHistoryTab('all')}>
-            All <span className="tab-count">{historyData.length}</span>
-          </button>
-          <button className={`vm-filter-tab ${activeHistoryTab === 'approved' ? 'active' : ''}`} onClick={() => setActiveHistoryTab('approved')}>
-            Approved <span className="tab-count">{approvedCount}</span>
-          </button>
-          <button className={`vm-filter-tab ${activeHistoryTab === 'rejected' ? 'active' : ''}`} onClick={() => setActiveHistoryTab('rejected')}>
-            Rejected <span className="tab-count">{rejectedCount}</span>
-          </button>
+      <div className="vm-search-card uv-workspace-toolbar">
+        <div className="uv-toolbar-top">
+          <div className="uv-status-tabs" role="group" aria-label="Appointment status">
+            {[
+              ['pending', 'Pending', pendingData.length],
+              ['all', 'All Appointments', totalRequests],
+              ['approved', 'Approved', approvedCount],
+              ['rejected', 'Rejected', rejectedCount]
+            ].map(([id, label, count]) => (
+              <button type="button" key={id} aria-pressed={activeHistoryTab === id}
+                className={`uv-status-tab ${activeHistoryTab === id ? 'is-active' : ''}`}
+                onClick={() => setActiveHistoryTab(id)}>
+                {label}<span className="uv-tab-count">{count}</span>
+              </button>
+            ))}
+          </div>
+          <div className="uv-toolbar-actions">
+            <span className="uv-record-count" aria-live="polite">{filteredHistory.length} records</span>
+            <button type="button" className="uv-control-btn" onClick={() => { fetchHistory(); fetchPending(); }} disabled={loadingHistory || loadingPending}>
+              <RefreshCw size={14} aria-hidden="true" /> Refresh
+            </button>
+          </div>
         </div>
-
-        <div className="vm-search-input-group">
-          <Search size={18} className="text-muted" />
-          <input
-            type="text"
-            placeholder="Search visitor name, email, or purpose..."
-            value={historySearch}
-            onChange={e => setHistorySearch(e.target.value)}
-            className="vm-clean-input"
-          />
-          {historySearch && <button type="button" className="vm-clear-search" aria-label="Clear visitor search" onClick={() => setHistorySearch('')}><X size={16} /></button>}
+        <div className="uv-toolbar-filters uv-appointment-filters">
+          <div className="uv-field uv-search-field">
+            <label htmlFor="uv-appointment-search">Search</label>
+            <span className="uv-search-control">
+              <Search size={15} aria-hidden="true" />
+              <input id="uv-appointment-search" type="search" aria-label="Search appointments" placeholder="Name, reference or purpose" value={historySearch} onChange={e => setHistorySearch(e.target.value)} />
+              {historySearch && <button type="button" className="uv-clear-input" aria-label="Clear visitor search" onClick={() => setHistorySearch('')}><X size={14} /></button>}
+            </span>
+          </div>
+          <label className="uv-field">
+            <span>Visit date</span>
+            <input type="date" value={visitDateFilter} onChange={e => setVisitDateFilter(e.target.value)} />
+          </label>
+          <label className="uv-field">
+            <span>Visit type</span>
+            <select value={visitTypeFilter} onChange={e => setVisitTypeFilter(e.target.value)}>
+              <option value="all">All types</option><option value="individual">Individual</option><option value="group">Group</option>
+            </select>
+          </label>
+          <button type="button" className="uv-control-btn uv-clear-filters" disabled={!historySearch && !visitDateFilter && visitTypeFilter === 'all'} onClick={() => { setHistorySearch(''); setVisitDateFilter(''); setVisitTypeFilter('all'); }}>Clear filters</button>
         </div>
       </div>
 
       <div className="vm-card">
-        {loadingHistory ? (
-          <div className="vm-loading">Loading visitor history...</div>
+        {(loadingHistory || loadingPending) ? (
+          <div className="vm-loading">Loading appointments...</div>
         ) : filteredHistory.length === 0 ? (
-          <div className="vm-empty">No historical records match your criteria.</div>
+          <div className="vm-empty">No appointments found.</div>
         ) : (
           <>
             <div className="vm-table-wrapper">
               <table className="vm-table">
                 <thead>
                   <tr>
-                    <th>Visitor Details</th>
+                    <th>Visitor</th><th>Visit Type</th>
                     <th>Purpose of Visit</th>
                     <th>Schedule</th>
                     <th className="text-center">Status</th>
@@ -458,11 +465,12 @@ const ManageRequest = () => {
                     <tr key={item.id}>
                       <td>
                         <div className="font-semibold text-dark">{item.first_name} {item.last_name}</div>
-                        <div className="text-xs text-muted">{item.email}</div>
+                        <div className="text-xs text-muted">Ref. {item.id}</div>
                       </td>
+                      <td>{item.companion_count == null ? "Not recorded" : Number(item.companion_count)>0 ? "Group" : "Individual"}</td>
                       <td className="max-w-xs truncate" title={item.reason}>{item.reason || '—'}</td>
                       <td>
-                        <div className="font-medium text-dark">{formatDate(item.visit_date)}</div>
+                        <div className="font-medium text-dark">{formatDate(item.visit_date_iso || item.visit_date)}</div>
                         <div className="text-xs text-muted">{formatTime(item.visit_time)}</div>
                       </td>
                       <td className="text-center">
@@ -473,8 +481,8 @@ const ManageRequest = () => {
                       {canWrite && (
                         <td>
                           <div className="vm-action-group right">
-                            <button className="vm-btn-icon" onClick={() => openHistoryDetails(item)} title="View Details">
-                              View
+                            <button className="vm-btn-icon" onClick={() => item.status === "PENDING" ? openPendingDetails(item) : openHistoryDetails(item)} title="View Details">
+                              {item.status === "PENDING" ? "Review" : "View"}
                             </button>
                             {isAdmin && item.status === 'APPROVED' && !item.arrived && !item.returned && !item.no_show && (
                               <button className="vm-btn-icon" onClick={() => openDestinationEdit(item)} title="Change Approved Destination">Destination</button>
@@ -513,105 +521,11 @@ const ManageRequest = () => {
         )}
       </div>
 
-      {/* PENDING VISITOR REQUESTS MODAL */}
-      {showPendingModal && (
-        <div className="vm-custom-modal-backdrop" onClick={() => setShowPendingModal(false)}>
-          <div className="vm-custom-modal" onClick={e => e.stopPropagation()}>
-            <div className="vm-custom-modal-header">
-              <h3>Pending Visitor Requests</h3>
-              <button className="vm-custom-close-btn" aria-label="Close pending requests" onClick={() => setShowPendingModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="vm-custom-modal-body">
-              <div className="vm-search-input-group border" style={{ marginBottom: '1.25rem' }}>
-                <Search size={18} className="text-muted" />
-                <input
-                  type="text"
-                  placeholder="Search visitor name or email..."
-                  value={pendingSearch}
-                  onChange={e => setPendingSearch(e.target.value)}
-                  className="vm-clean-input"
-                />
-                {pendingSearch && <button type="button" className="vm-clear-search" aria-label="Clear pending search" onClick={() => setPendingSearch('')}><X size={16} /></button>}
-              </div>
-
-              {loadingPending ? (
-                <div className="vm-loading">Loading pending requests...</div>
-              ) : filteredPending.length === 0 ? (
-                <div className="vm-empty">No pending visitor requests match your criteria.</div>
-              ) : (
-                <div className="vm-minimal-list">
-                  {currentPending.map(req => (
-                    <div key={req.id} className="vm-minimal-card">
-                      <div className="vm-minimal-header">
-                        <div className="vm-minimal-user">
-                          <div className="vm-minimal-user-info">
-                            <span className="vm-minimal-name">{req.first_name} {req.last_name}</span>
-                            <span className="vm-minimal-id">{req.email}</span>
-                          </div>
-                        </div>
-                        <span className="vm-minimal-type-badge">{formatDate(req.visit_date)}</span>
-                      </div>
-
-                      <div className="vm-minimal-body">
-                        <div className="vm-minimal-grid">
-                          <div className="vm-minimal-field">
-                            <label>Visit Time</label>
-                            <span>{formatTime(req.visit_time)}</span>
-                          </div>
-                          <div className="vm-minimal-field">
-                            <label>Contact Number</label>
-                            <span>{req.phone || 'N/A'}</span>
-                          </div>
-                        </div>
-
-                        <div className="vm-minimal-field full-width" style={{ marginTop: '0.5rem' }}>
-                          <label>Purpose of Visit</label>
-                          <p>{req.reason || '—'}</p>
-                        </div>
-                      </div>
-
-                      <div className="vm-minimal-footer">
-                        {canWrite && isAdmin && (
-                          <>
-                            <button className="vm-btn-min-reject" onClick={() => openRejectModal(req)}>Reject</button>
-                            <button className="vm-btn-min-approve" onClick={() => openPendingDetails(req)}>Assign Destination & Approve</button>
-                          </>
-                        )}
-                        <button className="vm-btn-secondary" onClick={() => openPendingDetails(req)}>View</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {pendingTotalPages > 1 && (
-              <div className="vm-custom-modal-pagination">
-                <span className="vm-page-info">
-                  Showing {(pendingPage - 1) * itemsPerPage + 1} to {Math.min(pendingPage * itemsPerPage, filteredPending.length)} of {filteredPending.length}
-                </span>
-                <div className="vm-page-controls">
-                  <button onClick={() => setPendingPage(p => Math.max(1, p - 1))} disabled={pendingPage === 1} className="vm-page-btn"><ChevronLeft size={16} /></button>
-                  <span className="vm-page-current">{pendingPage} / {pendingTotalPages}</span>
-                  <button onClick={() => setPendingPage(p => Math.min(pendingTotalPages, p + 1))} disabled={pendingPage === pendingTotalPages} className="vm-page-btn"><ChevronRight size={16} /></button>
-                </div>
-              </div>
-            )}
-
-            <div className="vm-custom-modal-footer">
-              <button className="vm-btn-secondary" onClick={() => setShowPendingModal(false)}>Close</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* FORMAL PENDING DETAILS MODAL */}
       <FormalModal
         show={showPendingDetailsModal}
         onClose={() => setShowPendingDetailsModal(false)}
-        title="Visit Request Details"
+        title="Appointment Details"
         footer={
           <>
             <button className="vm-btn-secondary" onClick={() => setShowPendingDetailsModal(false)}>Close</button>
@@ -625,41 +539,26 @@ const ManageRequest = () => {
         }
       >
         {selectedRequest && (
-          <div className="candidate-formal-layout">
-            <div className="cf-row">
-              <div className="cf-label">Visitor Name</div>
-              <div className="cf-value">{selectedRequest.first_name} {selectedRequest.last_name}</div>
+          <div className="uv-appointment-detail">
+            <div className="uv-detail-heading">
+              <div><span className="uv-detail-kicker">Appointment · Ref. {selectedRequest.id}</span><h4>{selectedRequest.first_name} {selectedRequest.last_name}</h4></div>
+              <span className={`vm-chip ${getStatusTone(selectedRequest.status)}`}>{getDisplayStatus(selectedRequest.status)}</span>
             </div>
-            <div className="cf-row">
-              <div className="cf-label">Email Address</div>
-              <div className="cf-value">{selectedRequest.email}</div>
+            <section className="uv-detail-section">
+              <h5>Visitor and schedule information</h5>
+              <dl className="uv-detail-grid">
+                <div><dt>Email address</dt><dd>{selectedRequest.email || '—'}</dd></div>
+                <div><dt>Phone number</dt><dd>{selectedRequest.phone || '—'}</dd></div>
+                <div><dt>Visit date</dt><dd>{formatDate(selectedRequest.visit_date_iso || selectedRequest.visit_date)}</dd></div>
+                <div><dt>Visit time</dt><dd>{formatTime(selectedRequest.visit_time)}</dd></div>
+              </dl>
+            </section>
+            <div className="uv-detail-section">
+              <div className="uv-detail-section-label">Purpose of Visit</div>
+              <div className="uv-detail-text uv-preserve-text">{selectedRequest.reason || '—'}</div>
             </div>
-            <div className="cf-row">
-              <div className="cf-label">Phone Number</div>
-              <div className="cf-value">{selectedRequest.phone || '—'}</div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Status</div>
-              <div className="cf-value">
-                <span className={`vm-chip ${getStatusTone(selectedRequest.status)}`}>
-                  {getDisplayStatus(selectedRequest.status)}
-                </span>
-              </div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Date</div>
-              <div className="cf-value">{formatDate(selectedRequest.visit_date)}</div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Time</div>
-              <div className="cf-value">{formatTime(selectedRequest.visit_time)}</div>
-            </div>
-            <div className="cf-row vertical">
-              <div className="cf-label">Purpose of Visit</div>
-              <div className="cf-value cf-letter-text">{selectedRequest.reason || '—'}</div>
-            </div>
-            <div className="cf-row vertical">
-              <div className="cf-label">Approved Destination *</div>
+            <div className="uv-detail-section">
+              <div className="uv-detail-section-label">Approved Destination *</div>
               <div className="vm-destination-controls">
                 <label>Floor
                   <select value={approvedFloor} disabled={!isAdmin || approving}
@@ -682,9 +581,9 @@ const ManageRequest = () => {
               <small>Confirm the room with the receiving department before approving. Security will see this assignment at check-in.</small>
             </div>
             {additionalVisitors.length > 0 && (
-              <div className="cf-row vertical">
-                <div className="cf-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
-                <div className="cf-value">
+              <div className="uv-detail-section">
+                <div className="uv-detail-section-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
+                <div className="uv-detail-text">
                   <ul className="cf-list">
                     {additionalVisitors.map((v, idx) => (
                       <li key={idx}>{v.visitor_name}</li>
@@ -694,9 +593,9 @@ const ManageRequest = () => {
               </div>
             )}
             {companionFile && (
-              <div className="cf-row vertical">
-                <div className="cf-label">Companion CSV Attachment</div>
-                <div className="cf-value vm-companion-download">
+              <div className="uv-detail-section">
+                <div className="uv-detail-section-label">Companion CSV Attachment</div>
+                <div className="uv-detail-text vm-companion-download">
                   <span>{companionFile.original_filename} · {companionFile.companion_count} companions</span>
                   <button type="button" className="vm-btn-secondary" onClick={downloadCompanionFile} disabled={downloadingCsv}>
                     {downloadingCsv ? 'Downloading...' : 'Download CSV'}
@@ -712,54 +611,39 @@ const ManageRequest = () => {
       <FormalModal
         show={showHistoryDetailsModal}
         onClose={() => setShowHistoryDetailsModal(false)}
-        title="Appointment Final Details"
+        title="Appointment Details"
         footer={<button className="vm-btn-secondary" onClick={() => setShowHistoryDetailsModal(false)}>Close</button>}
       >
         {selectedRequest && (
-          <div className="candidate-formal-layout">
-            <div className="cf-row">
-              <div className="cf-label">Visitor Name</div>
-              <div className="cf-value">{selectedRequest.first_name} {selectedRequest.last_name}</div>
+          <div className="uv-appointment-detail">
+            <div className="uv-detail-heading">
+              <div><span className="uv-detail-kicker">Appointment · Ref. {selectedRequest.id}</span><h4>{selectedRequest.first_name} {selectedRequest.last_name}</h4></div>
+              <span className={`vm-chip ${getStatusTone(selectedRequest.status)}`}>{getDisplayStatus(selectedRequest.status)}</span>
             </div>
-            <div className="cf-row">
-              <div className="cf-label">Email Address</div>
-              <div className="cf-value">{selectedRequest.email}</div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Phone Number</div>
-              <div className="cf-value">{selectedRequest.phone || '—'}</div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Status</div>
-              <div className="cf-value">
-                <span className={`vm-chip ${getStatusTone(selectedRequest.status)}`}>
-                  {getDisplayStatus(selectedRequest.status)}
-                </span>
-              </div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Date</div>
-              <div className="cf-value">{formatDate(selectedRequest.visit_date)}</div>
-            </div>
-            <div className="cf-row">
-              <div className="cf-label">Time</div>
-              <div className="cf-value">{formatTime(selectedRequest.visit_time)}</div>
-            </div>
-            <div className="cf-row vertical">
-              <div className="cf-label">Purpose of Visit</div>
-              <div className="cf-value cf-letter-text">{selectedRequest.reason || '—'}</div>
+            <section className="uv-detail-section">
+              <h5>Visitor and schedule information</h5>
+              <dl className="uv-detail-grid">
+                <div><dt>Email address</dt><dd>{selectedRequest.email || '—'}</dd></div>
+                <div><dt>Phone number</dt><dd>{selectedRequest.phone || '—'}</dd></div>
+                <div><dt>Visit date</dt><dd>{formatDate(selectedRequest.visit_date_iso || selectedRequest.visit_date)}</dd></div>
+                <div><dt>Visit time</dt><dd>{formatTime(selectedRequest.visit_time)}</dd></div>
+              </dl>
+            </section>
+            <div className="uv-detail-section">
+              <div className="uv-detail-section-label">Purpose of Visit</div>
+              <div className="uv-detail-text uv-preserve-text">{selectedRequest.reason || '—'}</div>
             </div>
             {selectedRequest.approved_floor && selectedRequest.approved_room && (
-              <div className="cf-row"><div className="cf-label">Approved Destination</div>
-                <div className="cf-value">{selectedRequest.approved_floor === '3' ? '3rd' : '5th'} Floor — {selectedRequest.approved_room}
+              <div className="uv-detail-section"><div className="uv-detail-section-label">Approved Destination</div>
+                <div className="uv-detail-text">{selectedRequest.approved_floor === '3' ? '3rd' : '5th'} Floor — {selectedRequest.approved_room}
                   {selectedRequest.host_department && <div>Host: {selectedRequest.host_department}</div>}
                 </div>
               </div>
             )}
             {additionalVisitors.length > 0 && (
-              <div className="cf-row vertical">
-                <div className="cf-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
-                <div className="cf-value">
+              <div className="uv-detail-section">
+                <div className="uv-detail-section-label">{additionalVisitors.length >= 6 ? `Group Companions (${additionalVisitors.length})` : 'Additional Visitors'}</div>
+                <div className="uv-detail-text">
                   <ul className="cf-list">
                     {additionalVisitors.map((v, idx) => (
                       <li key={idx}>{v.visitor_name}</li>
@@ -769,9 +653,9 @@ const ManageRequest = () => {
               </div>
             )}
             {companionFile && (
-              <div className="cf-row vertical">
-                <div className="cf-label">Companion CSV Attachment</div>
-                <div className="cf-value vm-companion-download">
+              <div className="uv-detail-section">
+                <div className="uv-detail-section-label">Companion CSV Attachment</div>
+                <div className="uv-detail-text vm-companion-download">
                   <span>{companionFile.original_filename} · {companionFile.companion_count} companions</span>
                   <button type="button" className="vm-btn-secondary" onClick={downloadCompanionFile} disabled={downloadingCsv}>
                     {downloadingCsv ? 'Downloading...' : 'Download CSV'}
@@ -779,10 +663,11 @@ const ManageRequest = () => {
                 </div>
               </div>
             )}
+            <div className="uv-detail-section"><div className="uv-detail-section-label">Decision Details</div><div className="uv-detail-text">{decision ? <><div>{String(decision.action).replace(/_/g,' ')}</div><div>Recorded by: {decision.actor_name||'Not recorded'}</div><div>{decision.recorded_at} (PHT)</div></>: 'Not recorded'}</div></div>
             {selectedRequest.admin_notes && (
-              <div className="cf-row vertical">
-                <div className="cf-label">Administrator Notes / Reschedule Reason</div>
-                <div className="cf-value cf-letter-text">{selectedRequest.admin_notes}</div>
+              <div className="uv-detail-section">
+                <div className="uv-detail-section-label">Administrator Notes / Reschedule Reason</div>
+                <div className="uv-detail-text uv-preserve-text">{selectedRequest.admin_notes}</div>
               </div>
             )}
           </div>
@@ -826,7 +711,7 @@ const ManageRequest = () => {
       >
         {selectedRequest && (
           <div className="vm-details-container">
-            <div style={{ fontSize: '0.9375rem', color: '#475569', marginBottom: '0.5rem' }}>
+            <div className="uv-modal-description">
               Rescheduling appointment for: <strong>{selectedRequest.first_name} {selectedRequest.last_name}</strong>
             </div>
 
@@ -893,7 +778,7 @@ const ManageRequest = () => {
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-          <p style={{ fontSize: '0.9375rem', color: '#334155', marginBottom: '0.5rem', marginTop: 0 }}>
+          <p className="uv-modal-description">
             Are you sure you want to reject <strong>{selectedRequest?.first_name} {selectedRequest?.last_name}</strong>'s request?
           </p>
           <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em' }}>

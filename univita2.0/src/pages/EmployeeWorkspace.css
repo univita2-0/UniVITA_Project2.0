@@ -1,0 +1,51 @@
+/* Workspace-only layout. The existing page CSS owns all typography. */
+.uv-employee-workspace { box-sizing: border-box; width: 100%; min-width: 0; padding: 1px 1px 1px; }
+.uv-employee-workspace .ew-primary-tabs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px; padding: 0 12px; margin-bottom: 12px; background: #fff; border: 1px solid #e2e8e7; border-radius: 8px; }
+.uv-employee-workspace .ew-primary-tabs button { appearance: none; font: inherit; color: #526579; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 13px 16px 11px; cursor: pointer; text-align: left; }
+.uv-employee-workspace .ew-primary-tabs button.ew-selected { color: #087e75; border-bottom-color: #087e75; }
+.uv-employee-workspace .ew-primary-tabs button:focus-visible { outline: 2px solid #087e75; outline-offset: -3px; }
+.uv-employee-workspace .ew-content { min-width: 0; }
+.uv-employee-workspace .em4-page, .uv-employee-workspace .ac4-page, .uv-employee-workspace .uv-admin-roles { box-sizing: border-box; width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; }
+.uv-employee-workspace .em4-stats, .uv-employee-workspace .ac4-stats, .uv-employee-workspace .rep-stats-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.uv-employee-workspace .em4-stat, .uv-employee-workspace .ac4-stats > div, .uv-employee-workspace .rep-stat-box { min-width: 0; height: auto; overflow-wrap: anywhere; }
+.uv-employee-workspace .em4-toolbar, .uv-employee-workspace .ac4-toolbar, .uv-employee-workspace .rm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.uv-employee-workspace .em4-search, .uv-employee-workspace .ac4-search, .uv-employee-workspace .rm-search-group { flex: 1 1 240px; min-width: 0; }
+.uv-employee-workspace .em4-toolbar select, .uv-employee-workspace .ac4-toolbar select, .uv-employee-workspace .rm-filter-group { max-width: 100%; min-width: 0; }
+.uv-employee-workspace .em4-scroll, .uv-employee-workspace .ac4-table-wrap, .uv-employee-workspace .expert-table-wrapper { width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; }
+.uv-employee-workspace .em4-table, .uv-employee-workspace .ac4-table, .uv-employee-workspace .expert-table { table-layout: auto; width: 100%; min-width: 740px; }
+.uv-employee-workspace :is(.em4-table,.ac4-table,.expert-table) :is(th,td) { padding: 12px 14px; vertical-align: middle; white-space: normal; overflow-wrap: anywhere; }
+.uv-employee-workspace :is(.em4-table,.ac4-table,.expert-table) :is(th,td):last-child { width: 110px; text-align: right; white-space: nowrap; }
+.uv-employee-workspace .em4-actions { justify-content: flex-end; }
+.uv-employee-workspace :is(.em4-table-action,.ac4-action-cell button,.expert-table td:last-child button) { min-width: 76px; justify-content: center; white-space: nowrap; }
+.uv-employee-workspace .ew-status, .uv-employee-workspace .ac4-status-tabs, .uv-employee-workspace .rm-status-tabs { flex-wrap: wrap; gap: 6px; }
+.uv-employee-workspace .em4-dialog:not(.em4-separation-dialog), .uv-employee-workspace .ac4-dialog, .uv-employee-workspace .rm-confirm-dialog { box-sizing: border-box; width: min(860px,calc(100vw - 32px)); max-width: min(860px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); display: flex; flex-direction: column; overflow: hidden; }
+.uv-employee-workspace :is(.em4-dialog-body,.ac4-dialog-body,.rm-confirm-body) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+.uv-employee-workspace :is(.em4-dialog-head,.em4-tabs,.em4-dialog-footer,.ac4-dialog > header,.ac4-dialog > footer,.rm-confirm-header,.rm-confirm-footer) { flex-shrink: 0; }
+.uv-employee-workspace :is(.em4-dialog-footer,.ac4-dialog > footer,.rm-confirm-footer,.em4-tabs) { flex-wrap: wrap; gap: 10px; }
+.uv-employee-workspace .ew-employee-overview { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
+.uv-employee-workspace .ew-employee-overview > div { display: grid; gap: 6px; padding: 12px; border: 1px solid #e2e8e7; border-radius: 8px; min-width: 0; }
+.uv-employee-workspace .ew-employee-overview span { color: #526579; }
+.uv-employee-workspace .ew-account-actions { display: grid; gap: 10px; margin-top: 16px; }
+.uv-employee-workspace .ew-account-actions button { justify-content: flex-start; padding: 12px; min-width: 0; white-space: normal; }
+.uv-employee-workspace .ew-role-field { display: grid; gap: 8px; margin: 16px 0; }
+.uv-employee-workspace .ew-role-field select { width: 100%; max-width: 100%; }
+.uv-employee-workspace .ew-access-list { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 5px; }
+@media(max-width: 1100px) { .uv-employee-workspace :is(.em4-stats,.ac4-stats,.rep-stats-row) { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width: 560px) { .uv-employee-workspace .ew-primary-tabs { padding: 0 4px; } .uv-employee-workspace .ew-primary-tabs button { padding-inline: 10px; } .uv-employee-workspace .ew-employee-overview { grid-template-columns: minmax(0,1fr); } .uv-employee-workspace :is(.em4-dialog:not(.em4-separation-dialog),.ac4-dialog,.rm-confirm-dialog) { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); } }
+
+/* Personnel records: separate the employment status controls. */
+.uv-employee-workspace .em4-category.ew-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px 12px;
+  padding-block: 8px;
+}
+.uv-employee-workspace .em4-category.ew-status > button {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 9px 14px;
+  min-height: 40px;
+  white-space: nowrap;
+}

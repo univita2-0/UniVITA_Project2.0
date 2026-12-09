@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/NotificationsScreen.js
 import React, { useState, useCallback, useContext } from 'react';
 import {
@@ -150,16 +151,20 @@ export default function NotificationsScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = getStyles(colors, isLight);
+  const layout = useMobileLayout();
+  const styles = getStyles(colors, isLight, layout);
 
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState('All');
   const filteredNotifications = notifications.filter(item => categoryFilter === 'All' ||
     (categoryFilter === 'Unread' && item.unread) ||
-    (categoryFilter === 'Emergency' && item.emergency) ||
-    (categoryFilter === 'Requests' && !item.emergency));
+    (categoryFilter === 'Announcements' && item.emergency) ||
+    (categoryFilter === 'Attendance' && item.type === 'Attendance') ||
+    (categoryFilter === 'Schedule' && item.type === 'Schedule') ||
+    (categoryFilter === 'Requests' && ['Leave','Overtime','Correction','Appeal'].includes(item.type)));
   const [c14Error, setC14Error] = useState('');
+  const [requestLoadError,setRequestLoadError]=useState('');
   const [c15ReadError, setC15ReadError] = useState('');
   const [emergencyError, setEmergencyError] = useState('');
 
@@ -168,7 +173,7 @@ export default function NotificationsScreen({ navigation }) {
       let active = true;
       let pending = false;
       const fetchNotifications = async () => {
-        if (!active || pending) return;
+        if (!active || pending || AppState.currentState !== 'active') return;
         pending = true;
         if (!notifications.length) setLoading(true);
         try {
@@ -198,6 +203,7 @@ export default function NotificationsScreen({ navigation }) {
           ]);
 
           let aggregated = [];
+          if (active) setRequestLoadError([leavesRes,overtimeRes,correctionsRes,appealsRes,schedulesRes].some(r=>r.status!=='fulfilled'||!Array.isArray(r.value?.data))?'Some request updates could not be retrieved. Refresh to retry.':'');
 
           const processItems = (res, type, titleField, dateField) => {
             if (res.status === 'fulfilled' && Array.isArray(res.value.data)) {
@@ -205,7 +211,7 @@ export default function NotificationsScreen({ navigation }) {
                 const status = String(item.status || '').toLowerCase();
                 if (status === 'approved' || status === 'rejected') {
                   aggregated.push({
-                    id: `${type}_${item.id}`,
+                    id: `${type}_${item.id}`, targetId: item.id,
                     type: type,
                     title: `${type} Request: ${item[titleField] || ''}`,
                     status: status,
@@ -255,7 +261,7 @@ export default function NotificationsScreen({ navigation }) {
               id: `emergency_${alert.id}`,
               notificationId: alert.id,
               type: 'Emergency',
-              title: alert.title || 'Emergency alert',
+              title: alert.title || 'Announcement',
               remarks: alert.message || '',
               date: alert.sent_at,
               status: 'emergency',
@@ -268,7 +274,7 @@ export default function NotificationsScreen({ navigation }) {
           }
           // Sort descending by action date
           aggregated.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-          if (active) setNotifications(aggregated);
+          if (active) setNotifications([...new Map(aggregated.map(item=>[item.id,item])).values()]);
         } catch (error) {
           console.error("Failed to load notifications:", error);
           if (active) setC14Error("Unable to refresh notifications. Showing the last available updates.");
@@ -351,7 +357,7 @@ export default function NotificationsScreen({ navigation }) {
   );
 
   return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor={isLight ? '#F8FAFC' : colors.background}
@@ -366,8 +372,8 @@ export default function NotificationsScreen({ navigation }) {
         <View style={styles.headerSpacer} />
       </View>
 
-      <View style={{ flexDirection: 'row', paddingHorizontal: 20, paddingVertical: 10, gap: 8 }}>
-        {['All', 'Unread', 'Requests', 'Emergency'].map(filter => (
+      <View style={{ flexDirection: 'row', flexWrap:'wrap', paddingHorizontal: 16, paddingVertical: 10, gap: 8 }}>
+        {['All', 'Unread', 'Requests', 'Attendance', 'Schedule', 'Announcements'].map(filter => (
           <TouchableOpacity key={filter} onPress={() => setCategoryFilter(filter)} accessibilityRole="button"
             style={{ paddingHorizontal: 10, paddingVertical: 9, borderRadius: 12, backgroundColor: categoryFilter === filter ? '#0D9488' : colors.surface, borderWidth: 1, borderColor: categoryFilter === filter ? '#0D9488' : colors.border }}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_18pt-Bold', color: categoryFilter === filter ? '#FFFFFF' : colors.textPrimary }}>{filter}</Text>
@@ -382,7 +388,8 @@ export default function NotificationsScreen({ navigation }) {
         alwaysBounceVertical={true}
       >
         {!!emergencyError && <Text style={{color:'#B45309',padding:12}}>{emergencyError}</Text>}
-        {!!c14Error && <Text style={{color:'#B45309',padding:12}}>{c14Error}</Text>}
+        {!!requestLoadError && <Text style={{color:colors.textSecondary,padding:12}}>{requestLoadError}</Text>}
+         {!!c14Error && <Text style={{color:'#B45309',padding:12}}>{c14Error}</Text>}
         {!!c15ReadError && <Text style={{color:'#B45309',paddingHorizontal:12,paddingBottom:8}}>{c15ReadError}</Text>}
         {loading ? (
           <ActivityIndicator size="large" color="#0D9488" style={{ marginTop: 40 }} />
@@ -409,7 +416,7 @@ export default function NotificationsScreen({ navigation }) {
                      <View style={styles.badgeNeutral}>
                        <AlertTriangle size={12} color={item.severity === 'critical' ? '#DC2626' : item.severity === 'warning' ? '#D97706' : colors.textSecondary} />
                        <Text style={styles.badgeTextNeutral}>
-                         {`${item.severity === 'critical' ? 'Critical' : item.severity === 'warning' ? 'Warning' : 'Information'} · ${item.unread ? 'Acknowledge' : 'Acknowledged'}`}
+                         {`${item.severity === 'critical' ? 'Emergency' : item.severity === 'warning' ? 'Warning' : 'General'} · ${item.unread ? 'Acknowledge' : 'Acknowledged'}`}
                        </Text>
                      </View>
                    ) : item.status === 'approved' ? (
@@ -448,7 +455,7 @@ export default function NotificationsScreen({ navigation }) {
   );
 }
 
-const getStyles = (colors, isLight) => StyleSheet.create({
+const getStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: {
     flex: 1,
     backgroundColor: isLight ? '#F8FAFC' : colors.background
@@ -590,4 +597,4 @@ const getStyles = (colors, isLight) => StyleSheet.create({
     marginTop: 8,
     textAlign: 'center'
   }
-});
+}, layout, 'NotificationsScreen'));

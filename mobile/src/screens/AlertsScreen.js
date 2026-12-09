@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/AlertsScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback } from 'react';
 import {
@@ -24,7 +25,8 @@ export default function AlertsScreen({ navigation }) {
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
 
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -237,7 +239,7 @@ export default function AlertsScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   // ... Keep all your styles exactly as they are ...
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isLight ? '#F8FAFC' : colors.background },
@@ -318,4 +320,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   errorText: { fontFamily: 'Inter_18pt-Bold', color: '#DC2626', fontSize: 13, marginBottom: 8 },
   retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 8, borderWidth: 1, borderColor: isLight ? '#CBD5E1' : colors.border },
   retryText: { fontFamily: 'Inter_18pt-Bold', color: '#0D9488', fontSize: 12 },
-});
+}, layout, 'AlertsScreen'));

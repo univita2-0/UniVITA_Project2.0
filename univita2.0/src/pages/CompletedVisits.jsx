@@ -2,9 +2,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { Calendar, Download, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, Download, ChevronLeft, ChevronRight, Search, X, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../api';
 import './CompletedVisits.css';
+import './VisitorManagement.css';
+import FormalModal from '../components/FormalModal';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
@@ -37,6 +39,18 @@ const formatVisitTime = (timeStr) => {
 
 const CompletedVisits = () => {
   const [visitors, setVisitors] = useState([]);
+  const [tab,setTab]=useState('all');
+  const [search,setSearch]=useState('');
+  const [detail,setDetail]=useState(null);
+  const [roster,setRoster]=useState([]);
+  const [rosterState,setRosterState]=useState('');
+  const [detailTab,setDetailTab]=useState('overview');
+  const [activity,setActivity]=useState([]);
+  const [activityState,setActivityState]=useState('');
+  useEffect(()=>{if(!detail)return;let active=true;setActivity([]);setActivityState('Loading...');axios.get(`${API_BASE}/appointments/${detail.id}/activity`,getAuthHeaders()).then(r=>{if(active){setActivity(r.data||[]);setActivityState('');}}).catch(()=>{if(active)setActivityState('Unable to load activity.');});return()=>{active=false;};},[detail]);
+  const openDetail=async v=>{setDetail(v);setDetailTab('overview');setRoster([]);setRosterState('');if(Number(v.companion_count)>0){setRosterState('Loading...');try{const r=await axios.get(`${API_BASE}/appointments/${v.id}/group-roster`,getAuthHeaders());setRoster(r.data?.companions||[]);setRosterState('');}catch{setRosterState('Unable to load group members.');}}};
+  const statusOf=v=>Number(v.no_show)===1?'No-show':'Completed';
+  const filteredVisitors=visitors.filter(v=>(tab==='all'||statusOf(v)===tab)&&`${v.first_name} ${v.last_name} ${v.id}`.toLowerCase().includes(search.trim().toLowerCase()));
   const [fetchError, setFetchError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -53,14 +67,14 @@ const CompletedVisits = () => {
 
   const fetchHistory = useCallback(async () => {
     if (!startDate || !endDate || startDate > endDate) {
-      toast.warning('Choose a valid start and end date (start must not follow end).');
+      setVisitors([]); setFetchError('Choose a valid date range.');
       return;
     }
     setLoading(true);
     setFetchError('');
     try {
       const res = await axios.get(`${API_BASE}/visitor-requests/history`, {
-        params: { startDate, endDate },
+        params: { startDate, endDate, includeNoShow: "1" },
         ...getAuthHeaders()
       });
       setVisitors(Array.isArray(res.data) ? res.data : []);
@@ -79,9 +93,10 @@ const CompletedVisits = () => {
   useEffect(() => { fetchHistory(); }, [fetchHistory]);
 
   const exportToCSV = () => {
-    const headers = ['Name', 'Visit Date', 'Checked In', 'Checked Out', 'Duration', 'Destination', 'BLE Tag'];
-    const rows = visitors.map(v => [
+    const headers = ['Name', 'Status', 'Visit Date', 'Checked In', 'Checked Out', 'Duration', 'Destination', 'BLE Tag'];
+    const rows = filteredVisitors.map(v => [
       `${v.first_name} ${v.last_name}`,
+      statusOf(v),
       v.visit_date,
       formatToManilaTime(v.arrived_at),
       formatToManilaTime(v.returned_at),
@@ -105,9 +120,10 @@ const CompletedVisits = () => {
     toast.success('CSV exported successfully');
   };
 
-  const totalPages = Math.ceil(visitors.length / rowsPerPage) || 1;
+  const totalPages = Math.ceil(filteredVisitors.length / rowsPerPage) || 1;
   const startIndex = (currentPage - 1) * rowsPerPage;
-  const currentVisitors = visitors.slice(startIndex, startIndex + rowsPerPage);
+  const currentVisitors = filteredVisitors.slice(startIndex, startIndex + rowsPerPage);
+  useEffect(()=>{setCurrentPage(1);},[tab,search]);
 
   const handleRowsChange = (e) => {
     setRowsPerPage(Number(e.target.value));
@@ -115,7 +131,7 @@ const CompletedVisits = () => {
   };
 
   return (
-    <div className="cv-container">
+    <div className="cv-container uv-compact-visitor uv-records-page">
       <div className="cv-header">
         <div>
           
@@ -123,56 +139,47 @@ const CompletedVisits = () => {
         </div>
       </div>
 
-      <section className="cv-overview" aria-label="Completed visitor summary">
-        <div className="cv-overview-item"><span>Completed visits</span><strong>{visitors.length}</strong><small>Within selected date range</small></div>
-        <div className="cv-overview-item"><span>Unique visitors</span><strong>{new Set(visitors.map(v => v.email || `${v.first_name || ''}|${v.last_name || ''}`).filter(Boolean)).size}</strong><small>Distinct visitor records</small></div>
-        <div className="cv-overview-item"><span>BLE-tagged visits</span><strong>{visitors.filter(v => v.ble_id).length}</strong><small>Visits with a recorded tag</small></div>
+      <section className="cv-overview" aria-label="Visit record summary">
+        <div className="cv-overview-item"><span>Total Records</span><strong>{visitors.length}</strong></div><div className="cv-overview-item"><span>Completed</span><strong>{visitors.filter(v=>statusOf(v)==='Completed').length}</strong></div><div className="cv-overview-item"><span>No-show</span><strong>{visitors.filter(v=>statusOf(v)==='No-show').length}</strong></div>
       </section>
-      <div className="cv-filters-card">
-        <div className="cv-filters-wrapper">
-          <div className="cv-date-group">
-            <label>Start Date</label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={e => setStartDate(e.target.value)}
-              className="cv-modern-input"
-            />
+      <div className="uv-workspace-toolbar uv-records-toolbar">
+        <div className="uv-toolbar-top">
+          <div className="uv-status-tabs" role="group" aria-label="Visit record status">
+            {[
+              ['all', 'All Records', visitors.length],
+              ['Completed', 'Completed', visitors.filter(v => statusOf(v) === 'Completed').length],
+              ['No-show', 'No-show', visitors.filter(v => statusOf(v) === 'No-show').length]
+            ].map(([id, label, count]) => (
+              <button type="button" key={id} aria-pressed={tab === id} className={`uv-status-tab ${tab === id ? 'is-active' : ''}`} onClick={() => setTab(id)}>
+                {label}<span className="uv-tab-count">{count}</span>
+              </button>
+            ))}
           </div>
-
-          <div className="cv-date-separator">to</div>
-
-          <div className="cv-date-group">
-            <label>End Date</label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={e => setEndDate(e.target.value)}
-              className="cv-modern-input"
-            />
+          <div className="uv-toolbar-actions">
+            <button type="button" className="uv-control-btn" onClick={fetchHistory} disabled={loading}><RefreshCw size={14} /> Refresh</button>
+            <button type="button" className="uv-control-btn uv-primary-control" onClick={exportToCSV} disabled={loading || Boolean(fetchError) || filteredVisitors.length === 0}><Download size={14} /> Export CSV</button>
           </div>
-
-          <div className="cv-action-group">
-            <button
-              className="btn-export-modern"
-              onClick={exportToCSV}
-              disabled={loading || Boolean(fetchError) || visitors.length === 0}
-            >
-              <Download size={16} />
-              <span>Export CSV</span>
-            </button>
+        </div>
+        <div className="uv-toolbar-filters uv-records-filters">
+          <div className="uv-field uv-search-field"><label htmlFor="uv-record-search">Search</label>
+            <span className="uv-search-control"><Search size={15} aria-hidden="true" /><input id="uv-record-search" type="search" aria-label="Search records" placeholder="Name or reference" value={search} onChange={e => setSearch(e.target.value)} />
+              {search && <button type="button" className="uv-clear-input" aria-label="Clear search" onClick={() => setSearch('')}><X size={14}/></button>}
+            </span>
           </div>
+          <label className="uv-field"><span>Start date</span><input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} /></label>
+          <label className="uv-field"><span>End date</span><input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} /></label>
+          <span className="uv-record-count uv-filter-count" aria-live="polite">{filteredVisitors.length} records</span>
         </div>
       </div>
 
       {loading ? (
-        <div className="cv-loading-state">Loading completed visits...</div>
+        <div className="cv-loading-state">Loading visit records...</div>
       ) : fetchError ? (
-        <div className="cv-empty-state" role="alert"><p>Unable to load completed visits: {fetchError}</p></div>
-      ) : visitors.length === 0 ? (
+        <div className="cv-empty-state" role="alert"><p>Unable to load visit records: {fetchError}</p></div>
+      ) : filteredVisitors.length === 0 ? (
         <div className="cv-empty-state">
-          <Calendar size={40} className="empty-icon" />
-          <p>No completed visits found for the selected date range.</p>
+          <Calendar size={26} className="empty-icon" />
+          <p>No visit records found.</p><span>Try a different date range or adjust the filters.</span>
         </div>
       ) : (
         <div className="cv-table-wrapper">
@@ -186,7 +193,7 @@ const CompletedVisits = () => {
                   <th>Checked Out</th>
                   <th>Duration</th>
                   <th>Destination</th>
-                  <th>BLE Tag</th>
+                  <th>Status</th><th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -194,7 +201,7 @@ const CompletedVisits = () => {
                   <tr key={v.id}>
                     <td>
                       <div className="cv-name">{v.first_name} {v.last_name}</div>
-                      <div className="cv-email">{v.email}</div>
+                      <div className="cv-email">Ref. {v.id}</div>
                     </td>
                     <td>
                       <div className="cv-date-text">{v.visit_date}</div>
@@ -206,7 +213,7 @@ const CompletedVisits = () => {
                       <span className="cv-duration-badge">{v.duration}</span>
                     </td>
                     <td className="cv-destination" title={v.destination}>{v.destination || '—'}</td>
-                    <td>{v.ble_id || '—'}</td>
+                    <td><span className={`uv-detail-status ${statusOf(v) === 'No-show' ? 'is-neutral' : 'is-positive'}`}>{statusOf(v)}</span></td><td><button className="uv-visit-view" onClick={()=>openDetail(v)}>View</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -252,6 +259,11 @@ const CompletedVisits = () => {
           </div>
         </div>
       )}
+      <FormalModal show={Boolean(detail)} title="Visit Details" onClose={()=>setDetail(null)} footer={<button className="uv-visit-view" onClick={()=>setDetail(null)}>Close</button>} wide>
+        {detail&&<div className="uv-record-detail"><div className="uv-detail-heading"><div><span className="uv-detail-kicker">Visit record · Ref. {detail.id}</span><h4>{detail.first_name} {detail.last_name}</h4></div><span className={`uv-detail-status ${statusOf(detail) === 'No-show' ? 'is-neutral' : 'is-positive'}`}>{statusOf(detail)}</span></div><div className="uv-visit-tabs"><button className={detailTab==='overview'?'active':''} onClick={()=>setDetailTab('overview')}>Overview</button>{Number(detail.companion_count)>0&&<button className={detailTab==='group'?'active':''} onClick={()=>setDetailTab('group')}>Group Members</button>}<button className={detailTab==='activity'?'active':''} onClick={()=>setDetailTab('activity')}>Activity</button></div>
+          {detailTab==='overview'?<dl className="uv-visit-details uv-record-detail-grid"><div><dt>Visit date</dt><dd>{detail.visit_date}</dd></div><div><dt>Purpose</dt><dd>{detail.reason||'Not recorded'}</dd></div><div><dt>Destination</dt><dd>{detail.destination||'Not recorded'}</dd></div><div><dt>Registered persons</dt><dd>{detail.companion_count==null?'Not recorded':Number(detail.companion_count)+1}</dd></div><div><dt>Check-in</dt><dd>{formatToManilaTime(detail.arrived_at)}</dd></div><div><dt>Check-out</dt><dd>{formatToManilaTime(detail.returned_at)}</dd></div><div><dt>Duration</dt><dd>{detail.duration||'—'}</dd></div><div><dt>Tag</dt><dd>{detail.ble_id||'Not recorded'}</dd></div><div><dt>Tag return</dt><dd>{Number(detail.returned)===1?'Returned':'Not applicable'}</dd></div></dl>:detailTab==='activity'?<div className="uv-detail-table-scroll">{activityState?<p>{activityState}</p>:activity.length?<table className="cv-table"><thead><tr><th>Action</th><th>Recorded by</th><th>Recorded at (PHT)</th></tr></thead><tbody>{activity.map(a=><tr key={a.id}><td>{String(a.action).toLowerCase().replace(/_/g,' ')}</td><td>{a.actor_name||'Not recorded'}</td><td>{a.recorded_at}</td></tr>)}</tbody></table>:<p>No recorded activity.</p>}</div>:<div className="uv-detail-table-scroll">{rosterState?<p>{rosterState}</p>:<table className="cv-table"><thead><tr><th>Companion</th><th>Recorded status</th></tr></thead><tbody>{roster.map(v=><tr key={v.id}><td>{v.visitor_name}</td><td>{v.status}</td></tr>)}</tbody></table>}</div>}
+        </div>}
+      </FormalModal>
     </div>
   );
 };

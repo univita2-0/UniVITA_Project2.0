@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/AttendanceHistoryScreen.js
 import React, { useState, useCallback, useContext, useMemo } from 'react';
 import {
@@ -50,12 +51,17 @@ export default function AttendanceHistoryScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = getStyles(colors, isLight);
+  const layout = useMobileLayout();
+  const styles = getStyles(colors, isLight, layout);
 
   const [history, setHistory] = useState([]);
   const [c12OfflineEvents, setC12OfflineEvents] = useState([]);
   const [c12Warning, setC12Warning] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState('');
+  const [retry,setRetry]=useState(0);
+  const [monthFilter,setMonthFilter]=useState('all');
+  const [statusFilter,setStatusFilter]=useState('all');
 
   // Date Filter States
   const [selectedDate, setSelectedDate] = useState(null); // Stores a Date object
@@ -63,7 +69,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
 
   // Filter logic based on the selected specific date
   const filteredHistory = useMemo(() => {
-    if (!selectedDate) return history;
+    const base = history.filter(r=>(monthFilter==='all'||String(r.date||'').slice(0,7)===monthFilter)&&(statusFilter==='all'||r.computedStatus===statusFilter));
+    if (!selectedDate) return base;
     
     // Convert selected Date object to 'YYYY-MM-DD' format for comparison
     const y = selectedDate.getFullYear();
@@ -71,13 +78,13 @@ export default function AttendanceHistoryScreen({ navigation }) {
     const d = String(selectedDate.getDate()).padStart(2, '0');
     const dateString = `${y}-${m}-${d}`;
 
-    return history.filter(item => String(item.date || '').startsWith(dateString));
-  }, [history, selectedDate]);
+    return base.filter(item => String(item.date || '').startsWith(dateString));
+  }, [history, selectedDate, monthFilter, statusFilter]);
 
   useFocusEffect(
     useCallback(() => {
       const loadHistory = async () => {
-        setLoading(true);
+        setLoading(true);setLoadError('');
         try {
           let employeeId = await AsyncStorage.getItem('employee_id');
           const rawUser = await AsyncStorage.getItem('user');
@@ -97,8 +104,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
           }
 
           const [schedulesData, attendanceData] = await Promise.all([
-            fetchUserSchedule(employeeId).catch(() => []),
-            fetchAttendanceHistory(employeeId).catch(() => [])
+            fetchUserSchedule(employeeId),
+            fetchAttendanceHistory(employeeId)
           ]);
 
           const [c12Recovery, c12Local] = await Promise.all([
@@ -108,7 +115,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
           const c12Map = new Map((c12Recovery?.data || []).map(item => [String(item.schedule_id), item]));
           setC12OfflineEvents(c12Local?.data || []);
           setC12Warning(!c12Recovery?.success ? 'Server recovery status unavailable; showing existing attendance records.' : '');
-          const rawSchedules = Array.isArray(schedulesData) ? schedulesData : [];
+          if(!Array.isArray(schedulesData)||!Array.isArray(attendanceData)) throw Error('Unexpected attendance response');
+          const rawSchedules = schedulesData;
           const rawAttendance = Array.isArray(attendanceData) ? attendanceData : [];
 
           const now = new Date();
@@ -128,7 +136,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
 
             const [endH, endM] = (sched.end_time || '23:59:00').substring(0, 5).split(':').map(Number);
             const [sY, sM, sD] = schedDateStr.split('-').map(Number);
-            const shiftEndDateTime = new Date(sY, sM - 1, sD, Number.isFinite(endH) ? endH : 23, Number.isFinite(endM) ? endM : 59, 0);
+            const shiftEndDateTime = new Date(`${schedDateStr}T${String(Number.isFinite(endH)?endH:23).padStart(2,'0')}:${String(Number.isFinite(endM)?endM:59).padStart(2,'0')}:00+08:00`);
+            shiftEndDateTime.setTime(shiftEndDateTime.getTime()+15*60000);
             const isPastShift = now > shiftEndDateTime;
 
             const dbStatus = String(record?.status || sched.attendance_record_status || sched.status || '').toLowerCase();
@@ -188,13 +197,14 @@ export default function AttendanceHistoryScreen({ navigation }) {
           setHistory(computedShifts);
         } catch (error) {
           console.error("Failed to load attendance history", error);
+          setLoadError('Unable to verify attendance history. Tap Retry.');
         } finally {
           setLoading(false);
         }
       };
 
       loadHistory();
-    }, [])
+    }, [retry])
   );
 
   const renderStatusBadge = (status) => {
@@ -319,6 +329,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
         />
       )}
 
+      {loadError ? <TouchableOpacity onPress={()=>setRetry(n=>n+1)} style={{padding:12}}><Text style={{color:colors.textPrimary}}>{loadError}</Text><Text style={{color:colors.primary}}>Retry</Text></TouchableOpacity>:null}
+      {!loading && history.length>0 && <View style={{gap:8,paddingHorizontal:layout.gutter}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all',...new Set(history.map(r=>String(r.date||'').slice(0,7)).filter(Boolean))].map(m=><TouchableOpacity key={m} style={[styles.filterPill,monthFilter===m&&styles.filterPillActive]} onPress={()=>{setSelectedDate(null);setMonthFilter(m);}}><Text style={[styles.filterText,monthFilter===m&&styles.filterTextActive]}>{m==='all'?'All months':m}</Text></TouchableOpacity>)}</ScrollView><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all',...new Set(history.map(r=>r.computedStatus))].map(st=><TouchableOpacity key={st} style={[styles.filterPill,statusFilter===st&&styles.filterPillActive]} onPress={()=>setStatusFilter(st)}><Text style={[styles.filterText,statusFilter===st&&styles.filterTextActive]}>{st==='all'?'All statuses':st.replaceAll('_',' ')}</Text></TouchableOpacity>)}</ScrollView></View>}
       {c12Warning ? <Text style={{ color: '#B45309', marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>{c12Warning}</Text> : null}
       {c12OfflineEvents.length ? <Text style={{ color: colors.textSecondary, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>
         {c12OfflineEvents.length} attendance event(s) saved on this device, waiting to sync. These are not yet HR-approved.
@@ -326,7 +338,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {loading ? (
           <ActivityIndicator size="large" color="#0D9488" style={{ marginTop: 40 }} />
-        ) : filteredHistory.length === 0 ? ( 
+        ) : loadError && !history.length ? null : filteredHistory.length === 0 ? ( 
           <View style={styles.emptyState}>
             <CalendarDays size={48} color={colors.textSecondary} opacity={0.5} />
             <Text style={styles.emptyTitle}>No Shift History</Text>
@@ -376,7 +388,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
                   Recovery: {item.c13Guidance}
                 </Text>
                 {item.c13Resolution === 'NEEDS_CORRECTION' && <TouchableOpacity
-                  accessibilityRole="button" onPress={() => navigation.navigate('Requests')}
+                  accessibilityRole="button" onPress={() => navigation.navigate('Requests',{prefillTab:'correction',prefillDate:String(item.date||'').slice(0,10),prefillScheduleId:item.id,prefillType:'clock_out'})}
                   style={{ paddingVertical: 10 }}><Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>Open Requests / Attendance Correction</Text></TouchableOpacity>}
               </View> : null}
             </View>
@@ -387,7 +399,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
   );
 }
 
-const getStyles = (colors, isLight) => StyleSheet.create({
+const getStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   header: { 
     flexDirection: 'row', 
@@ -471,4 +483,4 @@ const getStyles = (colors, isLight) => StyleSheet.create({
   emptyState: { alignItems: 'center', justifyContent: 'center', marginTop: 80 },
   emptyTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: colors.textPrimary, marginTop: 16 },
   emptySub: { fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: colors.textSecondary, marginTop: 8, textAlign: 'center' }
-});
+}, layout, 'AttendanceHistoryScreen'));

@@ -1,26 +1,36 @@
 // src/pages/ProgramManagement.jsx
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { Plus, Edit3, Trash2, Search, X, AlertCircle, Layers, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'react-toastify';
+import FormalModal from '../components/FormalModal';
 import { API_BASE } from '../api';
 import { useRole } from '../permissions';
-import './CoursesManagement.css'; 
+import './CoursesManagement.css';
+import './AcademicResourceManagement.css'; 
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
 });
 
 const ProgramManagement = () => {
+  const { ask, confirmation } = useFormalConfirm();
+  const [detail,setDetail] = useState(null);
+  const [linkedCourses,setLinkedCourses]=useState(null);
+  useEffect(()=>{if(!detail)return;let current=true;setLinkedCourses(null);axios.get(`${API_BASE}/courses`,getAuthHeaders()).then(r=>{if(current)setLinkedCourses(r.data.filter(c=>String(c.program_id)===String(detail.id)));}).catch(()=>{if(current)setLinkedCourses(false);});return()=>{current=false;};},[detail]);
+  const [baseline,setBaseline] = useState(null);
   const { can, isAdmin } = useRole();
   const canWrite = can('programs:write');
 
   const [programs, setPrograms] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter,setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState(false);
   const [processing, setProcessing] = useState(false);
 
   const [showModal, setShowModal] = useState(false);
@@ -37,11 +47,12 @@ const ProgramManagement = () => {
   const [deleteTargetName, setDeleteTargetName] = useState('');
 
   const loadPrograms = useCallback(async () => {
-    setLoading(true);
+    setLoading(true);setLoadError(false);
     try {
       const res = await axios.get(`${API_BASE}/programs`, getAuthHeaders());
       setPrograms(res.data || []);
     } catch (err) {
+      setLoadError(true);
       console.error("Failed to load programs", err);
       toast.error("Failed to load programs");
     } finally {
@@ -93,6 +104,7 @@ const ProgramManagement = () => {
       await axios.delete(`${API_BASE}/programs/${deleteTargetId}`, getAuthHeaders());
       toast.success("Program deleted successfully");
       loadPrograms();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       toast.error(err.response?.data?.message || "Failed to delete program");
     } finally {
@@ -100,7 +112,15 @@ const ProgramManagement = () => {
     }
   };
 
+  const snapshot = JSON.stringify({programName,badge,subtitle,description});
+  useEffect(()=>{if(showModal)setBaseline(snapshot);else setBaseline(null);},[showModal]);
+  const closeForm = async () => {
+    if (processing) return;
+    if (baseline !== null && baseline !== snapshot && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    setShowModal(false);resetForm();
+  };
   const handleSave = async () => {
+    if(processing)return;
     // FIX 10.7 — defense-in-depth
     if (!canWrite) {
       toast.error('You do not have permission to save programs.');
@@ -108,13 +128,14 @@ const ProgramManagement = () => {
     }
     if (!programName.trim()) return toast.warning("Program name required");
     
+    if (!(await ask({title:'Save Program',message:'Confirm resource details.',confirmLabel:'Save'}))) return;
     setProcessing(true);
     const payload = { 
       program_name: programName.trim(), 
       badge: badge.trim(), 
       subtitle: subtitle.trim(), 
       description: description.trim(),
-      status: 'active'
+      status: editingProgram?.status || 'active'
     };
 
     try {
@@ -128,6 +149,7 @@ const ProgramManagement = () => {
       setShowModal(false);
       resetForm();
       loadPrograms();
+      window.dispatchEvent(new Event("univita:resources-changed"));
     } catch (err) {
       toast.error(err.response?.data?.message || "Error saving program");
     } finally {
@@ -136,10 +158,11 @@ const ProgramManagement = () => {
   };
 
   const filteredPrograms = programs.filter(p =>
-    !searchQuery || p.program_name.toLowerCase().includes(searchQuery.toLowerCase())
+    (statusFilter==='all'||p.status===statusFilter) && (!searchQuery || p.program_name.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
-  const totalPages = Math.ceil(filteredPrograms.length / itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(filteredPrograms.length / itemsPerPage));
+  useEffect(()=>setCurrentPage(p=>Math.min(p,totalPages)),[totalPages]);
   const currentPrograms = filteredPrograms.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   return (
@@ -164,20 +187,13 @@ const ProgramManagement = () => {
         </div>
       </section>
       {/* Header Area */}
-      {canWrite && (
-        <div className="cm-header facility-header-actions">
-          <button className="cm-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
-            <Plus size={16} aria-hidden="true" />
-            Add New Program
-          </button>
-        </div>
-      )}
+
 
       {/* Main Content Card */}
       <div className="cm-content-card">
         
         {/* Toolbar */}
-        <div className="cm-toolbar">
+        <div className="cm-toolbar arm-resource-toolbar">
           <div className="cm-search-input-group">
             <Search size={18} className="cm-search-icon" />
             <input
@@ -193,19 +209,26 @@ const ProgramManagement = () => {
               </button>
             )}
           </div>
+          <div className="arm-status-filter"><label><span>Status</span><select aria-label="Program status" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setCurrentPage(1);}}><option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label></div>
+          <div className="arm-toolbar-actions">
           <div className="cm-total-count">
             Showing <span>{filteredPrograms.length} of {programs.length}</span>
+          </div>
+            {canWrite && (<button className="cm-btn-primary" onClick={() => { resetForm(); setShowModal(true); }}>
+            <Plus size={16} aria-hidden="true" />
+            Add Program
+          </button>)}
           </div>
         </div>
 
         {/* Content Area */}
         {loading ? (
           <div className="cm-loading">Loading programs...</div>
-        ) : filteredPrograms.length === 0 ? (
+        ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load programs. <button onClick={loadPrograms}>Retry</button></div>) : filteredPrograms.length === 0 ? (
           <div className="cm-empty">
             <h3>No programs found</h3>
             <p>
-              {searchQuery
+              {searchQuery || statusFilter!=='all'
                 ? "No matching programs."
                 : (canWrite ? "Get started by adding your first program." : "No programs configured yet.")}
             </p>
@@ -217,29 +240,16 @@ const ProgramManagement = () => {
               <thead>
                 <tr>
                   <th>Program Name</th>
-                  <th>Badge</th>
-                  <th>Subtitle</th>
-                  {canWrite && <th className="text-right">Actions</th>}
+                  <th>Status</th>
+                  <th className="text-right">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {currentPrograms.map(program => (
                   <tr key={program.id}>
                     <td><span className="cm-course-name">{program.program_name}</span></td>
-                    <td>{program.badge || '-'}</td>
-                    <td>{program.subtitle || '-'}</td>
-                    {canWrite && (
-                      <td>
-                        <div className="cm-action-group">
-                          <button className="cm-action-btn edit" onClick={() => handleEdit(program)}>
-                            Edit
-                          </button>
-                          <button className="cm-action-btn delete" onClick={() => handleDeleteClick(program.id, program.program_name)}>
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    )}
+                    <td><span className={`arm-program-status ${program.status==='active'?'is-active':program.status==='inactive'?'is-inactive':''}`}>{program.status==='active'?'Active':program.status==='inactive'?'Inactive':'Not recorded'}</span></td>
+<td className="text-right"><button className="cm-action-btn edit" onClick={()=>{setLinkedCourses(null);setDetail(program);}}>View</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -261,11 +271,11 @@ const ProgramManagement = () => {
 
       {/* Add/Edit Modal — reachable only via HR-gated openers */}
       {showModal && (
-        <div className="cm-custom-modal-backdrop" onClick={() => { setShowModal(false); resetForm(); }}>
+        <div className="cm-custom-modal-backdrop" onClick={closeForm}>
           <div className="cm-custom-modal small" onClick={e => e.stopPropagation()}>
             <div className="cm-custom-modal-header">
-              <h3>{editingProgram ? 'Edit Program' : 'Add New Program'}</h3>
-              <button className="cm-custom-close-btn" onClick={() => { setShowModal(false); resetForm(); }}><X size={20} /></button>
+              <h3>{editingProgram ? 'Edit Program' : 'Add Program'}</h3>
+              <button className="cm-custom-close-btn" onClick={closeForm}><X size={20} /></button>
             </div>
             <div className="cm-custom-modal-body">
               
@@ -311,7 +321,7 @@ const ProgramManagement = () => {
 
             </div>
             <div className="cm-custom-modal-footer">
-              <button className="cm-btn-outline" onClick={() => { setShowModal(false); resetForm(); }} disabled={processing}>Cancel</button>
+              <button className="cm-btn-outline" onClick={closeForm} disabled={processing}>Cancel</button>
               <button className="cm-btn-primary" onClick={handleSave} disabled={processing}>
                 {processing ? 'Saving...' : 'Save Program'}
               </button>
@@ -329,9 +339,9 @@ const ProgramManagement = () => {
               <button className="cm-custom-close-btn" onClick={() => setShowConfirm(false)}><X size={20} /></button>
             </div>
             <div className="cm-custom-modal-body">
-              <p className="cm-delete-text">Are you sure you want to permanently delete <strong>"{deleteTargetName}"</strong>?</p>
+              <p className="cm-delete-text">Remove <strong>{deleteTargetName}</strong>?</p>
               <div className="cm-alert-box danger">
-                <span>Warning: You cannot delete a program if it still has courses assigned to it.</span>
+                <span>Programs with linked courses cannot be removed.</span>
               </div>
             </div>
             <div className="cm-custom-modal-footer">
@@ -343,6 +353,44 @@ const ProgramManagement = () => {
           </div>
         </div>
       )}
+      {detail && (
+        <FormalModal show={true} onClose={() => setDetail(null)} title="Program Details" wide
+          footer={<>
+            {canWrite && <button type="button" className="uv-program-remove" onClick={() => {handleDeleteClick(detail.id, detail.program_name);setDetail(null);}}>Remove</button>}
+            <button type="button" className="btn-modal-cancel" onClick={() => setDetail(null)}>Close</button>
+            {canWrite && <button type="button" className="btn-modal-submit" onClick={() => {handleEdit(detail);setDetail(null);}}>Edit</button>}
+          </>}>
+          <div className="uv-program-dialog">
+            <section aria-labelledby="program-information-heading">
+              <h4 id="program-information-heading" className="uv-program-section-title">Program Information</h4>
+              <dl className="uv-program-fields">
+                <div><dt>Program Name</dt><dd>{detail.program_name || '—'}</dd></div>
+                <div><dt>Status</dt><dd className={detail.status === 'active' ? 'uv-program-active' : ''}>{detail.status === 'active' ? 'Active' : detail.status === 'inactive' ? 'Inactive' : 'Not recorded'}</dd></div>
+                <div><dt>Badge</dt><dd>{detail.badge || '—'}</dd></div>
+                <div><dt>Subtitle</dt><dd>{detail.subtitle || '—'}</dd></div>
+              </dl>
+            </section>
+            <section aria-labelledby="program-description-heading">
+              <h4 id="program-description-heading" className="uv-program-section-title">Description</h4>
+              <p className="uv-program-description">{detail.description || 'No description provided.'}</p>
+            </section>
+            <section aria-labelledby="program-courses-heading" className="uv-program-courses">
+              <div className="uv-program-courses-heading">
+                <h4 id="program-courses-heading" className="uv-program-section-title">Associated Courses</h4>
+                {Array.isArray(linkedCourses) && <span className="uv-program-course-count">{linkedCourses.length} {linkedCourses.length === 1 ? 'course' : 'courses'}</span>}
+              </div>
+              <div className="uv-program-course-box" aria-live="polite">
+                {linkedCourses === null ? <p>Loading courses…</p> : linkedCourses === false ? <p role="alert">Unable to load courses.</p> : linkedCourses.length ? (
+                  <ul aria-label="Associated courses" className="uv-program-course-list">
+                    {linkedCourses.map(course => <li key={course.id}><span>{course.name}</span></li>)}
+                  </ul>
+                ) : <p>No associated courses.</p>}
+              </div>
+            </section>
+          </div>
+        </FormalModal>
+      )}
+      {confirmation}
     </div>
   );
 };

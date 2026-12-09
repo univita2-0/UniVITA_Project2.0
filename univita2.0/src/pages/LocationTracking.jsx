@@ -2,12 +2,15 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-  RefreshCw, History, Eye, AlertTriangle,
+  RefreshCw, History, AlertTriangle,
   Search, X, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import FormalModal from '../components/FormalModal';
+import { MapContainer, TileLayer, CircleMarker } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
 import { API_BASE } from '../api';
 import './LocationTracking.css';
+import './LocationTrackingRefinement.css';
 
 const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` },
@@ -96,7 +99,7 @@ const parseVisitorTimestamp = (value) => {
 
 const formatPHT = (dateStr) => {
   const date = parseVisitorTimestamp(dateStr);
-  return date ? date.toLocaleString('en-US', { timeZone: 'Asia/Manila' }) : '—';
+  return date ? date.toLocaleString('en-US', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) : '—';
 };
 
 const formatTimePHT = (val) => {
@@ -194,20 +197,23 @@ const LocationTracking = () => {
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [historyDate, setHistoryDate] = useState(toLocalISODate());
   const [alertHistory, setAlertHistory] = useState([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyError, setHistoryError] = useState('');
+  const [alertDetail, setAlertDetail] = useState(null);
+  const [detailTab, setDetailTab] = useState('overview');
+  const [showReadingMap, setShowReadingMap] = useState(false);
+  const [timelineError, setTimelineError] = useState('');
 
 const [alertCategoryFilter, setAlertCategoryFilter] =
   useState('all');
 
 const filteredAlertHistory = useMemo(() => {
-  return alertHistory.filter(alert => {
-    if (alertCategoryFilter === 'all') {
-      return true;
-    }
-
-    return getLocationAlertMeta(alert).category ===
-      alertCategoryFilter;
-  });
-}, [alertHistory, alertCategoryFilter]);
+  const q = historySearch.trim().toLowerCase();
+  return alertHistory.filter(alert =>
+    (alertCategoryFilter === 'all' || getLocationAlertMeta(alert).category === alertCategoryFilter) &&
+    [alert.full_name, alert.employee_id, alert.alert_message].some(v => String(v ?? '').toLowerCase().includes(q))
+  );
+}, [alertHistory, alertCategoryFilter, historySearch]);
 
   const [historyLoading, setHistoryLoading] = useState(false);
 
@@ -319,6 +325,8 @@ const filteredAlertHistory = useMemo(() => {
 
   const fetchAlertHistory = useCallback(async (date, signal) => {
     setHistoryLoading(true);
+    setHistoryError('');
+    setAlertDetail(null);
     try {
       const res = await axios.get(`${API_BASE}/location-tracking/alerts?date=${date}`, { ...getAuthHeaders(), signal });
       if (signal?.aborted) return;
@@ -327,6 +335,7 @@ const filteredAlertHistory = useMemo(() => {
       if (isAbortError(err, signal)) return;
       console.error('fetchAlertHistory error:', err);
       setAlertHistory([]);
+      setHistoryError('Unable to load alert history.');
       toast.error('Failed to load alert history');
     } finally {
       if (!signal?.aborted) setHistoryLoading(false);
@@ -335,6 +344,9 @@ const filteredAlertHistory = useMemo(() => {
 
   const openTimelineModal = useCallback(async (inst, signal) => {
     setSelectedInstructor(inst);
+    setDetailTab('overview');
+    setShowReadingMap(false);
+    setTimelineError('');
     setShowTimelineModal(true);
     setTimelinePage(1);
     setTimelineLoading(true);
@@ -357,6 +369,7 @@ const filteredAlertHistory = useMemo(() => {
     } catch (err) {
       if (isAbortError(err, signal)) return;
       console.error('openTimelineModal error:', err);
+      setTimelineError('Unable to load location timeline.');
       toast.error('Failed to load timeline data');
     } finally {
       if (!signal?.aborted) setTimelineLoading(false);
@@ -485,7 +498,7 @@ const filteredAlertHistory = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
     if (!q) return instructors;
     return instructors.filter(inst =>
-      [inst.full_name, inst.employee_id, inst.schedule_course]
+      [inst.full_name, inst.employee_id, inst.schedule_course, inst.schedule_place]
         .some(value => String(value ?? '').toLowerCase().includes(q))
     );
   }, [instructors, debouncedSearch]);
@@ -645,164 +658,7 @@ const filteredAlertHistory = useMemo(() => {
     setTimelinePage(1);
   };
 
-  return (
-    <div className="lt-container">
-      <div className="lt-header-row">
-        <div className="lt-title-group">
-          <div>
-            <p className="lt-page-subtitle">Campus tracking and shift-related geofence monitoring.
-                {lastSyncedAt && ` Last synchronized: ${new Date(lastSyncedAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })}.`}
-              </p>
-          </div>
-        </div>
-        <div className="lt-header-actions">
-          <input
-            type="date"
-            value={selectedDate}
-            max={todayStr}
-            onChange={handleSelectedDateChange}
-            className="lt-date-input"
-            aria-label="Tracking date"
-          />
-          <button className="btn-lt-outline" onClick={() => setShowHistoryModal(true)}>
-            <History size={16} /> <span>Alert History</span>
-          </button>
-          <button
-            className="btn-lt-primary"
-            onClick={() => fetchData(selectedDate)}
-            disabled={loading}
-            aria-busy={loading}
-          >
-            <RefreshCw size={16} /> <span>Sync Data</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="lt-search-card">
-        <div className="lt-search-input-group">
-          <Search size={18} className="text-muted" />
-          <input
-            type="text"
-            placeholder="Search Name, Employee ID, or Course..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="lt-clean-input"
-            maxLength={100}
-            aria-label="Search instructors"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex' }}
-            >
-              <X size={16} className="text-muted" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="lt-loading-state" aria-live="polite">Gathering location telemetry...</div>
-      ) : error ? (
-        <div className="lt-loading-state" role="alert">
-          <span style={{ color: '#B91C1C' }}>{error}</span>{' '}
-          <button
-            type="button"
-            onClick={() => fetchData(selectedDate)}
-            style={{
-              marginLeft: 8, padding: '6px 12px', borderRadius: 6,
-              border: '1px solid #0D9488', background: '#fff',
-              color: '#0D9488', cursor: 'pointer', fontSize: 13, fontWeight: 600,
-            }}
-          >
-            Retry
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="lt-stats-grid">
-            <div className="lt-stat-card">
-              
-              <div className="stat-info">
-                <span className="stat-label">Active Shifts</span>
-                <span className="stat-value">{isToday ? instructors.filter(i => i.time_in != null && i.time_in !== '--:--' && (i.time_out == null || i.time_out === '--:--')).length : '—'}</span>
-              </div>
-            </div>
-
-            <div className="lt-stat-card">
-              
-              <div className="stat-info">
-                <span className="stat-label">On-Campus Now</span>
-                <span className="stat-value">
-                  {isToday ? instructors.filter(i => {
-                    const ping = toTimestamp(i.last_ping_time);
-                    return i.time_in != null && i.time_in !== '--:--'
-                      && (i.time_out == null || i.time_out === '--:--')
-                      && Number(i.last_is_inside) === 1 && i.gps_status === 'GPS ON'
-                      && Number.isFinite(ping) && nowMs - ping <= GPS_DISPLAY_GRACE_MS
-                      && ping - nowMs <= 10000;
-                  }).length : '—'}
-                </span>
-              </div>
-            </div>
-
-            <div className="lt-stat-card">
-              
-              <div className="stat-info">
-                <span className="stat-label">
-                  Location Events — Selected Date
-                </span>
-                <span className="stat-value">{locationEventCount}</span>
-              </div>
-            </div>
-
-            <div
-              className="lt-stat-card lt-stat-action"
-              role="button"
-              tabIndex={0}
-              aria-label={`View ${suspiciousEvents.length} suspicious location events`}
-              onClick={() => { setSuspiciousFilter(null); setShowSuspiciousModal(true); }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  setSuspiciousFilter(null);
-                  setShowSuspiciousModal(true);
-                }
-              }}
-              style={{ cursor: 'pointer' }}
-            >
-              
-              <div className="stat-info">
-                <span className="stat-label">
-                  Suspicious
-                </span>
-                <span className="stat-value">{suspiciousEvents.length}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="lt-table-card">
-            <div className="lt-table-wrapper">
-              <table className="lt-table">
-                <thead>
-                  <tr>
-                    <th>Instructor</th>
-                    <th>Assignment</th>
-                    <th className="lt-table-status-head">Attendance</th>
-                    <th className="lt-table-status-head">GPS</th>
-                    <th className="lt-table-status-head">Location</th>
-                    <th className="text-center">Timeline</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredInstructors.length === 0 ? (
-                    <tr className="lt-empty-row">
-                      <td colSpan="6">No active shifts found matching your criteria.</td>
-                    </tr>
-                  ) : (
-                    pageRows.map(inst => {
+  const displayShift = (inst) => {
                       const attStatus = inst.attendance_status || 'Unknown';
                       const normalizedAttendance = String(attStatus).trim().toLowerCase();
                       const isMissed = normalizedAttendance.includes('miss') || normalizedAttendance.includes('absent');
@@ -837,17 +693,16 @@ const filteredAlertHistory = useMemo(() => {
                          : !hasOpenAttendance ? 'INACTIVE'
                          : isExplicitlyDisabled && reportedGps !== 'GPS OFF' ? 'LOCATION DISABLED'
                          : reportedGps === 'GPS OFF' ? 'INACTIVE'
+                         : reportedGps === 'GPS Disabled' ? 'GPS DISABLED'
                          : reportedGps === 'Signal Lost' || (gpsIsStale && gpsLastPing !== null) ? 'SIGNAL LOST'
                          : gpsIsStale ? 'NO SIGNAL'
                          : reportedGps === 'GPS ON' ? 'ON' : 'NO SIGNAL';
                        const displayGpsOn = trackingLabel === 'ON';
                        const displayLocation = displayGpsOn && inst.last_is_inside != null ? Number(inst.last_is_inside) : null;
-                       const trackingBadgeClass = trackingLabel === 'ON' ? 'gps-on'
-                         : trackingLabel === 'LOCATION DISABLED' ? 'location-disabled' : trackingLabel === 'GPS DISABLED' || trackingLabel === 'SIGNAL LOST' ? 'warning' : 'gps-off';
 
                       const gpsLabel = !isToday ? 'Historical'
                         : !hasOpenAttendance ? 'Not tracking'
-                        : trackingLabel === 'ON' ? 'Active'
+                        : trackingLabel === 'ON' ? 'Available'
                         : trackingLabel === 'LOCATION DISABLED' ? 'Location disabled'
                         : trackingLabel === 'GPS DISABLED' ? 'GPS disabled'
                         : trackingLabel === 'SIGNAL LOST' ? 'Signal lost'
@@ -857,11 +712,184 @@ const filteredAlertHistory = useMemo(() => {
                         : trackingLabel === 'ON' ? 'positive'
                         : ['LOCATION DISABLED', 'GPS DISABLED', 'SIGNAL LOST', 'NO SIGNAL'].includes(trackingLabel) ? 'caution'
                         : 'neutral';
-                      const locationLabel = !displayGpsOn || displayLocation === null ? 'Not available'
-                        : displayLocation === 1 ? 'On campus' : 'Off campus';
+                      const locationLabel = !displayGpsOn || displayLocation === null ? 'Unavailable'
+                        : displayLocation === 1 ? 'Within geofence' : 'Outside geofence';
                       const locationTone = !displayGpsOn || displayLocation === null ? 'neutral'
                         : displayLocation === 1 ? 'positive' : 'negative';
 
+    return { attendanceLabel, attendanceTone, gpsLabel, gpsTone, locationLabel, locationTone, trackingLabel, displayGpsOn, displayLocation, isMissed };
+  };
+  const detailInstructor = selectedInstructor && (instructors.find(i => i.employee_id === selectedInstructor.employee_id && i.schedule_id === selectedInstructor.schedule_id) || selectedInstructor);
+  const detailStatus = detailInstructor ? displayShift(detailInstructor) : null;
+  // Only use actual, enabled observations returned for the selected shift.
+  const lastValidReading = [...timelineData.timeline].reverse().find(row => {
+    if (Number(row.location_enabled) !== 1 || row.latitude == null || row.longitude == null || String(row.latitude).trim() === '' || String(row.longitude).trim() === '') return false;
+    const lat=Number(row.latitude), lon=Number(row.longitude);
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat)<=90 && Math.abs(lon)<=180 && (lat!==0 || lon!==0);
+  });
+  const mapPoint = lastValidReading ? [Number(lastValidReading.latitude), Number(lastValidReading.longitude)] : null;
+  return (
+    <div className="lt-container">
+      <div className="lt-header-row">
+        <div className="lt-title-group">
+          <div>
+            <p className="lt-page-subtitle">Shift location monitoring.
+                {lastSyncedAt && ` Last synchronized: ${new Date(lastSyncedAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', hour12: true })}.`}
+              </p>
+          </div>
+        </div>
+        <div className="lt-header-actions">
+          {(loading || error) && <input className="lt-date-input" type="date" value={selectedDate} max={todayStr} onChange={handleSelectedDateChange} aria-label="Tracking date"/>}
+          <button className="btn-lt-outline" onClick={() => { setHistoryDate(selectedDate); setAlertDetail(null); setShowHistoryModal(true); }}>
+            <History size={16} /> <span>Alert History</span>
+          </button>
+          <button
+            className="btn-lt-primary"
+            onClick={() => fetchData(selectedDate)}
+            disabled={loading}
+            aria-busy={loading}
+          >
+            <RefreshCw size={16} /> <span>Sync Data</span>
+          </button>
+        </div>
+      </div>
+
+
+
+      {loading ? (
+        <div className="lt-loading-state" aria-live="polite">Gathering location telemetry...</div>
+      ) : error ? (
+        <div className="lt-loading-state" role="alert">
+          <span style={{ color: '#B91C1C' }}>{error}</span>{' '}
+          <button
+            type="button"
+            onClick={() => fetchData(selectedDate)}
+            style={{
+              marginLeft: 8, padding: '6px 12px', borderRadius: 6,
+              border: '1px solid #0D9488', background: '#fff',
+              color: '#0D9488', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="lt-stats-grid">
+            <div className="lt-stat-card">
+              
+              <div className="stat-info">
+                <span className="stat-label">Active Shifts</span>
+                <span className="stat-value">{isToday ? instructors.filter(i => i.time_in != null && i.time_in !== '--:--' && (i.time_out == null || i.time_out === '--:--')).length : '—'}</span>
+              </div>
+            </div>
+
+            <div className="lt-stat-card">
+              
+              <div className="stat-info">
+                <span className="stat-label">Within Geofence</span>
+                <span className="stat-value">
+                  {isToday ? instructors.filter(i => {
+                    const ping = toTimestamp(i.last_ping_time);
+                    return i.time_in != null && i.time_in !== '--:--'
+                      && (i.time_out == null || i.time_out === '--:--')
+                      && Number(i.last_is_inside) === 1 && i.gps_status === 'GPS ON'
+                      && Number.isFinite(ping) && nowMs - ping <= GPS_DISPLAY_GRACE_MS
+                      && ping - nowMs <= 10000;
+                  }).length : '—'}
+                </span>
+              </div>
+            </div>
+
+            <div className="lt-stat-card">
+              
+              <div className="stat-info">
+                <span className="stat-label">
+                  Location Events
+                </span>
+                <span className="stat-value">{locationEventCount}</span>
+              </div>
+            </div>
+
+            <div
+              className="lt-stat-card lt-stat-action"
+              role="button"
+              tabIndex={0}
+              aria-label={`View ${suspiciousEvents.length} flagged location events`}
+              onClick={() => { setSuspiciousFilter(null); setShowSuspiciousModal(true); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSuspiciousFilter(null);
+                  setShowSuspiciousModal(true);
+                }
+              }}
+              style={{ cursor: 'pointer' }}
+            >
+              
+              <div className="stat-info">
+                <span className="stat-label">
+                  Flagged Events
+                </span>
+                <span className="stat-value">{suspiciousEvents.length}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="lt-table-card">
+            <div className="lt-table-heading"><strong></strong><span>{filteredInstructors.length} records</span></div>
+      <div className="lt-search-card">
+        <div className="lt-search-input-group">
+          <Search size={18} className="text-muted" />
+          <input
+            type="text"
+            placeholder="Search name, ID or course"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            className="lt-clean-input"
+            maxLength={100}
+            aria-label="Search instructors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex' }}
+            >
+              <X size={16} className="text-muted" />
+            </button>
+          )}
+        </div>
+          <input
+            type="date"
+            value={selectedDate}
+            max={todayStr}
+            onChange={handleSelectedDateChange}
+            className="lt-date-input"
+            aria-label="Tracking date"
+          />
+      </div>
+            <div className="lt-table-wrapper">
+              <table className="lt-table">
+                <thead>
+                  <tr>
+                    <th>Instructor</th>
+                    <th>Assignment</th>
+                    <th className="lt-table-status-head">Attendance</th>
+                    <th className="lt-table-status-head">GPS Status</th>
+                    <th className="lt-table-status-head">Location Status</th>
+                    <th className="text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredInstructors.length === 0 ? (
+                    <tr className="lt-empty-row">
+                      <td colSpan="6">No matching shift records.</td>
+                    </tr>
+                  ) : (
+                    pageRows.map(inst => {
+                      const { attendanceLabel, attendanceTone, gpsLabel, gpsTone, locationLabel, locationTone, trackingLabel, displayGpsOn, displayLocation, isMissed } = displayShift(inst);
                       const hasClockedIn =
                         inst.time_in !== null &&
                         inst.time_in !== '--:--' &&
@@ -891,12 +919,12 @@ const filteredAlertHistory = useMemo(() => {
                                     setSuspiciousFilter(inst.employee_id);
                                     setShowSuspiciousModal(true);
                                   }}
-                                  title={`${suspiciousByEmployee[inst.employee_id]} suspicious event(s)`}
+                                  title={`${suspiciousByEmployee[inst.employee_id]} flagged event(s)`}
                                   style={{
                                     background: 'none', border: 'none', padding: 0, marginLeft: 6,
                                     cursor: 'pointer', display: 'inline-flex', verticalAlign: 'middle'
                                   }}
-                                  aria-label={`View suspicious events for ${inst.full_name || inst.employee_id}`}
+                                  aria-label={`View flagged events for ${inst.full_name || inst.employee_id}`}
                                 >
                                   <AlertTriangle size={14} color="#DC2626" />
                                 </button>
@@ -906,9 +934,10 @@ const filteredAlertHistory = useMemo(() => {
                           </td>
 
                           <td>
-                            {inst.schedule_course ? (
+                            {(inst.schedule_course || inst.schedule_place) ? (
                               <div className="lt-assignment">
-                                <span className="lt-course">{inst.schedule_course}</span>
+                                <span className="lt-course">{inst.schedule_place || inst.schedule_course}</span>
+                                {inst.schedule_place && inst.schedule_course && <span className="lt-time">{inst.schedule_course}</span>}
                                 <span className="lt-time">
                                   {formatTo12Hour(inst.start_time)} – {formatTo12Hour(inst.end_time)}
                                 </span>
@@ -946,7 +975,7 @@ const filteredAlertHistory = useMemo(() => {
                               title="View location details"
                               aria-label={`View timeline for ${inst.full_name || inst.employee_id}`}
                             >
-                              <Eye size={16} />
+                              View
                             </button>
                           </td>
                         </tr>
@@ -958,8 +987,8 @@ const filteredAlertHistory = useMemo(() => {
             </div>
 
             {filteredInstructors.length > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
-                <span style={{ fontSize: 13, color: '#64748B' }}>
+              <div className="lt-page-footer">
+                <span style={{ fontSize: 12, color: '#64748B' }}>
                   Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredInstructors.length)} of {filteredInstructors.length}
                 </span>
                 <Pagination
@@ -975,10 +1004,10 @@ const filteredAlertHistory = useMemo(() => {
       )}
 
       
-<FormalModal
+<div className="lt-refine-history lt-alert-history-modal"><FormalModal
   show={showHistoryModal}
-  onClose={() => setShowHistoryModal(false)}
-  title="Location Tracking Alert History"
+  onClose={() => { setAlertDetail(null); setShowHistoryModal(false); }}
+  title="Alert History"
   wide
   footer={
     <button
@@ -986,161 +1015,31 @@ const filteredAlertHistory = useMemo(() => {
       className="btn-modal-cancel"
       onClick={() => setShowHistoryModal(false)}
     >
-      Close Window
+      Close
     </button>
   }
 >
-  <div className="lt-modal-toolbar">
-    <div className="lt-modal-filter">
-      <label htmlFor="lt-alert-date">
-        Filter Date
-      </label>
-
-      <input
-        id="lt-alert-date"
-        type="date"
-        value={historyDate}
-        max={todayStr}
-        onChange={handleHistoryDateChange}
-        className="lt-date-input"
-      />
+  {alertDetail ? <div className="lt-modal-wrapper"><button type="button" className="btn-lt-outline lt-back" onClick={() => setAlertDetail(null)}><ChevronLeft size={14}/> Back to History</button><h3 className="lt-section-title">Alert Details</h3><div className="lt-timeline-summary">{[['Instructor', alertDetail.full_name || 'Unknown'], ['Employee ID', alertDetail.employee_id], ['Recorded At', formatPHT(alertDetail.created_at)], ['Category', getLocationAlertMeta(alertDetail).category], ['Severity', severityLabel[getLocationAlertMeta(alertDetail).severity] || 'Information'], ['Assigned Location', alertDetail.location_name]].map(([label,value]) => <div className="summary-item" key={label}><span className="summary-label">{label}</span><span className="summary-value">{value || '—'}</span></div>)}</div><h3 className="lt-section-title">Alert Message</h3><div className="lt-modal-info">{alertDetail.alert_message || '—'}</div></div> : <>
+  <div className="lt-modal-toolbar lt-alert-history-filters">
+    <label className="lt-modal-filter"><span>Search</span><input type="search" className="lt-refine-input" value={historySearch} placeholder="Name, ID or event" onChange={e => setHistorySearch(e.target.value)} /></label>
+    <label className="lt-modal-filter"><span>Date</span><input type="date" value={historyDate} max={todayStr} onChange={handleHistoryDateChange} className="lt-date-input" /></label>
+    <label className="lt-modal-filter"><span>Category</span><select className="lt-refine-input" value={alertCategoryFilter} onChange={e => setAlertCategoryFilter(e.target.value)}>{[['all','All categories'],['GPS Status','GPS Status'],['Geofence','Geofence'],['Other','Other']].map(([v,l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+    <div className="lt-alert-history-actions">
+    <button type="button" className="btn-lt-outline" onClick={() => {setHistorySearch('');setAlertCategoryFilter('all');setHistoryDate(selectedDate);}}>Clear Filters</button>
+    <button type="button" className="btn-lt-outline" onClick={() => fetchAlertHistory(historyDate)} disabled={historyLoading}><RefreshCw size={14}/> Refresh</button>
     </div>
-
-    <button
-      type="button"
-      className="btn-lt-primary"
-      onClick={() => fetchAlertHistory(historyDate)}
-      disabled={historyLoading}
-    >
-      <RefreshCw size={14} />
-      Refresh
-    </button>
   </div>
+  <div className="lt-history-count">{historyLoading || historyError ? '—' : `${filteredAlertHistory.length} ${filteredAlertHistory.length === 1 ? 'record' : 'records'}`}</div>
+  {historyLoading ? <div className="lt-loading-state" aria-live="polite">Loading alert history…</div> : historyError ? <div className="lt-loading-state" role="alert">{historyError}</div> : <div className="lt-table-wrapper lt-history-scroll"><table className="lt-table lt-history-table"><thead><tr><th>Instructor</th><th>Category</th><th>Recorded At</th><th>Severity</th><th className="text-center">Action</th></tr></thead><tbody>{filteredAlertHistory.length ? filteredAlertHistory.map(alert => {const meta=getLocationAlertMeta(alert); return <tr key={alert.id}><td><div className="lt-emp-name">{alert.full_name || 'Unknown'}</div><div className="lt-emp-id">{alert.employee_id || '—'}</div></td><td>{meta.category}</td><td className="lt-time-text">{formatPHT(alert.created_at)}</td><td><span className={`lt-severity-badge ${meta.severity}`}>{severityLabel[meta.severity] || 'Information'}</span></td><td className="text-center"><button type="button" className="lt-btn-icon" onClick={() => setAlertDetail(alert)}>View</button></td></tr>;}) : <tr className="lt-empty-row"><td colSpan="5">No matching location alerts.</td></tr>}</tbody></table></div>}
+  </>}
+</FormalModal></div>
 
-  <div
-    className="lt-alert-tabs"
-    role="group"
-    aria-label="Filter alert category"
-  >
-    {[
-      { value: 'all', label: 'All Alerts' },
-      { value: 'GPS Status', label: 'GPS Status' },
-      { value: 'Geofence', label: 'Geofence' },
-      { value: 'Other', label: 'Other' }
-    ].map(tab => (
-      <button
-        key={tab.value}
-        type="button"
-        className={
-          'lt-alert-tab' +
-          (alertCategoryFilter === tab.value
-            ? ' active'
-            : '')
-        }
-        aria-pressed={alertCategoryFilter === tab.value}
-        onClick={() => setAlertCategoryFilter(tab.value)}
-      >
-        {tab.label}
-      </button>
-    ))}
-  </div>
-
-  <p className="lt-alert-description">
-    GPS Status records location-service and signal events.
-    Geofence records campus entry and exit events.
-    Suspicious activity is displayed separately in
-    Suspicious Location Events.
-  </p>
-
-  {historyLoading ? (
-    <div
-      className="lt-loading-state"
-      aria-live="polite"
-    >
-      Loading alert history...
-    </div>
-  ) : (
-    <div
-      className="lt-table-wrapper"
-      style={{
-        maxHeight: '50vh',
-        overflowY: 'auto'
-      }}
-    >
-      <table className="lt-table">
-        <thead>
-          <tr>
-            <th>Timestamp</th>
-            <th>Instructor</th>
-            <th>Category</th>
-            <th>Severity</th>
-            <th>Alert Message</th>
-            <th>Campus</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          {filteredAlertHistory.length === 0 ? (
-            <tr className="lt-empty-row">
-              <td colSpan="6">
-                No matching location alerts recorded.
-              </td>
-            </tr>
-          ) : (
-            filteredAlertHistory.map(alert => {
-              const meta = getLocationAlertMeta(alert);
-
-              return (
-                <tr key={alert.id}>
-                  <td className="lt-time-text">
-                    {formatPHT(alert.created_at)}
-                  </td>
-
-                  <td className="font-semibold text-dark">
-                    {alert.full_name || 'Unknown'}
-                  </td>
-
-                  <td>
-                    <span className="lt-category-label">
-                      {meta.category}
-                    </span>
-                  </td>
-
-                  <td>
-                    <span
-                      className={
-                        `lt-severity-badge ${meta.severity}`
-                      }
-                    >
-                      {severityLabel[meta.severity] ||
-                        'Information'}
-                    </span>
-                  </td>
-
-                  <td className="text-dark">
-                    {alert.alert_message}
-                  </td>
-
-                  <td>
-                    {alert.location_name || '—'}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  )}
-</FormalModal>
-
-
-      <FormalModal
+      <div className="lt-refine-drawer"><FormalModal
         show={showTimelineModal}
         onClose={closeTimelineModal}
-        title={`Geofence Details: ${selectedInstructor?.full_name || selectedInstructor?.name || 'Instructor'}`}
+        title="Location Details"
         wide
-        footer={<button className="btn-modal-cancel" onClick={closeTimelineModal}>Close Window</button>}
+        footer={<button className="btn-modal-cancel" onClick={closeTimelineModal}>Close</button>}
       >
         {timelineLoading ? (
           <div className="lt-loading-state" aria-live="polite">Compiling timeline...</div>
@@ -1162,37 +1061,19 @@ const filteredAlertHistory = useMemo(() => {
                   <span className="lt-user-id">{selectedInstructor?.employee_id || '—'}</span>
                 </div>
               </div>
-              <span className={`lt-status-badge ${selectedInstructor?.gps_status === 'GPS ON' ? 'gps-on' : selectedInstructor?.gps_status === 'Location Disabled' ? 'location-disabled' : 'gps-off'}`}>
-                                 {selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
-                   ? 'Not Clocked In'
-                   : (selectedInstructor?.gps_status || 'Unavailable')}
-              </span>
             </div>
+            <div className="lt-detail-tabs" role="group" aria-label="Location detail sections">{[['overview','Overview'],['timeline','Location Timeline']].map(([v,label]) => <button type="button" key={v} className={detailTab===v?'active':''} aria-pressed={detailTab===v} onClick={()=>setDetailTab(v)}>{label}</button>)}</div>
+            {detailTab === 'overview' ? <>
+              <h3 className="lt-section-title">Monitoring Status</h3>
+              <div className="lt-timeline-summary">{[['Attendance',detailStatus?.attendanceLabel],['GPS Status',detailStatus?.gpsLabel],['Location Status',detailStatus?.locationLabel],['Last Reported Update',formatPHT(detailInstructor?.last_ping_time)]].map(([label,value])=><div className="summary-item" key={label}><span className="summary-label">{label}</span><span className="summary-value">{value || '—'}</span></div>)}</div>
+              <h3 className="lt-section-title">Assigned Schedule</h3>
+              <div className="lt-timeline-summary">{[['Date',parseDateInput(selectedDate)?.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) || selectedDate],['Scheduled Hours',`${formatTimePHT(detailInstructor?.start_time)} – ${formatTimePHT(detailInstructor?.end_time)}`],['Assigned Location',detailInstructor?.schedule_place],['Course',detailInstructor?.schedule_course],['Clock In',formatTimePHT(detailInstructor?.time_in)],['Clock Out',formatTimePHT(detailInstructor?.time_out)]].map(([label,value])=><div className="summary-item" key={label}><span className="summary-label">{label}</span><span className="summary-value">{value || '—'}</span></div>)}</div>
+              <h3 className="lt-section-title">Last Reported Location</h3>
+              <div className="lt-modal-info">{detailInstructor?.last_position_name || 'Unavailable'}. Location information reflects the last reported status, not continuous tracking.</div>
+              {timelineError ? <p className="lt-alert-description" role="alert">{timelineError}</p> : mapPoint ? <><div className="lt-timeline-summary">{[['Last Valid Reading',formatPHT(lastValidReading.ping_time)],['Recorded Coordinates',`${mapPoint[0].toFixed(6)}, ${mapPoint[1].toFixed(6)}`]].map(([label,value]) => <div className="summary-item" key={label}><span className="summary-label">{label}</span><span className="summary-value">{value}</span></div>)}</div><div className="lt-map-actions"><span className="lt-alert-description">Map tiles are loaded from OpenStreetMap only when opened.</span><button type="button" className="btn-lt-outline" onClick={()=>setShowReadingMap(v=>!v)}>{showReadingMap?'Hide Map':'Show Map'}</button></div>{showReadingMap && <MapContainer className="lt-last-map" key={mapPoint.join(',')} center={mapPoint} zoom={16} scrollWheelZoom={false}><TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OpenStreetMap contributors'/><CircleMarker center={mapPoint} radius={7} pathOptions={{color:'#087f75',fillOpacity:0.8}}/></MapContainer>}</> : <p className="lt-alert-description">No valid coordinates recorded for this shift.</p>}
 
-            <div className="lt-modal-info">
-                             <span>
-                 {selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
-                   ? <>No attendance clock-in is recorded for <strong>{selectedDate}</strong>. Location monitoring activity is available only after the instructor clocks in.</>
-                   : <>Recorded device readings and confirmed system alerts for <strong>{selectedDate}</strong>.</>}
-               </span>
-            </div>
-
-            <div className="lt-timeline-summary">
-              <div className="summary-item">
-                <span className="summary-label">Last Known Position</span>
-                <span className="summary-value">{selectedInstructor?.last_position_name || 'Unavailable'}</span>
-              </div>
-              <div className="summary-item">
-                  <span className="summary-label">Attendance Clock-In</span>
-                <span className="summary-value">{formatTimePHT(selectedInstructor?.time_in)}</span>
-              </div>
-              <div className="summary-item">
-                  <span className="summary-label">Attendance Clock-Out</span>
-                <span className="summary-value">{formatTimePHT(selectedInstructor?.time_out)}</span>
-              </div>
-            </div>
-
-                         <p className="lt-alert-description">Device readings are observations, not confirmed campus entry or exit events. System notices and warnings are identified separately.</p>
+            </> : <>
+            <p className="lt-alert-description">Device readings are observations. System notices and warnings are identified separately.</p>{timelineError && <p role="alert" className="lt-alert-description">{timelineError}</p>}
             <div className="lt-table-wrapper" style={{ maxHeight: '40vh', overflowY: 'auto' }}>
               <table className="lt-table unified-timeline">
                 <thead>
@@ -1204,7 +1085,7 @@ const filteredAlertHistory = useMemo(() => {
                   </tr>
                 </thead>
                 <tbody>
-                  {unifiedEvents.length === 0 ? (
+                  {timelineError ? <tr className="lt-empty-row"><td colSpan="4">Timeline unavailable.</td></tr> : unifiedEvents.length === 0 ? (
                                          <tr className="lt-empty-row"><td colSpan="4">{selectedInstructor?.time_in == null || selectedInstructor?.time_in === '--:--'
                        ? 'No location activity available. The instructor has not clocked in for this shift.'
                        : 'No location readings or system alerts were recorded for this shift.'}</td></tr>
@@ -1237,17 +1118,18 @@ const filteredAlertHistory = useMemo(() => {
               onChange={setTimelinePage}
               label="Timeline pagination"
             />
+            </>}
           </div>
         )}
-      </FormalModal>
+      </FormalModal></div>
 
-      <FormalModal
+      <div className="lt-refine-history"><FormalModal
         show={showSuspiciousModal}
         onClose={() => { setShowSuspiciousModal(false); setSuspiciousFilter(null); }}
         title={
           suspiciousFilter
-            ? `Suspicious Events — ${instructors.find(i => i.employee_id === suspiciousFilter)?.full_name || suspiciousFilter}`
-            : 'Suspicious Location Events'
+            ? `Flagged Events — ${instructors.find(i => i.employee_id === suspiciousFilter)?.full_name || suspiciousFilter}`
+            : 'Flagged Location Events'
         }
         wide
         footer={
@@ -1255,18 +1137,18 @@ const filteredAlertHistory = useMemo(() => {
             className="btn-modal-cancel"
             onClick={() => { setShowSuspiciousModal(false); setSuspiciousFilter(null); }}
           >
-            Close Window
+            Close
           </button>
         }
       >
         <div className="lt-modal-info">
-          Automated suspicious-location flags require HR/Admin review and do not establish misconduct.
+          Automated flags require review and do not establish misconduct.
           Showing <strong>{
             (suspiciousFilter
               ? suspiciousEvents.filter(e => e.employee_id === suspiciousFilter)
               : suspiciousEvents
             ).length
-          }</strong> suspicious event(s) for <strong>{selectedDate}</strong>.
+          }</strong> flagged event(s) for <strong>{selectedDate}</strong>.
         </div>
 
         <div className="lt-table-wrapper" style={{ maxHeight: '55vh', overflowY: 'auto' }}>
@@ -1287,7 +1169,7 @@ const filteredAlertHistory = useMemo(() => {
                   ? suspiciousEvents.filter(e => e.employee_id === suspiciousFilter)
                   : suspiciousEvents;
                 if (rows.length === 0) {
-                  return <tr className="lt-empty-row"><td colSpan="6">No suspicious events recorded.</td></tr>;
+                  return <tr className="lt-empty-row"><td colSpan="6">No flagged events recorded.</td></tr>;
                 }
                 return rows.map((ev) => (
                   <tr key={ev.id}>
@@ -1326,7 +1208,7 @@ const filteredAlertHistory = useMemo(() => {
             </tbody>
           </table>
         </div>
-      </FormalModal>
+      </FormalModal></div>
     </div>
   );
 };

@@ -1,3 +1,5 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { mobilePeriod, mobileMoney, paymentLabel } from './MobileLayout';
 // src/screens/MyPayrollScreen.js
 import React, { useState, useEffect, useCallback, useContext, useMemo } from 'react';
 import {
@@ -32,7 +34,8 @@ export default function MyPayrollScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -42,15 +45,13 @@ export default function MyPayrollScreen({ navigation }) {
   const [selectedPayslip, setSelectedPayslip] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
 
-  const currentMonth = new Date().toLocaleString('default', { month: 'long', year: 'numeric' });
-  const currentMonthKey = getMonthKey(currentMonth);
-
-  const currentMonthPayslips = allPayslips.filter(
-    record => getMonthKey(record.month_year) === currentMonthKey
-  );
-  const pastPayslips = allPayslips.filter(
-    record => getMonthKey(record.month_year) !== currentMonthKey
-  );
+  const [yearFilter,setYearFilter] = useState('All');
+  const [statusFilter,setStatusFilter] = useState('All');
+  const yearOf = record => String(record.period_end || '').slice(0,4) || String(record.month_year || '').match(/\b(20\d{2})\b/)?.[1] || '';
+  const years = ['All', ...new Set(allPayslips.map(yearOf).filter(Boolean))].sort((a,b)=> a==='All'?-1:b==='All'?1:b.localeCompare(a));
+  const sorted = [...allPayslips].sort((a,b) => String(b.period_end || '').localeCompare(String(a.period_end || '')) || Number(b.id)-Number(a.id));
+  const currentMonthPayslips = sorted.slice(0,1);
+  const pastPayslips = sorted.slice(1).filter(r => (yearFilter==='All'||yearOf(r)===yearFilter) && (statusFilter==='All'||String(r.status||'').toLowerCase()===statusFilter));
 
   const loadData = useCallback(async () => {
     setError(false);
@@ -73,7 +74,7 @@ export default function MyPayrollScreen({ navigation }) {
     } catch (err) {
       console.error('My Payroll load error:', err);
       setError(true);
-      setAllPayslips([]);
+
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -92,10 +93,7 @@ export default function MyPayrollScreen({ navigation }) {
     setShowDetailModal(true);
   };
 
-  const formatCurrency = (value) => {
-    const num = Number(value || 0);
-    return `₱${num.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  };
+  const formatCurrency = mobileMoney;
 
   const renderCurrentMonthCard = (record) => {
     const totalDeductions = Number(record.sss_deduction || 0) + Number(record.philhealth_deduction || 0) + 
@@ -110,15 +108,15 @@ export default function MyPayrollScreen({ navigation }) {
             <View style={styles.iconCircle}>
               <Wallet size={20} color={isLight ? "#0F172A" : "#FFFFFF"} strokeWidth={1.5} />
             </View>
-            <Text style={styles.primaryCardTitle}>{record.month_year}</Text>
+            <Text style={styles.primaryCardTitle}>{mobilePeriod(record)}</Text>
           </View>
           <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>{String(record.status).toLowerCase() === 'paid' ? 'PAID' : 'FINALIZED · AWAITING PAYMENT'}</Text>
+            <Text style={styles.statusText}>{paymentLabel(record.status)}</Text>
           </View>
         </View>
 
         <View style={styles.primaryCardBody}>
-          <Text style={styles.netPayLabel}>Net Take-Home Pay</Text>
+          <Text style={styles.netPayLabel}>Net Pay</Text>
           <Text style={styles.netPayValue}>{formatCurrency(record.net_pay)}</Text>
         </View>
 
@@ -159,8 +157,8 @@ export default function MyPayrollScreen({ navigation }) {
         <FileText size={20} color={isLight ? "#64748B" : colors.textSecondary} strokeWidth={1.5} />
       </View>
       <View style={styles.historyInfo}>
-        <Text style={styles.historyMonth}>{record.month_year}</Text>
-        <Text style={styles.historyHours}>{Number(record.total_hours || 0).toFixed(1)} hrs • {Number(record.overtime_hours || 0).toFixed(1)} OT</Text>
+        <Text style={styles.historyMonth}>{mobilePeriod(record)}</Text>
+        <Text style={styles.historyHours}>{paymentLabel(record.status)} · {Number(record.total_hours || 0).toFixed(1)} hrs • {Number(record.overtime_hours || 0).toFixed(1)} OT</Text>
       </View>
       <View style={styles.historyAmountWrapper}>
         <Text style={styles.historyAmount}>{formatCurrency(record.net_pay)}</Text>
@@ -184,7 +182,7 @@ export default function MyPayrollScreen({ navigation }) {
     const meal = Number(p.meal_allowance || 0);
     const housing = Number(p.housing_allowance || 0);
     const otPay = Number(p.overtime_pay || 0);
-    const gross = Number(p.gross_pay || 0);
+    const gross = p.gross_pay;
 
     const tax = Number(p.tax_deduction || 0);
     const sss = Number(p.sss_deduction || 0);
@@ -192,7 +190,7 @@ export default function MyPayrollScreen({ navigation }) {
     const pagibig = Number(p.pagibig_deduction || 0);
     const loans = Number(p.loan_deduction || 0);
     const other = Number(p.other_deduction || 0);
-    const netPay = Number(p.net_pay || 0);
+    const netPay = p.net_pay;
 
     // ✅ FIX: Use the direct value from the backend instead of reverse-engineering it
     const lateDeduction = Number(p.late_deduction || 0);
@@ -209,7 +207,7 @@ export default function MyPayrollScreen({ navigation }) {
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>Payslip Details</Text>
-                <Text style={styles.modalSubtitle}>{p.month_year}</Text>
+                <Text style={styles.modalSubtitle}>{mobilePeriod(p)}</Text><Text style={styles.modalSubtitle}>{paymentLabel(p.status)}</Text>
               </View>
               <TouchableOpacity onPress={() => setShowDetailModal(false)} style={styles.closeButton} activeOpacity={0.8}>
                 <X size={20} color={isLight ? "#64748B" : colors.textSecondary} />
@@ -318,7 +316,7 @@ export default function MyPayrollScreen({ navigation }) {
 
               {/* NET PAY HIGHLIGHT */}
               <View style={styles.netPayHighlight}>
-                <Text style={styles.netPayHighlightLabel}>Net Take-Home Pay</Text>
+                <Text style={styles.netPayHighlightLabel}>Net Pay</Text>
                 <Text style={styles.netPayHighlightValue}>{formatCurrency(netPay)}</Text>
               </View>
             </ScrollView>
@@ -345,9 +343,10 @@ export default function MyPayrollScreen({ navigation }) {
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : colors.textPrimary} />}
         >
-          <Text style={styles.sectionHeading}>Current Period</Text>
+          <Text style={styles.sectionHeading}>Latest Payslip</Text>
+          {error && sorted.length>0 && <TouchableOpacity onPress={loadData} style={{padding:12,marginBottom:12}}><Text style={{color:colors.textSecondary}}>Refresh failed. Showing last loaded payroll records. Tap to retry.</Text></TouchableOpacity>}
           
-          {error ? (
+          {error && !sorted.length ? (
             <View style={styles.emptyCard}>
               <View style={styles.emptyIconWrapper}>
                 <CalendarDays size={32} color="#EF4444" strokeWidth={1.5} />
@@ -367,14 +366,17 @@ export default function MyPayrollScreen({ navigation }) {
               </View>
               <Text style={styles.emptyText}>No payslip yet</Text>
               <Text style={styles.emptySubtext}>
-                Your finalized payslip will appear here once HR releases it for the applicable payroll cutoff in {currentMonth}.
+                Your finalized payslip will appear here once HR releases it for the applicable payroll cutoff.
               </Text>
             </View>
           )}
 
-          {pastPayslips.length > 0 && (
+          {sorted.length > 1 && (
             <View style={styles.historySection}>
-              <Text style={styles.sectionHeading}>Previous Payslips</Text>
+              <Text style={styles.sectionHeading}>Payroll Records</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8,paddingBottom:8}}>{years.map(y=><TouchableOpacity key={y} accessibilityRole="button" accessibilityState={{selected:yearFilter===y}} onPress={()=>setYearFilter(y)} style={{padding:12,borderRadius:8,borderWidth:1,borderColor:yearFilter===y?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:13}}>{y==='All'?'All years':y}</Text></TouchableOpacity>)}</ScrollView>
+              <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:12}}>{[['All','All statuses'],['paid','Paid'],['pending','Awaiting payment']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" accessibilityState={{selected:statusFilter===key}} onPress={()=>setStatusFilter(key)} style={{padding:12,borderRadius:8,borderWidth:1,borderColor:statusFilter===key?colors.primary:colors.border}}><Text style={{fontSize:13,color:colors.textPrimary}}>{label}</Text></TouchableOpacity>)}</View>
+              {!pastPayslips.length && <Text style={{color:colors.textSecondary}}>No previous payslips match the filters.</Text>}
               <View style={styles.historyList}>
                 {pastPayslips.map(record => renderPastPayslipItem(record))}
               </View>
@@ -388,7 +390,7 @@ export default function MyPayrollScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   container: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 20, paddingBottom: 48, paddingTop: 12, flexGrow: 1 },
@@ -449,4 +451,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   netPayHighlight: { backgroundColor: isLight ? '#0F172A' : colors.iconBg, borderRadius: 24, padding: 24, alignItems: 'center', marginTop: 8, marginBottom: 16 },
   netPayHighlightLabel: { fontFamily: 'Inter_18pt-Regular', fontSize: 13, color: isLight ? '#94A3B8' : colors.textSecondary, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8, includeFontPadding: false },
   netPayHighlightValue: { fontFamily: 'Inter_18pt-Medium', fontSize: 36, color: isLight ? '#FFFFFF' : colors.textPrimary, letterSpacing: -1, includeFontPadding: false, lineHeight: 40 },
-});
+}, layout, 'MyPayrollScreen'));

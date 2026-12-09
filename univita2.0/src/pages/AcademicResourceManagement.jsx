@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MapPin, Layers3, BookOpen } from 'lucide-react';
 import LocationsManagement from './LocationsManagement';
 import ProgramManagement from './ProgramManagement';
 import CoursesManagement from './CoursesManagement';
 import './AcademicResourceManagement.css';
+import axios from 'axios';
+import { API_BASE } from '../api';
 
 const TABS = [
   { id: 'locations', title: 'Locations', Icon: MapPin },
@@ -17,11 +19,22 @@ const AcademicResourceManagement = ({ initialTab = 'locations' }) => {
     TABS.some(tab => tab.id === initialTab) ? initialTab : 'locations'
   );
 
+  useEffect(()=>{if(TABS.some(t=>t.id===initialTab))setActiveTab(initialTab);},[initialTab]);
+  const [counts,setCounts] = useState(null);
+  const [countError,setCountError] = useState(false);
+  useEffect(()=>{
+    let active=true;
+    const refresh=async()=>{try{const data=await Promise.all(['school-locations','programs','courses'].map(p=>axios.get(`${API_BASE}/${p}`,{headers:{Authorization:`Bearer ${localStorage.getItem('auth_token')}`}})));if(active){setCounts(data.map(r=>r.data.length));setCountError(false);}}catch(e){if(active){setCounts(null);setCountError(true);}}};
+    refresh(); window.addEventListener('univita:resources-changed',refresh);
+    return ()=>{active=false;window.removeEventListener('univita:resources-changed',refresh);};
+  },[activeTab]);
   return (
     <section className="arm-workspace" aria-label="Academic Resource Management">
       <header className="arm-introduction">
-        <p>Manage institution locations, academic programs, and their associated courses.</p>
+        <p>Manage scheduling reference data.</p>
       </header>
+      <div className="arm-summary">{TABS.map(({id,title,Icon},i)=><div key={id} className="arm-summary-card"><span>{title}</span><Icon size={16}/><strong>{counts?.[i] ?? "—"}</strong></div>)}</div>
+      {countError&&<p role="alert">Resource totals unavailable.</p>}
       <div className="arm-tabs" role="tablist" aria-label="Academic resource categories">
         {TABS.map(({ id, title, Icon }) => (
           <button

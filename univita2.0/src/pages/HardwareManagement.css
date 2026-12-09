@@ -59,3 +59,9 @@
   .uv-hardware-tabs { width: 100%; }
   .uv-hardware-tab { flex: 1; min-width: 0; padding: 9px 6px; }
 }
+
+/* Keep device navigation in the same compact workspace rhythm. */
+.uv-hardware-root.uv-hardware-refined {padding:2px 5px 5px; box-sizing:border-box;}
+.uv-hardware-refined .uv-hardware-tabs {margin:0 0 12px; padding:3px; gap:4px; border-radius:6px;}
+.uv-hardware-refined .uv-hardware-tab {min-height:30px; padding:5px 12px; font-size:12px; gap:6px;}
+.uv-hardware-refined .uv-hardware-tab svg {width:14px;height:14px;}

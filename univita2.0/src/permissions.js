@@ -51,6 +51,8 @@ export const ROUTE_ROLES = {
 
   'employee-management':   ['admin', 'hr_admin'],
   attendance:              ['admin', 'hr_admin'],
+  'employee-requests':      ['admin', 'hr_admin'],
+  'attendance-correction-audit': ['admin', 'hr_admin'],
   'attendance-correction': ['admin', 'hr_admin'],
   'attendance-appeals':    ['admin', 'hr_admin'],
   'overtime-requests':     ['admin', 'hr_admin'],
@@ -86,7 +88,6 @@ export const ACTION_ROLES = {
   'corrections:review':       ['hr_admin'],
   'appeals:review':           ['hr_admin'],
 
-  'attendance:update':        ['hr_admin'],
 
   'employees:create':         ['admin', 'hr_admin'],
   'employees:edit':           ['hr_admin'],

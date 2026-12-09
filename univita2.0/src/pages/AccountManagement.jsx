@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
-import { createPortal } from 'react-dom';
+import { useFormalConfirm } from '../components/FormalConfirmModal';
 import { toast } from 'react-toastify';
 import {
   Search,
@@ -13,8 +13,7 @@ import {
   Eye,
   EyeOff,
   ChevronLeft,
-  ChevronRight,
-  MoreHorizontal
+  ChevronRight
 } from 'lucide-react';
 
 import { API_BASE } from '../api';
@@ -37,10 +36,10 @@ const ACCOUNT_STATUS_LABELS = {
 };
 
 const ROLE_LABELS = {
-  admin: 'System Admin',
-  hr_admin: 'HR',
-  security: 'Security',
-  instructor: 'Instructor'
+  admin: 'System Administrator',
+  hr_admin: 'HR Personnel',
+  security: 'Security Personnel',
+  instructor: 'Clinical Instructor'
 };
 
 const getAuthHeaders = () => ({
@@ -57,6 +56,8 @@ const getRoleLabel = (role) => ROLE_LABELS[role] || 'Not Assigned';
 const isPasswordValid = (value) =>
   value.length >= 8 &&
   /[A-Z]/.test(value) &&
+  /[a-z]/.test(value) &&
+  /[0-9]/.test(value) &&
   /[!@#$%^&*(),.?":{}|<>]/.test(value);
 
 // Temporary credential: Hctunivita + numeric employee ID + ! + 12 secure random characters.
@@ -100,6 +101,7 @@ const AccountManagement = () => {
   // ----------------------------------------------------------
   const currentUserRole = getUserRole();
   const isAdmin = currentUserRole === 'admin';
+  const { ask, confirmation } = useFormalConfirm();
   const isAuthorized = ['admin', 'hr_admin'].includes(currentUserRole);
   const currentUserId = decodeJwtPayload(
     localStorage.getItem('auth_token')
@@ -113,9 +115,8 @@ const AccountManagement = () => {
   const [busyId, setBusyId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [personnelType, setPersonnelType] = useState('all');
+  const [roleFilter,setRoleFilter] = useState('all');
   const [accountTab, setAccountTab] = useState('active');
-  const [openMenuId, setOpenMenuId] = useState(null);
-  const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
   const [currentPage, setCurrentPage] = useState(1);
 
   // ----------------------------------------------------------
@@ -132,7 +133,7 @@ const AccountManagement = () => {
       const value = generateStrongPassword(selectedAccount?.employee_id);
       setPassword(value);
       setConfirmPassword(value);
-      setShowPassword(true);
+      setShowPassword(false);
     } catch (error) {
       toast.error(error.message || 'Unable to generate a secure temporary password.');
     }
@@ -208,7 +209,7 @@ const AccountManagement = () => {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, personnelType, accountTab]);
+  }, [searchTerm, personnelType, accountTab, roleFilter]);
 
   // ----------------------------------------------------------
   // Derived directory data
@@ -218,21 +219,24 @@ const AccountManagement = () => {
 
   const matchesAccountTab = (item, tab) => {
     if (tab === 'active') return item.account_status === 'active';
-    if (tab === 'provisioning') return ['not_provisioned', 'pending_role'].includes(item.account_status);
+    if (tab === 'provisioning') return item.account_status === 'not_provisioned';
+    if (tab === 'pending_role') return item.account_status === 'pending_role';
     if (tab === 'deactivated') return item.account_status === 'deactivated';
     return true;
   };
 
   const accountTabs = [
-    { key: 'active', label: 'Active Accounts' },
-    { key: 'provisioning', label: 'Provisioning Required' },
-    { key: 'deactivated', label: 'Deactivated Accounts' },
-    { key: 'all', label: 'All Accounts' }
+    { key: 'active', label: 'Active' },
+    { key: 'provisioning', label: 'Needs Provision' },
+    { key: 'pending_role', label: 'Pending Role' },
+    { key: 'deactivated', label: 'Deactivated' },
+    { key: 'all', label: 'All' }
   ];
 
   const tabCounts = useMemo(() => ({
     active: accounts.filter(item => matchesAccountTab(item, 'active')).length,
     provisioning: accounts.filter(item => matchesAccountTab(item, 'provisioning')).length,
+    pending_role: accounts.filter(item => matchesAccountTab(item, 'pending_role')).length,
     deactivated: accounts.filter(item => matchesAccountTab(item, 'deactivated')).length,
     all: accounts.length
   }), [accounts]);
@@ -254,13 +258,12 @@ const AccountManagement = () => {
       const searchableText = [
         account.full_name,
         account.employee_id,
-        account.email,
         account.role
       ].join(' ').toLowerCase();
 
-      return matchesAccountTab(account, accountTab) && matchesDirectory && searchableText.includes(query);
+      return matchesAccountTab(account, accountTab) && matchesDirectory && (roleFilter === 'all' || (account.role || account.requested_role) === roleFilter) && searchableText.includes(query);
     }).sort((left, right) => Number(requiresDeactivation(right)) - Number(requiresDeactivation(left)));
-  }, [accounts, searchTerm, personnelType, accountTab]);
+  }, [accounts, searchTerm, personnelType, accountTab, roleFilter]);
 
   const totalPages = Math.max(
     1,
@@ -274,10 +277,10 @@ const AccountManagement = () => {
   );
 
   const accountCounts = useMemo(() => ({
-    total: accounts.length,
+    total: accounts.filter(item => ['active','deactivated','pending_role'].includes(item.account_status)).length,
     active: accounts.filter((item) => item.account_status === 'active').length,
     provisioning: accounts.filter(
-      (item) => ['not_provisioned', 'pending_role'].includes(item.account_status)
+      (item) => item.account_status === 'not_provisioned'
     ).length,
     deactivated: accounts.filter(
       (item) => item.account_status === 'deactivated'
@@ -286,62 +289,11 @@ const AccountManagement = () => {
   }), [accounts, deactivationRequired.length]);
 
   // ----------------------------------------------------------
-  // Compact actions menu
-  // ----------------------------------------------------------
-  const toggleActionMenu = (event, accountId) => {
-    if (openMenuId === accountId) {
-      setOpenMenuId(null);
-      return;
-    }
-
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const menuWidth = 196;
-    const menuHeight = 190;
-    const left = Math.max(12, Math.min(bounds.right - menuWidth, window.innerWidth - menuWidth - 12));
-    const top = bounds.bottom + menuHeight > window.innerHeight
-      ? Math.max(8, bounds.top - menuHeight - 4)
-      : bounds.bottom + 4;
-
-    setMenuPosition({ top, left });
-    setOpenMenuId(accountId);
-  };
-
-  useEffect(() => {
-    if (openMenuId === null) return undefined;
-
-    const handleOutsideClick = (event) => {
-      if (!event.target.closest('.ac4-action-trigger') &&
-          !event.target.closest('.ac4-action-menu')) {
-        setOpenMenuId(null);
-      }
-    };
-    const handleScroll = () => setOpenMenuId(null);
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') setOpenMenuId(null);
-    };
-
-    document.addEventListener('mousedown', handleOutsideClick);
-    document.addEventListener('keydown', handleEscape);
-    window.addEventListener('scroll', handleScroll, true);
-
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [openMenuId]);
-
-  useEffect(() => {
-    setOpenMenuId(null);
-  }, [personnelType, searchTerm, currentPage, accountTab]);
-
-  // ----------------------------------------------------------
   // Modal handlers
   // ----------------------------------------------------------
   const openModal = (account, action) => {
     if (!isAdmin && action !== 'view') return;
 
-    setOpenMenuId(null);
     setSelectedAccount(account);
     setActiveModal(action);
     setPassword('');
@@ -349,8 +301,9 @@ const AccountManagement = () => {
     setShowPassword(false);
   };
 
-  const closeModal = () => {
+  const closeModal = async () => {
     if (busyId !== null) return;
+    if (activeModal !== 'view' && (password || confirmPassword) && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
 
     setActiveModal(null);
     setSelectedAccount(null);
@@ -367,7 +320,7 @@ const AccountManagement = () => {
 
     if (!isPasswordValid(password)) {
       toast.warning(
-        'Use at least 8 characters with an uppercase letter and special character.'
+        'Use 8+ characters, uppercase, lowercase, number and special character.'
       );
       return;
     }
@@ -377,6 +330,8 @@ const AccountManagement = () => {
       return;
     }
 
+    const action = activeModal === 'provision' ? 'Provision Account' : activeModal === 'resend' ? 'Regenerate Credentials' : 'Reset Password';
+    if (!(await ask({title:action,message:activeModal === 'provision' ? 'Issue temporary credentials?' : 'Replace the existing password?',confirmLabel:activeModal === 'provision' ? 'Provision' : 'Reset'}))) return;
     setBusyId(selectedAccount.id);
 
     try {
@@ -440,14 +395,10 @@ const AccountManagement = () => {
     }
 
     const actionLabel = status === 'active' ? 'Activate' : 'Deactivate';
-    const confirmed = window.confirm(
-      `${actionLabel} account for ${account.full_name}? ` +
-      'Employee information and history will be preserved.'
-    );
+    const confirmed = await ask({title:`${actionLabel} Account`,message:status === 'active' ? 'Restore account access?' : 'Account access will be restricted.',confirmLabel:actionLabel,variant:status === 'active' ? 'default' : 'danger'});
 
     if (!confirmed) return;
 
-    setOpenMenuId(null);
     setBusyId(account.id);
 
     try {
@@ -460,7 +411,7 @@ const AccountManagement = () => {
       toast.success(
         `Account ${status === 'active' ? 'activated' : 'deactivated'}.`
       );
-      await loadAccounts();
+      setActiveModal(null); setSelectedAccount(null); await loadAccounts();
     } catch (error) {
       toast.error(
         error.response?.data?.message || 'Unable to update account status.'
@@ -494,19 +445,19 @@ const AccountManagement = () => {
       <section className="ac4-stats" aria-label="Account access summary">
         <div>
           <strong>{accountCounts.total}</strong>
-          <span>Total employee records</span>
+          <span>Provisioned Accounts</span>
         </div>
         <div>
           <strong>{accountCounts.active}</strong>
-          <span>Active accounts</span>
+          <span>Active Accounts</span>
         </div>
         <div>
           <strong>{accountCounts.provisioning}</strong>
-          <span>Provisioning required</span>
+          <span>Needs Provision</span>
         </div>
         <div>
           <strong>{accountCounts.deactivated}</strong>
-          <span>Deactivated</span>
+          <span>Deactivated Accounts</span>
         </div>
       </section>
 
@@ -515,19 +466,19 @@ const AccountManagement = () => {
           <ShieldOff size={18} aria-hidden="true" />
           <div>
             <strong>{deactivationRequired.length} account{deactivationRequired.length !== 1 ? 's' : ''} require deactivation review</strong>
-            <p>HR has marked these employees as separated. Their access is blocked by employment validation, but their account status is still Active. Admin should review and formally deactivate them.</p>
+            <p>Employment separated. Review account deactivation.</p>
           </div>
           <button type="button" className="ac4-button" onClick={() => { setAccountTab('active'); setPersonnelType('all'); setSearchTerm(''); }}>
-            Review Active Accounts
+            Review Accounts
           </button>
         </section>
       )}
 
-      {/* Account directory */}
-      <section className="ac4-panel" aria-label="Account directory">
+      {/* Accounts */}
+      <section className="ac4-panel" aria-label="Accounts">
         {/* Account category tabs */}
         <div className="ac4-directory-heading">
-          <h2>Account directory</h2>
+          <h2>Accounts</h2>
           <span>{filteredAccounts.length} records</span>
         </div>
 
@@ -548,7 +499,7 @@ const AccountManagement = () => {
             <input
               type="search"
               aria-label="Search accounts"
-              placeholder="Search name, ID, or email"
+              placeholder="Search name or ID"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
             />
@@ -562,14 +513,11 @@ const AccountManagement = () => {
             <option value="instructors">Instructors</option>
             <option value="staff">Staff</option>
           </select>
+          <select aria-label="Filter role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">All Roles</option>{Object.entries(ROLE_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+          <button type="button" className="ac4-button" disabled={loading} onClick={loadAccounts}><RefreshCw size={14}/> Refresh</button>
         </div>
 
-        {accountTab === 'provisioning' && (
-          <p className="ac4-tab-guidance">
-            {accounts.filter(item => item.account_status === 'not_provisioned').length} need credentials;
-            {' '}{accounts.filter(item => item.account_status === 'pending_role').length} await role assignment in Role Management.
-          </p>
-        )}
+        {accountTab === 'pending_role' && <p className="ac4-tab-guidance">Assign roles in the Roles tab.</p>}
 
         <div className="ac4-table-wrap">
           <table className="ac4-table">
@@ -577,7 +525,7 @@ const AccountManagement = () => {
               <tr>
                 <th>Employee ID</th>
                 <th>Employee</th>
-                <th>System Role</th>
+                <th>Assigned Role</th>
                 <th>Account Status</th>
                 <th className="ac4-actions-heading">Actions</th>
               </tr>
@@ -595,8 +543,6 @@ const AccountManagement = () => {
               ) : (
                 displayedAccounts.map((account) => {
                   const accountStatus = account.account_status;
-                  const activeEmployment = account.employment_status === 'active';
-                  const isSelf = String(account.id) === String(currentUserId);
                   const isBusy = busyId !== null;
 
                   return (
@@ -604,9 +550,7 @@ const AccountManagement = () => {
                       <td className="ac4-code">{account.employee_id || '—'}</td>
                       <td className="ac4-employee-cell">
                         <strong>{account.full_name || '—'}</strong>
-                        <small>{account.email || '—'}</small>
-                        {requiresDeactivation(account) && <small className="ac4-review-text">Deactivation required — employment separated</small>}
-                        {accountTab === 'provisioning' && accountStatus === 'pending_role' && <small className="ac4-next-step">Next: Assign role in Role Management</small>}
+                        {requiresDeactivation(account) && <small className="ac4-review-text">Employment separated</small>}
                       </td>
                       <td>{getRoleLabel(account.role)}</td>
                       <td>
@@ -623,88 +567,7 @@ const AccountManagement = () => {
                         </span>
                       </td>
                       <td className="ac4-action-cell">
-                        <button
-                          type="button"
-                          className="ac4-action-trigger"
-                          aria-label={`Actions for ${account.full_name || account.employee_id}`}
-                          aria-haspopup="menu"
-                          aria-expanded={openMenuId === account.id}
-                          onClick={(event) => toggleActionMenu(event, account.id)}
-                        >
-                          <MoreHorizontal size={18} />
-                        </button>
-
-                        {openMenuId === account.id && createPortal(
-                          <div
-                            className="ac4-action-menu"
-                            role="menu"
-                            style={{ top: menuPosition.top, left: menuPosition.left }}
-                          >
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => openModal(account, 'view')}
-                            >
-                              <Eye size={15} /> View details
-                            </button>
-
-                            {isAdmin && activeEmployment &&
-                              accountStatus === 'not_provisioned' && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  disabled={isBusy}
-                                  onClick={() => openModal(account, 'provision')}
-                                >
-                                  <UserRoundPlus size={15} /> Provision account
-                                </button>
-                              )}
-
-                            {isAdmin && activeEmployment && accountStatus === 'pending_role' && (
-                              <button type="button" role="menuitem" disabled={isBusy}
-                                onClick={() => openModal(account, 'resend')}>
-                                <KeyRound size={15} /> Regenerate & Email Credentials
-                              </button>
-                            )}
-
-                            {isAdmin && activeEmployment && !isSelf &&
-                              ['active', 'deactivated'].includes(accountStatus) && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  disabled={isBusy}
-                                  onClick={() => openModal(account, 'reset')}
-                                >
-                                  <KeyRound size={15} /> Reset password
-                                </button>
-                              )}
-
-                            {isAdmin && !isSelf && accountStatus === 'active' && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="ac4-action-danger"
-                                disabled={isBusy}
-                                onClick={() => handleAccountStatusChange(account, 'deactivated')}
-                              >
-                                <ShieldOff size={15} /> Deactivate account
-                              </button>
-                            )}
-
-                            {isAdmin && activeEmployment && !isSelf &&
-                              accountStatus === 'deactivated' && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  disabled={isBusy}
-                                  onClick={() => handleAccountStatusChange(account, 'active')}
-                                >
-                                  <ShieldCheck size={15} /> Activate account
-                                </button>
-                              )}
-                          </div>,
-                          document.body
-                        )}
+                        <button type="button" className="ac4-button" disabled={isBusy} onClick={() => openModal(account,'view')}><Eye size={15}/> View</button>
                       </td>
                     </tr>
                   );
@@ -784,8 +647,10 @@ const AccountManagement = () => {
                 ['Login email', selectedAccount.email || '—'],
                 ['Employment status', selectedAccount.employment_status || 'Review Required'],
                 ['Account status', getAccountStatusLabel(selectedAccount.account_status)],
-                ['Requested role', getRoleLabel(selectedAccount.requested_role)],
-                ['Current role', getRoleLabel(selectedAccount.role)],
+                ['Recommended role', getRoleLabel(selectedAccount.requested_role)],
+                ['Assigned role', getRoleLabel(selectedAccount.role)],
+                ['Password status', selectedAccount.account_status === 'not_provisioned' ? 'Not provisioned' : selectedAccount.must_change_password == null ? 'Not recorded' : Number(selectedAccount.must_change_password) === 1 ? 'Temporary password' : 'Personal password set'],
+                ['Last password change', formatDate(selectedAccount.password_last_changed)],
                 [
                   'Account expiration',
                   selectedAccount.account_expiration_date
@@ -799,14 +664,22 @@ const AccountManagement = () => {
                 </div>
               ))}
 
+              {activeModal === 'view' && isAdmin && <section className="ew-account-actions" aria-label="Account actions">
+                <strong>Account Actions</strong>
+                {selectedAccount.employment_status === 'active' && selectedAccount.account_status === 'not_provisioned' && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'provision')}><UserRoundPlus size={15}/> Provision Account</button>}
+                {selectedAccount.employment_status === 'active' && selectedAccount.account_status === 'pending_role' && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'resend')}><KeyRound size={15}/> Regenerate Credentials</button>}
+                {String(selectedAccount.id) !== String(currentUserId) && selectedAccount.employment_status === 'active' && ['active','deactivated'].includes(selectedAccount.account_status) && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'reset')}><KeyRound size={15}/> Reset Password</button>}
+                {String(selectedAccount.id) !== String(currentUserId) && selectedAccount.account_status === 'active' && <button type="button" className="ac4-button ac4-action-danger" disabled={busyId !== null} onClick={() => handleAccountStatusChange(selectedAccount,'deactivated')}><ShieldOff size={15}/> Deactivate Account</button>}
+                {String(selectedAccount.id) !== String(currentUserId) && selectedAccount.employment_status === 'active' && selectedAccount.account_status === 'deactivated' && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => handleAccountStatusChange(selectedAccount,'active')}><ShieldCheck size={15}/> Activate Account</button>}
+              </section>}
               {activeModal !== 'view' && (
                 <>
                   <p className="ac4-hint">
                     {activeModal === 'provision'
-                      ? 'Generate credentials for this employee. They will be emailed after provisioning; assign a role to enable sign-in.'
+                      ? 'Issue credentials by email. Assign a role to enable access.'
                       : activeModal === 'resend'
-                        ? 'Generate a new temporary password. The previous password will be invalidated and an email will be sent.'
-                        : 'Set a replacement password. The employee record and assigned role will be preserved.'}
+                        ? 'Replace temporary credentials and send by email.'
+                        : 'Replace the account password.'}
                   </p>
 
                   {['provision', 'resend'].includes(activeModal) && (
@@ -818,7 +691,7 @@ const AccountManagement = () => {
                   )}
                   {['provision', 'resend'].includes(activeModal) && (
                     <small className="ac4-temporary-hint">
-                      Format: Hctunivita + employee ID digits + ! + 12 random characters. The system will attempt to email these credentials to the employee. The temporary-password period lasts seven calendar days.
+                      Temporary password period: 7 calendar days.
                     </small>
                   )}
                   <label className="ac4-field">
@@ -850,7 +723,7 @@ const AccountManagement = () => {
                     />
                   </label>
                   <small>
-                    Minimum 8 characters, one uppercase letter, and one special character.
+                    At least 8 characters: uppercase, lowercase, number and special character.
                   </small>
                 </>
               )}
@@ -889,6 +762,7 @@ const AccountManagement = () => {
           </section>
         </div>
       )}
+      {confirmation}
     </main>
   );
 };

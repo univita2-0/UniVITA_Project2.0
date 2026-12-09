@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/SecurityScreen.js
 import React, { useState, useContext, useMemo } from 'react';
 import {
@@ -16,7 +17,8 @@ export default function SecurityScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -204,7 +206,7 @@ export default function SecurityScreen({ navigation }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   container: { flex: 1 },
   scrollContent: { padding: 22, paddingBottom: 40 },
@@ -300,4 +302,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   },
   btnDisabled: { backgroundColor: isLight ? '#94A3B8' : colors.iconBg },
   btnText: { fontFamily: 'Inter_18pt-Bold', color: isLight ? '#FFFFFF' : colors.buttonText, fontSize: 14, letterSpacing: 0.5 }
-});
+}, layout, 'SecurityScreen'));

@@ -1,0 +1,76 @@
+/* Attendance-only presentation refinements. Load after Attendance.css. */
+.att-container{max-width:none;min-width:0;padding:2px 5px 5px;font-size:13px}
+.att-container .att-header-row{align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.att-container .att-page-subtitle{font-size:12px;line-height:1.5}
+.att-container .att-header-actions{display:flex;gap:8px;flex-wrap:wrap;width:auto}
+.att-container .att-main-tabs{gap:12px;margin-bottom:12px;display:flex;flex-wrap:wrap}
+.att-container .att-main-tab{font-size:13px;font-weight:600;padding:10px 14px}
+.att-container .att-stats-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.att-container .att-stat-card{min-width:0;min-height:0;padding:13px 14px;border:1px solid #dfe6ed;border-radius:8px;box-shadow:none;background:#fff}
+.att-container .att-stat-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#64748b}
+.att-container .att-stat-top svg{flex-shrink:0}
+.att-container .att-stat-label{font-size:12px;font-weight:600;line-height:1.4;text-transform:none;letter-spacing:normal}
+.att-container .att-stat-value{font-size:22px;line-height:1.25;margin:8px 0 0;font-variant-numeric:tabular-nums}
+.att-container .att-main-card{border-radius:8px;overflow:hidden;min-width:0}
+.att-container .att-controls,.att-container .att-filter-bar{display:flex;align-items:center;justify-content:space-between;flex-direction:row;flex-wrap:wrap;gap:10px;padding:10px 14px;background:#fff}
+.att-container .att-filter-bar{border-top:1px solid #e5ebef;justify-content:flex-start}
+.att-container .att-view-toggles,.att-container .att-date-nav{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
+.att-container .att-btn-toggle{padding:8px 12px;font-size:12px;min-height:32px;white-space:nowrap}
+.att-container .att-current-date{font-size:12px;min-height:36px;padding:7px 10px;gap:7px;line-height:1.4;white-space:normal;flex:initial}
+.att-container .att-nav-arrow{width:34px;height:36px}
+.att-container .att-search{flex:1 1 220px;width:auto;max-width:420px;min-width:0;height:36px;min-height:36px}
+.att-container .att-input,.att-container .att-select{font-family:inherit;font-size:13px;min-height:36px;height:36px;min-width:0}
+.att-container .att-select{flex:0 1 190px;max-width:100%;padding-block:6px}
+.att-container .att-filter-spacer{flex:1 1 0}
+.att-container .att-filter-hint{display:inline;font-size:12px;color:#64748b}
+.att-container .att-table-container,.att-container .c13-queue-scroll{max-width:100%;overflow-x:auto}
+.att-container .att-table{min-width:660px;width:100%;table-layout:auto;border-collapse:collapse}
+.att-container .att-table th,.att-container .att-table td{padding:10px 14px;vertical-align:middle;overflow-wrap:anywhere}
+.att-container .att-table th{font-size:11px;letter-spacing:.025em;white-space:nowrap}
+.att-container .att-table td{font-size:13px}
+.att-container .att-table th:first-child{width:29%}
+.att-container .att-table th:last-child{width:88px}
+.att-container .att-emp-name{font-size:13px;font-weight:600;white-space:normal}
+.att-container .att-emp-id{font-size:11px;margin-top:3px}
+.att-container .att-btn-view,.att-container .att-btn-neutral,.att-container .att-btn-export{min-height:34px;font-size:12px;padding:7px 12px;font-weight:600}
+.att-container .att-btn-view{width:auto;min-width:60px;height:32px;white-space:nowrap}
+.att-container .att-status-badge{font-size:11px;font-weight:600;padding:3px 7px;white-space:normal;text-transform:none;line-height:1.4;max-width:100%}
+.att-container .att-status-badge::before{flex-shrink:0}
+.att-container .att-empty-cell{padding:30px 12px;text-align:center;font-size:13px}
+.att-container .att-leave-note{font-size:11px;display:block;margin-top:4px}
+.att-container .c13-monitor{padding:12px 14px;margin-bottom:12px}
+.att-container .c13-counter-row{gap:12px;margin-top:12px}
+.att-container .c13-counter{padding:12px 14px;background:#fff}
+.att-container .c13-counter>strong{font-size:22px}
+.att-container .c13-queue{margin-top:12px;padding-top:12px}
+.att-container .c13-queue-top strong{font-size:14px}
+.att-container .c13-queue-top select{font-size:13px;min-height:36px}
+.att-container .c13-queue-scroll .c13-table{min-width:580px}
+.att-container .c13-table th,.att-container .c13-table td{padding:10px 12px;vertical-align:middle}
+.att-container .c13-table th{font-size:11px;text-transform:uppercase}
+.att-container .c13-table td{font-size:13px}
+.att-container .c13-state{font-weight:600;font-size:12px}
+/* Scope the right-side drawer to these dialogs only; shared FormalModal untouched. */
+.att-container .att-refine-drawer .formal-modal-overlay{padding:0;justify-content:flex-end;align-items:stretch;backdrop-filter:none}
+.att-container .att-refine-drawer .formal-modal-content{width:min(640px,100vw)!important;max-width:100%!important;max-height:100dvh;height:100dvh;border-radius:0;margin:0;animation:none}
+.att-container .att-refine-drawer .formal-modal-header{padding:13px 18px;min-height:58px}
+.att-container .att-refine-drawer .formal-modal-title{font-size:17px;line-height:1.4}
+.att-container .att-refine-drawer .formal-modal-body{padding:16px 18px;min-width:0}
+.att-container .att-refine-drawer .formal-modal-footer{padding:12px 18px;min-height:58px;gap:8px}
+.att-container .att-refine-drawer .formal-modal-footer button{font-size:12px;min-height:34px;padding:7px 12px}
+.att-container .att-modal-wrapper{gap:12px;padding:0}
+.att-container .att-user-header{padding:10px 12px;flex-wrap:wrap}
+.att-container .att-user-name{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.att-container .att-section-title{font-size:14px;font-weight:600;margin:4px 0 -3px;color:#172b35}
+.att-container .att-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.att-container .att-detail-field{padding:11px 12px;gap:5px;min-width:0;border-radius:6px}
+.att-container .att-detail-label{font-size:12px;font-weight:500;text-transform:none;letter-spacing:normal;color:#64748b}
+.att-container .att-detail-value{font-size:13px;font-weight:600;line-height:1.45}
+.att-container .att-refine-note{font-size:12px;line-height:1.5;margin:0;padding:10px 12px;background:#f5f8fa;border-radius:6px;color:#526675}
+.att-container .att-selfie-overlay{z-index:10010}
+@media(max-width:1100px){.att-container .att-stats-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.att-container .att-header-row{align-items:flex-start}.att-container .att-header-actions{width:100%}.att-container .att-controls,.att-container .att-filter-bar{padding:10px}.att-container .att-date-nav{flex:1 1 100%}.att-container .att-current-date{flex:1}.att-container .att-filter-hint{width:100%}.att-container .att-search,.att-container .att-select{max-width:100%;flex:1 1 100%}.att-container .att-refine-drawer .formal-modal-body{padding:14px}.att-container .att-detail-grid{grid-template-columns:1fr}.att-container .c13-counter-row{grid-template-columns:1fr}}
+.att-container .att-period-note{margin:0 0 10px;color:#64748b;font-size:12px;line-height:1.4}
+.att-container .att-recovery-count{font-size:12px;color:#64748b;margin-right:auto}
+.att-container .att-recovery-search{height:36px;min-width:0;max-width:100%;flex:0 1 230px;border:1px solid #d9e3e7;border-radius:6px;padding:7px 10px;font-family:inherit;font-size:13px}
+@media(max-width:600px){.att-container .att-recovery-search{flex:1 1 100%}.att-container .c13-queue-top select{width:100%}}

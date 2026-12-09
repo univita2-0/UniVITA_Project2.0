@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { View, Text, Alert, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, Alert, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import api from '../services/api';
@@ -79,10 +79,10 @@ export default function AttendanceScreen() {
   };
 
   return (
-    <View style={{ padding: 20 }}>
+    <ScrollView contentContainerStyle={{padding:16,flexGrow:1,width:'100%',maxWidth:720,alignSelf:'center'}}>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#0D9488', padding: 12, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: '#0D9488', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('in')}
         disabled={loading}
       >
@@ -90,7 +90,7 @@ export default function AttendanceScreen() {
       </TouchableOpacity>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#B91C1C', padding: 12, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: '#B91C1C', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('out')}
         disabled={loading}
       >
@@ -100,6 +100,6 @@ export default function AttendanceScreen() {
       <Text style={{ textAlign: 'center', color: '#64748B', fontSize: 12 }}>
         Attendance requires a valid schedule, GPS verification, and a selfie. Approved leave restrictions are enforced by the server.
       </Text>
-    </View>
+    </ScrollView>
   );
 }

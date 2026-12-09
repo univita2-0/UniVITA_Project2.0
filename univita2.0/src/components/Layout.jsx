@@ -7,12 +7,10 @@ import {
   CalendarDays,
   ChevronDown,
   Clock3,
-  ClipboardCheck,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   Menu,
-  Settings,
   ShieldCheck,
   UserCheck,
   UserRound,
@@ -21,6 +19,8 @@ import {
   X
 } from 'lucide-react';
 
+import axios from 'axios';
+import { API_BASE } from '../api';
 import ChatPanel from './ChatPanel';
 import { canAccessRoute, getUserRole } from '../permissions';
 import './Layout.css';
@@ -47,11 +47,7 @@ const menuConfig = [
     id: 'employees',
     label: 'Employee Management',
     icon: Users,
-    submenu: [
-      { id: 'employee-information', label: 'Employee Records', path: 'employee-management' },
-      { id: 'account-access', label: 'Account Management', path: 'account-management' },
-      { id: 'role-management', label: 'Role Management', path: 'role-management' }
-    ]
+    path: 'employee-management'
   },
   {
     id: 'attendance-monitoring',
@@ -59,34 +55,27 @@ const menuConfig = [
     icon: Clock3,
     submenu: [
       { id: 'daily-attendance', label: 'Attendance Log', path: 'attendance' },
-      { id: 'location-tracking', label: 'Location Tracking', path: 'location-tracking' }
-    ]
-  },
-  {
-    id: 'requests-management',
-    label: 'Employee Requests',
-    icon: ClipboardCheck,
-    submenu: [
-      { id: 'attendance-correction', label: 'Attendance Corrections', path: 'attendance-correction' },
-      { id: 'attendance-appeals', label: 'Attendance Appeals', path: 'attendance-appeals' },
-      { id: 'overtime-requests', label: 'Overtime Requests', path: 'overtime-requests' },
-      { id: 'leave-requests', label: 'Leave Requests', path: 'leave-management' },
-      { id: 'leave-balance', label: 'Leave Balances', path: 'leave-balances' }
+      { id: 'location-tracking', label: 'Location Tracking', path: 'location-tracking' },
+      { id: 'employee-requests', label: 'Employee Requests', path: 'employee-requests' }
     ]
   },
   {
     id: 'salary-list',
     label: 'Payroll',
     icon: Wallet,
-    path: 'payroll-main'
+    submenu: [
+      { id: 'payroll-processing', label: 'Payroll Processing', path: 'payroll-main' },
+      { id: 'payroll-records', label: 'Payroll Records', path: 'payroll-history' }
+    ]
   },
   {
     id: 'scheduling-calendar',
-    label: 'Schedule & Calendar',
+    label: 'Scheduling',
     icon: CalendarDays,
     submenu: [
       { id: 'schedule', label: 'Instructor Schedules', path: 'schedule' },
-      { id: 'shared-calendar', label: 'Shared Calendar', path: 'shared-calendar' }
+      { id: 'shared-calendar', label: 'Shared Calendar', path: 'shared-calendar' },
+      { id: 'academic-resources', label: 'Academic Resources', path: 'locations' }
     ]
   },
   {
@@ -98,25 +87,19 @@ const menuConfig = [
       { id: 'today-visitors', label: "Today's Visitors", path: 'today-visitors' },
       { id: 'completed-visits', label: 'Completed Visits', path: 'completed-visits' },
       { id: 'track-visitor', label: 'Visitor Tracking', path: 'track-visitor' },
-      { id: 'manage-reasons', label: 'Visit Reasons', path: 'manage-reasons' },
+     
       { id: 'manage-ble', label: 'Hardware Management', path: 'manage-ble' }
     ]
   },
   {
-    id: 'academic-resources',
-    label: 'Academic Resources',
-    icon: Building2,
-    path: 'locations'
-  },
-  {
     id: 'emergency',
-    label: 'Announcement & Alerts',
+    label: 'Announcements',
     icon: Bell,
     path: 'emergency-alerts'
   },
   {
     id: 'reports',
-    label: 'Reports',
+    label: 'Reports & Analytics',
     icon: FileSpreadsheet,
     path: 'reports'
   },
@@ -143,7 +126,9 @@ const ROLE_LABELS = {
 };
 
 const isPathActive = (path, currentView) => {
-  if (path === 'payroll-main' && typeof currentView === 'string' && currentView.startsWith('payroll')) {
+  if (path === 'employee-management' && ['employee-management','account-management','role-management'].includes(currentView)) return true;
+  if (path === 'employee-requests' && ['employee-requests', 'attendance-correction-audit', 'leave-management', 'leave-balances', 'attendance-correction', 'attendance-appeals', 'overtime-requests'].includes(currentView)) return true;
+  if (path === 'payroll-main' && ['payroll', 'payroll-main'].includes(currentView)) {
     return true;
   }
   return path === currentView;
@@ -250,13 +235,73 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
   const [expandedMenus, setExpandedMenus] = useState({});
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [dateString, setDateString] = useState('');
+  const [headerIdentity, setHeaderIdentity] = useState(null);
 
 
   // Authenticated user context
   const token = localStorage.getItem('auth_token');
   const userRole = getUserRole() || 'instructor';
+  const userId = localStorage.getItem('user_id');
+
+  // Prefer the full Account workspace; retain read-only profile access.
+  const accountPath = canSee('settings', userRole) ? 'settings' : canSee('profile', userRole) ? 'profile' : null;
+  const accountActive = ['settings', 'profile'].includes(currentView);
 
   const filteredMenu = useMemo(() => filterMenuByRole(menuConfig, userRole), [userRole]);
+
+  // Display only the signed-in user's recorded identity.
+  useEffect(() => {
+    if (!token || !userId || !accountPath) return undefined;
+    let controller;
+    let active = true;
+    const sameSession = () => active && localStorage.getItem('auth_token') === token
+      && localStorage.getItem('user_id') === userId;
+
+    const loadIdentity = async () => {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      if (!sameSession()) return;
+      setHeaderIdentity(previous => ({
+        userId, token,
+        name: (localStorage.getItem('user_name') || '').trim(),
+        position: previous?.userId === userId && previous?.token === token ? previous.position : ''
+      }));
+      try {
+        const response = await axios.get(`${API_BASE}/employees/${encodeURIComponent(userId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: request.signal,
+          timeout: 10000
+        });
+        const profile = response.data?.employee || response.data;
+        if (!sameSession() || request.signal.aborted || !profile || profile.success === false
+          || String(profile.id) !== userId) return;
+        setHeaderIdentity({
+          userId, token,
+          name: String(profile.full_name ?? '').trim() || (localStorage.getItem('user_name') || '').trim(),
+          position: String(profile.position_level ?? '').trim() || String(profile.position ?? '').trim()
+        });
+      } catch (error) {
+        if (sameSession() && !request.signal.aborted) console.error('Account identity unavailable', error);
+      }
+    };
+    const onStorage = event => {
+      if (event.key === 'user_name' && sameSession()) loadIdentity();
+    };
+    loadIdentity();
+    window.addEventListener('univita:profile-updated', loadIdentity);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      active = false;
+      controller?.abort();
+      window.removeEventListener('univita:profile-updated', loadIdentity);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [token, userId, accountPath]);
+
+  const currentIdentity = headerIdentity?.userId === userId && headerIdentity?.token === token ? headerIdentity : null;
+  const headerName = currentIdentity?.name || (localStorage.getItem('user_name') || '').trim() || 'Signed-in user';
+  const headerPosition = currentIdentity?.position || ROLE_LABELS[userRole] || 'Personnel';
 
   // Sync header date
   useEffect(() => {
@@ -369,11 +414,11 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
         </nav>
 
         <div className="lay-sidebar-footer">
-          {canSee('settings', userRole) && (
-            <button type="button" className={`lay-nav-parent ${isPathActive('settings', currentView) ? 'active' : ''}`}
-              onClick={() => handleNavClick('settings')} aria-current={currentView === 'settings' ? 'page' : undefined}>
-              <Settings className="lay-nav-icon" size={18} strokeWidth={1.9} />
-              <span className="lay-nav-label">Settings</span>
+          {accountPath && (
+            <button type="button" className={`lay-nav-parent ${accountActive ? 'active' : ''}`}
+              onClick={() => handleNavClick(accountPath)} aria-current={accountActive ? 'page' : undefined}>
+              <UserRound className="lay-nav-icon" size={18} strokeWidth={1.9} aria-hidden="true" />
+              <span className="lay-nav-label">Account</span>
             </button>
           )}
           <button type="button" className="lay-nav-parent lay-nav-logout" onClick={() => setShowLogoutModal(true)}>
@@ -405,20 +450,21 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
             <div className="lay-header-info">
               <div className="lay-header-heading-row">
                 
-                <h1>{['manage-ble', 'manage-scanners'].includes(currentView) ? 'Hardware Management' : (title || 'Overview')}</h1>
+                <h1>{['manage-ble', 'manage-scanners'].includes(currentView) ? 'Hardware Management' : accountActive ? 'Account' : (title || 'Overview')}</h1>
               </div>
             </div>
           </div>
           <div className="lay-header-right">
             <div className="lay-header-date" aria-label="Current date">{dateString}</div>
             <span className="lay-header-divider" aria-hidden="true" />
-            {canSee('profile', userRole) && (
-              <button type="button" className={`lay-profile-trigger ${currentView === 'profile' ? 'active' : ''}`}
-                onClick={() => handleNavClick('profile')} aria-label="Open profile">
-                <span className="lay-avatar"><UserRound size={17} strokeWidth={2} /></span>
-                <span className="lay-profile-details"><strong>My Profile</strong><small>{ROLE_LABELS[userRole] || 'Personnel'}</small></span>
-                <ChevronDown size={15} className="lay-profile-chevron" aria-hidden="true" />
-              </button>
+            {accountPath && (
+              <div className="lay-user-identity">
+                <span className="lay-avatar" aria-hidden="true"><UserRound size={17} strokeWidth={2} /></span>
+                <span className="lay-profile-details">
+                  <strong title={headerName}>{headerName}</strong>
+                  <small title={headerPosition}>{headerPosition}</small>
+                </span>
+              </div>
             )}
           </div>
         </header>

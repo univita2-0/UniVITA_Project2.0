@@ -528,3 +528,46 @@ select.sch-input, select.sch-input-small {
 .sch-container button:focus-visible, .sch-container select:focus-visible, .sch-container input:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
 @media (max-width: 950px) { .sch-container .sch-overview { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .sch-container .sch-overview { grid-template-columns: repeat(2,minmax(0,1fr)); } .sch-container .sch-header { align-items: start; } .sch-container .sch-actions { flex-wrap: wrap; } .sch-container .sch-toolbar { align-items: stretch; } .sch-container .sch-toolbar-title { width: 100%; } .sch-container .sch-date-nav { flex: 1; } .sch-container .sch-today-btn { width: 100%; } }
+
+/* Scheduling workspace: layout only */
+.sch-container { min-width:0; box-sizing:border-box; }
+.sch-container .sch-overview { gap:12px; }
+.sch-container .sch-overview-item:last-child strong { font-size:22px; letter-spacing:-.035em; }
+.sch-view-controls { display:grid; gap:12px; padding:12px 14px; border-bottom:1px solid #e2e8f0; }
+.sch-view-tabs,.sch-detail-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.sch-view-tabs .is-active { background:#eaf7f4; color:#0f766e; border-color:#9edcd2; }
+.sch-view-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) auto; gap:12px; align-items:center; }
+.sch-view-filters .sch-input { min-width:0; width:100%; }
+.sch-container .sch-table-wrapper { max-width:100%; overflow-x:auto; }
+.sch-container .sch-list-table { min-width:720px; }
+.sch-container .sch-list-table th,.sch-container .sch-list-table td { padding:12px 14px; text-align:left; height:auto; min-width:0; vertical-align:middle; }
+.sch-container .sch-list-table td:last-child,.sch-container .sch-list-table th:last-child { text-align:right; }
+.sch-session-block:focus-visible { outline:2px solid #0d9488; outline-offset:2px; }
+.sch-detail-actions { justify-content:flex-end; padding:12px; border-top:1px solid #e2e8f0; }
+.uv-schedule-time { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; min-width:0; }
+.uv-schedule-time select { min-width:0; width:100%; padding-left:6px; padding-right:6px; }
+.sch-interactive-table .uv-schedule-time { min-width:190px; }
+@media(max-width:1100px){ .sch-view-filters{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media(max-width:600px){ .sch-view-filters{grid-template-columns:1fr;} }
+
+/* List view: readable, compact table without changing the weekly board. */
+.sch-container .sch-list-table { min-width:760px; table-layout:fixed; font-size:13px; line-height:1.45; }
+.sch-container .sch-list-table th { font-size:11px; font-weight:600; color:#64748b; letter-spacing:.025em; text-transform:uppercase; }
+.sch-container .sch-list-table td { font-size:13px; padding:10px 12px; line-height:1.45; overflow-wrap:anywhere; }
+.sch-container .sch-list-table th { padding:10px 12px; }
+.sch-container .sch-list-table th:nth-child(1) { width:24%; }
+.sch-container .sch-list-table th:nth-child(2) { width:15%; }
+.sch-container .sch-list-table th:nth-child(3) { width:23%; }
+.sch-container .sch-list-table th:nth-child(4) { width:16%; }
+.sch-container .sch-list-table th:nth-child(5) { width:12%; }
+.sch-container .sch-list-table th:nth-child(6) { width:10%; }
+.sch-container .sch-list-table .sch-emp-name { font-size:13px; font-weight:600; margin-bottom:2px; }
+.sch-container .sch-list-table .sch-emp-id { font:400 11px/1.4 Inter,system-ui,sans-serif; }
+.sch-container .sch-list-table .sch-list-date,.sch-container .sch-list-table .sch-list-time { font-size:12px; font-variant-numeric:tabular-nums; white-space:normal; }
+.sch-container .sch-list-table .sch-list-status { font-size:12px; font-weight:500; color:#475569; }
+.sch-container .sch-list-table .btn-sch-outline { font-size:12px; min-height:32px; padding:5px 10px; }
+.sch-container .sch-view-controls { gap:10px; }
+.sch-container .sch-view-tabs { gap:8px; }
+.sch-container .sch-view-filters .sch-input { font-size:12px; min-height:36px; padding:7px 10px; }
+/* Keep the list a real table on narrow displays; scroll the table, not the page. */
+@media(max-width:600px){ .sch-container .sch-list-table tr { display:table-row; border-bottom:0; } .sch-container .sch-list-table :is(th,td) { display:table-cell; } .sch-container .sch-list-table { min-width:760px; } }
