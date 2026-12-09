@@ -1,3 +1,4 @@
+import { TableSkeleton } from '../components/WorkspaceLoading';
 // src/pages/Attendance.jsx
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { timeLabel } from '../utils/employeeRequests';
@@ -820,7 +821,7 @@ const statCards = view === 'daily'
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={colSpan} className="att-empty-cell">Loading attendance…</td></tr>
+                <TableSkeleton columns={colSpan} label="Loading attendance"/>
               ) : fetchError ? (
                 <tr>
                   <td colSpan={colSpan} className="att-empty-cell">

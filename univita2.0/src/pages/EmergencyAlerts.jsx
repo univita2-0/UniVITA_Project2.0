@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -88,7 +89,7 @@ export default function EmergencyAlerts() {
         <button type="button" className="ea-button" onClick={resetFilters}>Clear filters</button>
       </div>
       <div className="ea-list-heading"><h3>{tab==='active'?'Active Announcements':'Announcement History'}</h3><span>{loading||error?'—':`${dateError?0:filtered.length} records`}</span></div>
-      {loading?<div className="ea-empty" role="status">Loading announcements…</div>:error?<div className="ea-empty" role="alert">{error}<button className="ea-button" onClick={fetchAlerts}>Retry</button></div>:dateError?<div className="ea-empty" role="alert">Invalid date range.</div>:!shown.length?<div className="ea-empty"><Megaphone size={24}/><strong>No announcements found.</strong></div>:<>
+      {loading?<LoadingPanel label="Loading announcements"/>:error?<div className="ea-empty" role="alert">{error}<button className="ea-button" onClick={fetchAlerts}>Retry</button></div>:dateError?<div className="ea-empty" role="alert">Invalid date range.</div>:!shown.length?<div className="ea-empty"><Megaphone size={24}/><strong>No announcements found.</strong></div>:<>
       <div className="ea-table-scroll"><table className="ea-table"><colgroup><col style={{width:'36%'}}/><col style={{width:'16%'}}/><col style={{width:'23%'}}/><col style={{width:'13%'}}/><col style={{width:'12%'}}/></colgroup><thead><tr><th>Title</th><th>Type</th><th>Published</th><th>Status</th><th>Action</th></tr></thead><tbody>{shown.map(r=><tr key={r.id}><td className="ea-title-cell">{r.title}</td><td><span className={`ea-severity-badge ${r.severity}`}>{typeLabel(r.severity)}</span></td><td>{displayTimestamp(r.sent_at,r.sent_epoch)}</td><td><Status value={announcementStatus(r,now)}/></td><td><button type="button" className="ea-button" onClick={()=>setSelectedId(r.id)}>View</button></td></tr>)}</tbody></table></div>
       <div className="ea-pagination"><span>Showing {(currentPage-1)*PAGE_SIZE+1}–{Math.min(currentPage*PAGE_SIZE,filtered.length)} of {filtered.length}</span><div className="ea-actions"><button className="ea-button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>Previous</button><span>{currentPage} / {pages}</span><button className="ea-button" disabled={currentPage===pages} onClick={()=>setPage(currentPage+1)}>Next</button></div></div></>}
     </section>

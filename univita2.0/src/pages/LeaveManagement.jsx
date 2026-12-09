@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -287,10 +288,7 @@ const LeaveManagement = () => {
       <div className="expert-card">
         <div className="lm-table-heading"><div><ListChecks size={16}/><strong>Leave request history</strong></div><span>{filteredHistory.length} records</span></div>
         {loading ? (
-          <div className="expert-loading">
-            <RefreshCw size={24} className="spin-icon" />
-            <span>Loading leave records...</span>
-          </div>
+          <LoadingPanel label="Loading leave records"/>
         ) : filteredHistory.length === 0 ? (
           <div className="expert-empty">No historical leave records match your search criteria.</div>
         ) : (

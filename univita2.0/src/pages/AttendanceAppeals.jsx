@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/AttendanceAppeals.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
@@ -340,7 +341,7 @@ const AttendanceAppeals = () => {
 
       <div className="aa-card">
         {loadingHistory ? (
-          <div className="aa-loading">Loading appeal history...</div>
+          <LoadingPanel label="Loading appeal history"/>
         ) : filteredHistory.length === 0 ? (
           <div className="aa-empty">
             {activeStatusTab === 'all'
@@ -513,7 +514,7 @@ const AttendanceAppeals = () => {
               </div>
 
               {loadingPending ? (
-                <div className="aa-loading">Loading pending appeals...</div>
+                <LoadingPanel label="Loading appeals"/>
               ) : filteredPending.length === 0 ? (
                 <div className="aa-empty">No pending appeals match your criteria.</div>
               ) : (

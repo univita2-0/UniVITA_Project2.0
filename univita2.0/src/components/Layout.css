@@ -625,3 +625,23 @@
   }
 
 }
+
+/* Workspace typography foundation. Explicit module styles remain authoritative. */
+.lay-container .lay-page-wrapper { font-size:13px; line-height:1.5; padding:20px 24px 28px; }
+.lay-container .lay-header-heading-row h1 { font-size:clamp(18px,1.7vw,23px); line-height:1.25; font-weight:700; letter-spacing:-.025em; }
+.lay-container .lay-header-date {font-size:12px;}
+.lay-page-wrapper :where(button,input,select,textarea) {font-size:12px;}
+.lay-page-wrapper :where(table) {font-size:12px;}
+.lay-page-wrapper :where(th) {font-size:11px;font-weight:600;}
+.lay-page-wrapper :where(h2) {font-size:16px;}
+.lay-page-wrapper :where(h3) {font-size:14px;}
+.lay-page-wrapper :where(input,select,textarea) {min-width:0;max-width:100%;}
+.lay-page-wrapper :where(button,a,input,select,textarea):focus-visible {outline:2px solid #0d9488;outline-offset:2px;}
+@media(max-width:768px){.lay-container .lay-page-wrapper{padding:12px 12px 20px;}}
+
+/* Consistent registry typography, without changing column widths, overflow,
+   sticky columns, status semantics, map layout or existing action visibility. */
+.lay-page-wrapper :is(.ac4-table,.em4-table,.att-table,.aa-table,.ua-table,.expert-table,.cv-table,.cm-table,.ea-table,.jp-table,.lbm-table,.lt-table,.vm-table,.ot-table,.pw-table,.tv-table,.vh-table,.uv-dash-table) {font-size:12px;line-height:1.45;}
+.lay-page-wrapper :is(.ac4-table,.em4-table,.att-table,.aa-table,.ua-table,.expert-table,.cv-table,.cm-table,.ea-table,.jp-table,.lbm-table,.lt-table,.vm-table,.ot-table,.pw-table,.tv-table,.vh-table,.uv-dash-table) th {font-size:11px;line-height:1.35;letter-spacing:.015em;font-weight:600;}
+.lay-page-wrapper :is(.ac4-table,.em4-table,.att-table,.aa-table,.ua-table,.expert-table,.cv-table,.cm-table,.ea-table,.jp-table,.lbm-table,.lt-table,.vm-table,.ot-table,.pw-table,.tv-table,.vh-table,.uv-dash-table) td {font-size:12px;vertical-align:middle;}
+.lay-page-wrapper :is(.ac4-table,.em4-table,.att-table,.aa-table,.ua-table,.expert-table,.cv-table,.cm-table,.ea-table,.jp-table,.lbm-table,.lt-table,.vm-table,.ot-table,.pw-table,.tv-table,.vh-table,.uv-dash-table) td button {font-size:12px;line-height:1.3;}

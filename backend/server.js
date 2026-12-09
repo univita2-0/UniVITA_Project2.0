@@ -6751,37 +6751,60 @@ app.get('/api/attendance/all-recent', authenticateToken, (req, res) => {
     return res.status(403).json({ success: false, message: 'Forbidden. You do not have permission to view attendance records.' });
   }
   
-  const sql = `
-    SELECT a.*, 
-           DATE_FORMAT(a.date, '%Y-%m-%d') as date, 
-           u.full_name, 
-           u.employee_id,
-           COALESCE(
-             (SELECT status FROM attendance_corrections c 
-              WHERE c.schedule_id = a.schedule_id 
-              ORDER BY c.id DESC LIMIT 1),
-             a.correction_status
-           ) as correction_status,
-           -- ✅ FIX: Override the main status if the correction is cancelled/rejected
-           CASE
-             WHEN COALESCE(
-               (SELECT status FROM attendance_corrections c 
-                WHERE c.schedule_id = a.schedule_id 
-                ORDER BY c.id DESC LIMIT 1),
-               a.correction_status
-             ) IN ('cancelled', 'rejected') THEN
-               CASE
-                 WHEN a.time_in IS NOT NULL AND (a.time_out IS NULL OR a.time_out = '--:--') THEN 'missing clock-out'
-                 WHEN a.time_in IS NULL THEN 'missed schedule'
-                 ELSE COALESCE(a.status, 'present')
-               END
-             ELSE a.status
-           END as status
-    FROM attendance a 
-    JOIN users u ON a.user_id = u.employee_id 
-    ORDER BY a.date DESC, a.time_in DESC 
-    LIMIT 500
-  `;
+const sql = `
+  SELECT
+    a.*,
+    DATE_FORMAT(a.date, '%Y-%m-%d') AS date,
+    u.full_name,
+    u.employee_id,
+
+    COALESCE(
+      latest_correction.status,
+      a.correction_status
+    ) AS correction_status,
+
+    CASE
+      WHEN COALESCE(
+        latest_correction.status,
+        a.correction_status
+      ) IN ('cancelled', 'rejected') THEN
+        CASE
+          WHEN a.time_in IS NOT NULL
+            AND (
+              a.time_out IS NULL
+              OR a.time_out = '--:--'
+            )
+            THEN 'missing clock-out'
+
+          WHEN a.time_in IS NULL
+            THEN 'missed schedule'
+
+          ELSE COALESCE(a.status, 'present')
+        END
+
+      ELSE a.status
+    END AS status
+
+  FROM attendance a
+
+  JOIN users u
+    ON a.user_id = u.employee_id
+
+  LEFT JOIN attendance_corrections latest_correction
+    ON latest_correction.id = (
+      SELECT c.id
+      FROM attendance_corrections c
+      WHERE c.schedule_id = a.schedule_id
+      ORDER BY c.id DESC
+      LIMIT 1
+    )
+
+  ORDER BY
+    a.date DESC,
+    a.time_in DESC
+
+  LIMIT 500
+`;
   
   db.query(sql, (err, results) => {
     if (err) return res.status(500).json({ success: false, message: 'Failed to fetch recent attendance records.' });
@@ -9882,14 +9905,38 @@ app.get('/api/appointments/booked-slots', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid date filter.' });
   }
   try {
-    const [rows] = await db.promise().query(
-      `SELECT DATE_FORMAT(visit_date, '%Y-%m-%d') AS visit_date,
-              TIME_FORMAT(visit_time, '%H:%i') AS visit_time
-       FROM visitor_requests WHERE status = 'APPROVED'
-         AND visit_date >= ? AND (? IS NULL OR visit_date = ?)`,
-      [getPHTime().date, date || null, date || null]
-    );
-    res.json(rows);
+    const today = getPHTime().date;
+
+const sql = `
+  SELECT
+    DATE_FORMAT(
+      visit_date,
+      '%Y-%m-%d'
+    ) AS visit_date,
+
+    TIME_FORMAT(
+      visit_time,
+      '%H:%i'
+    ) AS visit_time
+
+  FROM visitor_requests
+
+  WHERE status = 'APPROVED'
+    AND visit_date >= ?
+
+  ${date ? 'AND visit_date = ?' : ''}
+`;
+
+const params = date
+  ? [today, date]
+  : [today];
+
+const [rows] = await db.promise().query(
+  sql,
+  params
+);
+
+res.json(rows);
   } catch (error) {
     console.error('Public slots fetch error:', error);
     res.status(500).json({ success: false, message: 'Unable to load booked time slots.' });

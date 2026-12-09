@@ -51,14 +51,20 @@ const EmergencyAlertBanner = () => {
   useEffect(() => {
     if (!userId) return;
 
+    let pending = false;
+    const controller = new AbortController();
     const fetchActiveAlerts = async () => {
+      if (pending || controller.signal.aborted) return;
+      pending = true;
       try {
         const token = localStorage.getItem('auth_token');
         const res = await axios.get(`${API_BASE}/emergency-alerts/active`, {
+          signal: controller.signal,
           params: { userId },
           headers: { Authorization: `Bearer ${token}` }
         });
 
+        if (controller.signal.aborted) return;
         const allAlerts = res.data || [];
         
         // Display only UNREAD alerts broadcasted within the LAST 24 HOURS
@@ -80,13 +86,13 @@ const EmergencyAlertBanner = () => {
           sessionStorage.setItem('heard_alerts', JSON.stringify(updatedHeard));
         }
       } catch (err) {
-        console.error('Failed to fetch active alerts', err);
-      }
+        if (!controller.signal.aborted) console.error('Failed to fetch active alerts', err);
+      } finally { pending = false; }
     };
 
     fetchActiveAlerts();
     const interval = setInterval(fetchActiveAlerts, 5000);
-    return () => clearInterval(interval);
+    return () => { clearInterval(interval); controller.abort(); };
   }, [userId]);
 
   const handleDismiss = async (alertId) => {

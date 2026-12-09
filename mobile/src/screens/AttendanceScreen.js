@@ -82,7 +82,7 @@ export default function AttendanceScreen() {
     <ScrollView contentContainerStyle={{padding:16,flexGrow:1,width:'100%',maxWidth:720,alignSelf:'center'}}>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#0D9488', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: '#0F766E', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('in')}
         disabled={loading}
       >
@@ -90,7 +90,7 @@ export default function AttendanceScreen() {
       </TouchableOpacity>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#B91C1C', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: '#0F766E', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('out')}
         disabled={loading}
       >

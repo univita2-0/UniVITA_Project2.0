@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/NotificationsScreen.js
 import React, { useState, useCallback, useContext } from 'react';
 import {
@@ -149,7 +149,7 @@ const c155DescribeAttendanceEvent = notification => {
 export default function NotificationsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = getStyles(colors, isLight, layout);
@@ -597,4 +597,4 @@ const getStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobil
     marginTop: 8,
     textAlign: 'center'
   }
-}, layout, 'NotificationsScreen'));
+}, layout, 'NotificationsScreen', colors, isLight));

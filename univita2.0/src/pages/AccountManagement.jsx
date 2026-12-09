@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TableSkeleton, LoadError } from '../components/WorkspaceLoading';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import axios from 'axios';
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import { toast } from 'react-toastify';
@@ -112,6 +113,8 @@ const AccountManagement = () => {
   // ----------------------------------------------------------
   const [accounts, setAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const accountRead = useRef(null);
   const [busyId, setBusyId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [personnelType, setPersonnelType] = useState('all');
@@ -142,31 +145,31 @@ const AccountManagement = () => {
   // ----------------------------------------------------------
   // API: account directory
   // ----------------------------------------------------------
-  const loadAccounts = useCallback(async () => {
-    setLoading(true);
+  const loadAccounts = useCallback(async (quiet = false) => {
+    if (quiet === true && accountRead.current) return;
+    accountRead.current?.abort();
+    const controller = new AbortController(); accountRead.current = controller;
+    if (quiet !== true) setLoading(true);
 
     try {
       const response = await axios.get(
         `${API_BASE}/accounts`,
-        getAuthHeaders()
+        {...getAuthHeaders(), signal: controller.signal}
       );
-
+      if (controller.signal.aborted) return;
       if (!Array.isArray(response.data)) {
         throw new Error('Invalid account directory response');
       }
 
+      setLoadError('');
       setAccounts(response.data.filter(record => (
         !['archived', 'deleted'].includes(String(record.status || '').trim().toLowerCase()) &&
         !['archived', 'deleted'].includes(String(record.account_status || '').trim().toLowerCase())
       )));
     } catch (error) {
-      toast.error(
-        error.response?.data?.message ||
-        error.message ||
-        'Unable to load accounts'
-      );
+      if (!controller.signal.aborted) setLoadError('Unable to load accounts.');
     } finally {
-      setLoading(false);
+      if (accountRead.current === controller) { accountRead.current = null; if (!controller.signal.aborted) setLoading(false); }
     }
   }, []);
 
@@ -175,19 +178,16 @@ const AccountManagement = () => {
   // ----------------------------------------------------------
   useEffect(() => {
     if (isAuthorized) loadAccounts();
+    return () => { accountRead.current?.abort(); accountRead.current = null; };
   }, [isAuthorized, loadAccounts]);
 
   useEffect(() => {
     if (!isAuthorized) return undefined;
-    const refresh = window.setInterval(() => {
-      axios.get(`${API_BASE}/accounts`, getAuthHeaders()).then(response => {
-        if (Array.isArray(response.data)) {
-          setAccounts(response.data.filter(item => !['archived', 'deleted'].includes(item.account_status)));
-        }
-      }).catch(() => {});
-    }, 30000);
-    return () => window.clearInterval(refresh);
-  }, [isAuthorized]);
+    const tick = () => { if (document.visibilityState !== 'hidden') loadAccounts(true); };
+    const refresh = window.setInterval(tick, 30000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearInterval(refresh); document.removeEventListener('visibilitychange', tick); };
+  }, [isAuthorized, loadAccounts]);
 
   useEffect(() => {
     if (!isAdmin || typeof WebSocket === 'undefined') return undefined;
@@ -533,10 +533,8 @@ const AccountManagement = () => {
 
             <tbody>
               {loading ? (
-                <tr>
-                  <td colSpan={5} className="ac4-empty">Loading accounts…</td>
-                </tr>
-              ) : displayedAccounts.length === 0 ? (
+                <TableSkeleton columns={5} label="Loading accounts" />
+              ) : loadError ? <tr><td colSpan={5}><LoadError message={loadError} onRetry={loadAccounts}/></td></tr> : displayedAccounts.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="ac4-empty">No matching accounts.</td>
                 </tr>

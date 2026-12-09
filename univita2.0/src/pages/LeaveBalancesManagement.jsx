@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -371,10 +372,7 @@ const LeaveBalancesManagement = () => {
           </div>
 
           {loading ? (
-            <div className="lbm-loading">
-              <RefreshCw size={20} className="spin-icon" />
-              <span>Loading employees…</span>
-            </div>
+            <LoadingPanel label="Loading leave balances"/>
           ) : overviewError ? (<div className="lbm-empty" role="alert"><AlertCircle size={24}/><p>{overviewError}</p><button className="lbm-btn-outline" onClick={()=>loadEmployees()}>Retry</button></div>) : filteredEmployees.length === 0 ? (
             <div className="lbm-empty">
               <AlertCircle size={32} className="text-muted" style={{ marginBottom: '0.5rem' }} />

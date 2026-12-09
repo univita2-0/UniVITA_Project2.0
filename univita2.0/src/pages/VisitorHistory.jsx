@@ -1,3 +1,4 @@
+import { TableSkeleton } from '../components/WorkspaceLoading';
 // src/pages/VisitorHistory.jsx
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
@@ -223,7 +224,7 @@ const VisitorHistory = () => {
             </thead>
             <tbody>
               {loading ? (
-                 <tr><td colSpan="6" className="vh-empty-state">Loading tracking data...</td></tr>
+                 <TableSkeleton columns={6} label="Loading tracking records"/>
               ) : currentData.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="vh-empty-state">

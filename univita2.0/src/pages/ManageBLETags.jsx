@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import { LoadingPanel } from '../components/WorkspaceLoading';
+import React, { useState, lazy, Suspense } from 'react';
 import { Bluetooth, RadioTower } from 'lucide-react';
-import BLETagsPanel from './BLETagsPanel';
-import ManageScanners from './ManageScanners';
+
+
 import './HardwareManagement.css';
 
+const BLETagsPanel = lazy(() => import('./BLETagsPanel'));
+const ManageScanners = lazy(() => import('./ManageScanners'));
 const ManageBLETags = ({initialTab="tags"}) => {
   const [activeTab, setActiveTab] = useState(initialTab === 'scanners' ? 'scanners' : 'tags');
 
@@ -58,7 +61,7 @@ const ManageBLETags = ({initialTab="tags"}) => {
         aria-labelledby="uv-hardware-tab-tags"
         hidden={activeTab !== 'tags'}
       >
-        {activeTab === 'tags' && <BLETagsPanel />}
+        {activeTab === 'tags' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><BLETagsPanel /></Suspense>}
       </div>
       <div
         id="uv-hardware-panel-scanners"
@@ -66,7 +69,7 @@ const ManageBLETags = ({initialTab="tags"}) => {
         aria-labelledby="uv-hardware-tab-scanners"
         hidden={activeTab !== 'scanners'}
       >
-        {activeTab === 'scanners' && <ManageScanners />}
+        {activeTab === 'scanners' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><ManageScanners /></Suspense>}
       </div>
     </section>
   );

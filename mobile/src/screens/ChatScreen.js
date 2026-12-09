@@ -1,3 +1,4 @@
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/ChatScreen.js
 import React, { useState, useEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import {
@@ -34,12 +35,14 @@ export default function ChatScreen({ onClose }) {
   const themeContext = useContext(ThemeContext) || {};
   const isDark = themeContext.isDark || false;
   
-  const colors = isDark 
+  const baseColors = isDark 
     ? (themeColors?.dark || { background: '#020817', surface: '#0F172A', primary: '#0D9488', textPrimary: '#FFFFFF', textSecondary: '#94A3B8', border: '#1E293B', iconBg: '#1E293B', buttonBg: '#0D9488', buttonText: '#FFFFFF', danger: '#EF4444', overlay: 'rgba(0,0,0,0.5)' })
     : (themeColors?.light || { background: '#F8FAFC', surface: '#FFFFFF', primary: '#0D9488', textPrimary: '#0F172A', textSecondary: '#64748B', border: '#E2E8F0', iconBg: '#F1F5F9', buttonBg: '#0F172A', buttonText: '#FFFFFF', danger: '#EF4444', overlay: 'rgba(0,0,0,0.5)' });
 
   const isLight = !isDark;
-  const styles = useMemo(() => getDynamicStyles(colors, isLight), [colors, isLight]);
+  const colors = mobilePalette(baseColors,isLight);
+  const layout = useMobileLayout();
+  const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
 
   const safeTopPadding = Platform.OS === 'android' ? (StatusBar.currentHeight || 20) : Math.max(insets.top, 20);
 
@@ -491,7 +494,7 @@ export default function ChatScreen({ onClose }) {
               style={styles.messageList}
               contentContainerStyle={{ padding: 16, paddingBottom: 20 }}
               onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-              ListEmptyComponent={historyLoading ? <Text style={styles.helperText}>Loading messages…</Text> : <Text style={styles.helperText}>No messages yet. Start the conversation.</Text>}
+              ListEmptyComponent={historyLoading ? <Text style={styles.helperText}>Loading messages…</Text> : <Text style={styles.helperText}>No messages yet.</Text>}
             />
 
             <View style={styles.inputArea}>
@@ -577,7 +580,7 @@ export default function ChatScreen({ onClose }) {
   );
 }
 
-const getDynamicStyles = (colors, isLight) => StyleSheet.create({
+const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobileStyles({
   container: { flex: 1, backgroundColor: colors.background },
   
   chatHeaderBar: { 
@@ -655,4 +658,4 @@ const getDynamicStyles = (colors, isLight) => StyleSheet.create({
   createBtn: { backgroundColor: '#0D9488', paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
   disabledButton: { opacity: 0.55 },
   createBtnText: { fontFamily: 'Inter_18pt-Bold', color: '#FFFFFF', fontSize: 14 }
-});
+}, layout, 'ChatScreen', colors, isLight));

@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { phDate } from './MobileLayout';
 // src/screens/ScheduleScreen.js
 import React, { useState, useEffect, useCallback, useContext } from 'react';
@@ -43,7 +43,7 @@ export default function ScheduleScreen() {
   const insets = useSafeAreaInsets();
   
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   
   const layout = useMobileLayout();
@@ -191,7 +191,7 @@ export default function ScheduleScreen() {
   };
 
   const openDayModal = (dayName, dateStr, daySchedulesList) => {
-    setActiveDayTitle(`${dayName.toUpperCase()} (${dateStr})`);
+    setActiveDayTitle(`${dayName} (${dateStr})`);
     setActiveDaySchedules(daySchedulesList);
     setModalVisible(true);
   };
@@ -246,7 +246,7 @@ export default function ScheduleScreen() {
           <TouchableOpacity onPress={() => { setCurrentDate(new Date(phDate()+"T12:00:00Z")); setSelectedDay(null); }} accessibilityRole="button" style={{ alignSelf: 'flex-end', marginBottom: 14, paddingVertical: 6, paddingHorizontal: 10 }}>
             <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.primary }}>Current week</Text>
           </TouchableOpacity>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6,paddingBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{padding:12,minHeight:48,borderRadius:8,borderWidth:1,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</ScrollView>
+          <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{flexGrow:1,flexBasis:layout.narrow?56:Math.max(34,Math.floor((Math.min(layout.width,layout.maxContent)-2*layout.gutter-42)/8)),paddingHorizontal:6,minHeight:44,borderRadius:6,borderWidth:1,alignItems:'center',justifyContent:'center',backgroundColor:selectedDay===(i===0?null:i-1)?(isLight?'#E6F3F1':'#163C3B'):colors.surface,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</View>
           {/* Daily Cards */}
           {weekDays.map((dayName, index) => {
             if (selectedDay!==null && index!==selectedDay) return null;
@@ -264,7 +264,7 @@ export default function ScheduleScreen() {
             return (
               <View key={dayName} style={[styles.dayCard, targetDateStr === getPHDateString() && { borderColor: colors.primary, borderWidth: 1.5 }]}>
                 <View style={styles.dayHeader}>
-                  <Text style={styles.dayName}>{dayName.toUpperCase()}</Text>
+                  <Text style={styles.dayName}>{dayName}</Text>
                   <Text style={styles.dayDate}>{targetDate.getUTCDate()}</Text>
                 </View>
                 <View style={[styles.dayContent, !primarySchedule && { paddingVertical: 12 }]}>
@@ -273,20 +273,20 @@ export default function ScheduleScreen() {
                   ) : primarySchedule ? (
                     <View style={styles.scheduleItem}>
                       <View style={styles.courseHeader}>
-                        <BookOpen size={16} color={colors.primary} />
+                        
                         <Text style={styles.courseText}>{primarySchedule.course} 
                           {primarySchedule.program_name ? ` (${primarySchedule.program_name})` : ''}
                         </Text>
                       </View>
                       <View style={styles.detailsGrid}>
                         <View style={styles.infoRow}>
-                          <Clock size={14} color={isLight ? "#64748B" : colors.textSecondary} />
+                          
                           <Text style={styles.infoText}>
                             {formatTo12H(primarySchedule.start_time)} – {formatTo12H(primarySchedule.end_time)}
                           </Text>
                         </View>
                         <View style={styles.infoRow}>
-                          <MapPin size={14} color={isLight ? "#64748B" : colors.textSecondary} />
+                          
                           <Text style={styles.infoText}>{primarySchedule.place || 'Main Campus'}</Text>
                         </View>
                       </View>
@@ -294,7 +294,7 @@ export default function ScheduleScreen() {
                         <Text style={[styles.statusText, { color: badge.color }]}>{badge.label}</Text>
                       </View>
 
-                      <TouchableOpacity accessibilityRole="button" style={styles.seeMoreButton} onPress={()=>openDayModal(dayName,targetDateStr,daySchedules)}><Text style={styles.seeMoreText}>View shift details</Text></TouchableOpacity>
+                      <TouchableOpacity accessibilityRole="button" style={styles.seeMoreButton} onPress={()=>openDayModal(dayName,targetDateStr,daySchedules)}><Text style={styles.seeMoreText}>View details</Text></TouchableOpacity>
                       {daySchedules.slice(1).map((shift, index) => {
                         const shiftBadge = getStatusBadge(evaluateScheduleStatus(shift, targetDateStr));
                         return <View key={String(shift.id || index)} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginTop: 6, gap: 6 }}>
@@ -305,7 +305,7 @@ export default function ScheduleScreen() {
                       })}
                     </View>
                   ) : (
-                    <Text style={styles.noSchedule}>No classes scheduled</Text>
+                    <Text style={styles.noSchedule}>No assigned shifts</Text>
                   )}
                 </View>
               </View>
@@ -331,20 +331,20 @@ export default function ScheduleScreen() {
                   return (
                     <View key={item.id || idx} style={styles.modalScheduleItem}>
                       <View style={styles.courseHeader}>
-                        <BookOpen size={16} color={colors.primary} />
+                        
                         <Text style={styles.courseText}>{item.course}
                           {item.program_name ? ` (${item.program_name})` : ''}
                         </Text>
                       </View>
                       <View style={styles.detailsGrid}>
                         <View style={styles.infoRow}>
-                          <Clock size={14} color={isLight ? "#64748B" : colors.textSecondary} />
+                          
                           <Text style={styles.infoText}>
                             {formatTo12H(item.start_time)} – {formatTo12H(item.end_time)}
                           </Text>
                         </View>
                         <View style={styles.infoRow}>
-                          <MapPin size={14} color={isLight ? "#64748B" : colors.textSecondary} />
+                          
                           <Text style={styles.infoText}>{item.place || 'Main Campus'}</Text>
                         </View>
                       </View>
@@ -507,4 +507,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
     color: '#FFFFFF',
     fontSize: 14,
   },
-}, layout, 'ScheduleScreen'));
+}, layout, 'ScheduleScreen', colors, isLight));

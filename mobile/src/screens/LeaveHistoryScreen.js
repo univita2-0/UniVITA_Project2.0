@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/LeaveHistoryScreen.js
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, FlatList, TouchableOpacity, ActivityIndicator, StatusBar, Modal, RefreshControl, TextInput, Alert } from 'react-native';
@@ -95,7 +95,7 @@ const ITEMS_PER_PAGE = 10;
 export default function LeaveHistoryScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -728,4 +728,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   },
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   modalTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: isLight ? '#0F172A' : colors.textPrimary },
-}, layout, 'LeaveHistoryScreen'));
+}, layout, 'LeaveHistoryScreen', colors, isLight));

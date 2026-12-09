@@ -14,6 +14,7 @@ export default function useBLEPositions() {
   const [visitorMeta, setVisitorMeta] = useState({});
   const wsRef = useRef(null);
   const reconnectTimeoutRef = useRef(null);
+  const snapshotRef = useRef(null);
 
   const processVisitorData = useCallback((data) => {
     if (!Array.isArray(data)) return;
@@ -63,14 +64,17 @@ export default function useBLEPositions() {
 
   // Initial Load via HTTP
   const fetchInitialPositions = useCallback(async () => {
+    snapshotRef.current?.abort();
+    const controller = new AbortController(); snapshotRef.current = controller;
+    const timer = setTimeout(() => controller.abort(), 30000);
     try {
-      const res = await fetch(`${API_BASE}/positions`, getAuthHeaders());
+      const res = await fetch(`${API_BASE}/positions`, {...getAuthHeaders(), signal:controller.signal});
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      processVisitorData(data);
+      if (!controller.signal.aborted) processVisitorData(data);
     } catch (err) {
-      console.error('Initial BLE fetch error:', err);
-    }
+      if (!controller.signal.aborted) console.error('Initial BLE fetch error:', err);
+    } finally { clearTimeout(timer); }
   }, [processVisitorData]);
 
   useEffect(() => {
@@ -96,6 +100,7 @@ const wsUrl = `${wsProtocol}//${apiUrl.host}/ws?token=${encodeURIComponent(token
 
       ws.onmessage = (event) => {
         try {
+          if (disposed || wsRef.current !== ws) return;
           const message = JSON.parse(event.data);
           if (message.type === 'location_update') {
             // Update coordinates and metadata separately, with no nested state setter.
@@ -190,6 +195,7 @@ const wsUrl = `${wsProtocol}//${apiUrl.host}/ws?token=${encodeURIComponent(token
 
     return () => {
       disposed = true;
+      snapshotRef.current?.abort();
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;

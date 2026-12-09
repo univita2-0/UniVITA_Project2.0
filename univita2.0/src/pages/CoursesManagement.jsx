@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
@@ -252,7 +253,7 @@ const CoursesManagement = () => {
 
         {/* Content Area */}
         {loading ? (
-          <div className="cm-loading">Loading courses...</div>
+          <LoadingPanel label="Loading courses"/>
         ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load courses. <button onClick={loadCourses}>Retry</button></div>) : filteredCourses.length === 0 ? (
           <div className="cm-empty">
             <h3>No courses found</h3>

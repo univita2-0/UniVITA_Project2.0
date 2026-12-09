@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { TableSkeleton, LoadError } from '../components/WorkspaceLoading';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { Plus, Search, RefreshCw, Eye, X, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -202,6 +203,8 @@ const EmployeeManagement = () => {
   const [formBaseline, setFormBaseline] = useState('');
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const requestRef = useRef(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('active');
   const [directory, setDirectory] = useState('all');
@@ -218,19 +221,22 @@ const EmployeeManagement = () => {
   const [separationNotes, setSeparationNotes] = useState('');
 
   const load = useCallback(async () => {
-    setLoading(true);
+    requestRef.current?.abort();
+    const controller = new AbortController(); requestRef.current = controller;
+    setLoading(true); setLoadError('');
     try {
-      const result = await axios.get(`${API_BASE}/employees`, auth());
+      const result = await axios.get(`${API_BASE}/employees`, {...auth(), signal: controller.signal});
+      if (controller.signal.aborted) return;
       if (!Array.isArray(result.data)) throw new Error('Invalid employee directory response');
       setEmployees(result.data.filter(record => (
         !['archived', 'deleted'].includes(String(record.status || '').trim().toLowerCase()) &&
         !['archived', 'deleted'].includes(String(record.account_status || '').trim().toLowerCase())
       )));
     } catch (error) {
-      toast.error(error.response?.data?.message || error.message || 'Unable to load employee information');
-    } finally { setLoading(false); }
+      if (!controller.signal.aborted) setLoadError('Unable to load employees.');
+    } finally { if (!controller.signal.aborted) setLoading(false); }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return () => requestRef.current?.abort(); }, [load]);
   useEffect(() => { setPage(1); }, [search, filter, directory]);
 
   const shown = useMemo(() => employees.filter(emp => {
@@ -527,8 +533,8 @@ const EmployeeManagement = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} className="em4-empty">Loading employee records…</td></tr>
-              ) : items.length === 0 ? (
+                <TableSkeleton columns={6} label="Loading employees" />
+              ) : loadError ? <tr><td colSpan={6}><LoadError message={loadError} onRetry={load}/></td></tr> : items.length === 0 ? (
                 <tr><td colSpan={6} className="em4-empty">No matching employee records.</td></tr>
               ) : (
                 items.map(emp => (

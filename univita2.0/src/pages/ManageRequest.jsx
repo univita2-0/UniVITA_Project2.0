@@ -1,3 +1,4 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -58,6 +59,8 @@ const ManageRequest = () => {
   const [historyData, setHistoryData] = useState([]);
   const [historySearch, setHistorySearch] = useState('');
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError,setHistoryError] = useState('');
+  const [pendingError,setPendingError] = useState('');
   const [activeHistoryTab, setActiveHistoryTab] = useState('pending');
   const [visitDateFilter, setVisitDateFilter] = useState('');
   const [visitTypeFilter, setVisitTypeFilter] = useState('all');
@@ -95,28 +98,30 @@ const ManageRequest = () => {
   useEffect(() => { setHistoryPage(1); }, [historySearch, activeHistoryTab, visitDateFilter, visitTypeFilter]);
 
   const fetchHistory = useCallback(async () => {
-    setLoadingHistory(true);
+    setLoadingHistory(true); setHistoryError('');
     try {
       const res = await axios.get(`${API_BASE}/appointments/history`, getAuthHeaders());
-      const sorted = res.data.sort((a, b) => new Date(b.visit_date) - new Date(a.visit_date));
+      if (!Array.isArray(res.data)) throw new Error('Invalid appointment history');
+      const sorted = [...res.data].sort((a, b) => new Date(b.visit_date) - new Date(a.visit_date));
       setHistoryData(sorted);
     } catch (err) {
       console.error(err);
-      toast.error('Failed to load request history.');
+      setHistoryError('Unable to load appointment history.');
     } finally {
       setLoadingHistory(false);
     }
   }, []);
 
   const fetchPending = useCallback(async () => {
-    setLoadingPending(true);
+    setLoadingPending(true); setPendingError('');
     try {
       const res = await axios.get(`${API_BASE}/appointments/pending`, getAuthHeaders());
-      const sorted = (res.data || []).sort((a, b) => new Date(b.visit_date) - new Date(a.visit_date));
+      if (!Array.isArray(res.data)) throw new Error('Invalid pending appointments');
+      const sorted = [...res.data].sort((a, b) => new Date(b.visit_date) - new Date(a.visit_date));
       setPendingData(sorted);
     } catch (err) {
       console.error(err);
-      toast.error('Failed to load pending requests');
+      setPendingError('Unable to load pending appointments.');
     } finally {
       setLoadingPending(false);
     }
@@ -385,10 +390,10 @@ const ManageRequest = () => {
       </header>
 
       <section className="vm-metric-grid" aria-label="Visitor request summary">
-        <div className="vm-metric"><div className="vm-metric-top"><span>Total Appointments</span></div><strong>{totalRequests}</strong><small>Pending and processed</small></div>
-        <div className="vm-metric"><div className="vm-metric-top"><span>Pending Review</span></div><strong>{pendingData.length}</strong><small>Awaiting decision</small></div>
-        <div className="vm-metric"><div className="vm-metric-top"><span>Approved</span></div><strong>{approvedCount}</strong><small>Accepted appointments</small></div>
-        <div className="vm-metric"><div className="vm-metric-top"><span>Rejected</span></div><strong>{rejectedCount}</strong><small>Declined or cancelled</small></div>
+        <div className="vm-metric"><div className="vm-metric-top"><span>Total Appointments</span></div><strong>{loadingHistory || loadingPending || historyError || pendingError ? '—' : totalRequests}</strong><small>Pending and processed</small></div>
+        <div className="vm-metric"><div className="vm-metric-top"><span>Pending Review</span></div><strong>{loadingHistory || loadingPending || historyError || pendingError ? '—' : pendingData.length}</strong><small>Awaiting decision</small></div>
+        <div className="vm-metric"><div className="vm-metric-top"><span>Approved</span></div><strong>{loadingHistory || loadingPending || historyError || pendingError ? '—' : approvedCount}</strong><small>Accepted appointments</small></div>
+        <div className="vm-metric"><div className="vm-metric-top"><span>Rejected</span></div><strong>{loadingHistory || loadingPending || historyError || pendingError ? '—' : rejectedCount}</strong><small>Declined or cancelled</small></div>
       </section>
 
 
@@ -408,12 +413,12 @@ const ManageRequest = () => {
               <button type="button" key={id} aria-pressed={activeHistoryTab === id}
                 className={`uv-status-tab ${activeHistoryTab === id ? 'is-active' : ''}`}
                 onClick={() => setActiveHistoryTab(id)}>
-                {label}<span className="uv-tab-count">{count}</span>
+                {label}<span className="uv-tab-count">{loadingHistory || loadingPending || historyError || pendingError ? '—' : count}</span>
               </button>
             ))}
           </div>
           <div className="uv-toolbar-actions">
-            <span className="uv-record-count" aria-live="polite">{filteredHistory.length} records</span>
+            <span className="uv-record-count" aria-live="polite">{loadingHistory || loadingPending ? 'Loading…' : historyError || pendingError ? 'Unavailable' : `${filteredHistory.length} records`}</span>
             <button type="button" className="uv-control-btn" onClick={() => { fetchHistory(); fetchPending(); }} disabled={loadingHistory || loadingPending}>
               <RefreshCw size={14} aria-hidden="true" /> Refresh
             </button>
@@ -444,8 +449,8 @@ const ManageRequest = () => {
 
       <div className="vm-card">
         {(loadingHistory || loadingPending) ? (
-          <div className="vm-loading">Loading appointments...</div>
-        ) : filteredHistory.length === 0 ? (
+          <LoadingPanel label="Loading appointments"/>
+        ) : historyError || pendingError ? <LoadError message={historyError || pendingError} onRetry={()=>{fetchHistory();fetchPending();}}/> : filteredHistory.length === 0 ? (
           <div className="vm-empty">No appointments found.</div>
         ) : (
           <>

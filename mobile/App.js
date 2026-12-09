@@ -1,6 +1,6 @@
 // App.js
 import React, { useEffect, useState, useRef, useContext, Suspense, useCallback  } from 'react';
-import { View, Text, StyleSheet, Animated, TouchableOpacity, Platform, Modal, ActivityIndicator, StatusBar, Alert, AppState, DeviceEventEmitter } from 'react-native';
+import { View, Text, StyleSheet, Animated, TouchableOpacity, Platform, Modal, ActivityIndicator, StatusBar, Alert, AppState, DeviceEventEmitter, useWindowDimensions } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -197,7 +197,10 @@ function ProfileStack() {
   );
 }
 
+function MessagesTabPlaceholder() { return <View style={{flex:1}}/>; }
+
 function MainTabs() {
+  const {fontScale}=useWindowDimensions();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(0, insets.bottom);
   const { isDark } = useContext(ThemeContext);
@@ -205,7 +208,6 @@ function MainTabs() {
   const isLight = !isDark;
 
   const [isChatVisible, setIsChatVisible] = useState(false);
-  const [activeTabName, setActiveTabName] = useState('Home');
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [localRefresh, setLocalRefresh] = useState(0);
   const appStateRef = useRef(AppState.currentState);
@@ -255,20 +257,15 @@ function MainTabs() {
   return (
     <View style={{ flex: 1 }}>
       <Tab.Navigator
-        screenListeners={{ state: (event) => {
-          const current = event.data?.state;
-          const route = current?.routes?.[current.index];
-          if (route?.name) setActiveTabName(route.name);
-        } }}
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.textPrimary,
+          tabBarActiveTintColor: isLight ? '#0F766E' : '#5EEAD4',
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
             // Make room for the system gesture area while lifting labels above it.
-            height: 68 + bottomInset,
-            paddingBottom: bottomInset + 8,
-            paddingTop: 8,
+            height: 58 + bottomInset + Math.max(0,Math.min(24,(fontScale-1)*16)),
+            paddingBottom: bottomInset + 5,
+            paddingTop: 5,
             backgroundColor: colors.surface,
             borderTopWidth: 1,
             borderTopColor: colors.border,
@@ -277,29 +274,19 @@ function MainTabs() {
           },
           tabBarHideOnKeyboard: true,
           tabBarItemStyle: { paddingVertical: 2 },
-          tabBarLabelStyle: { fontFamily: 'Inter_18pt-Medium', fontSize: 11, marginTop: 3 },
+          tabBarLabelStyle: { fontFamily: 'Inter_18pt-Medium', fontSize: 11, marginTop: 1 },
         }}
       >
         <Tab.Screen name="Home" component={HomeScreen} options={{ tabBarIcon: ({ color }) => <Home size={22} color={color} /> }} />
         <Tab.Screen name="Calendar" component={CalendarScreen} options={{ tabBarIcon: ({ color }) => <Calendar size={22} color={color} /> }} />
         <Tab.Screen name="Schedule" component={ScheduleScreen} options={{ tabBarIcon: ({ color }) => <Clock size={22} color={color} /> }} />
         <Tab.Screen name="ProfileTab" component={ProfileStack} options={{ title: 'Profile', tabBarIcon: ({ color }) => <User size={22} color={color} /> }} />
+        <Tab.Screen name="MessagesAction" component={MessagesTabPlaceholder}
+          listeners={{tabPress: e => {e.preventDefault();setIsChatVisible(true);}}}
+          options={{title:'Chat', tabBarAccessibilityLabel:'Open messages', tabBarIcon:({color})=><MessageCircle size={20} color={color}/>,tabBarBadge:unreadChatCount>0?(unreadChatCount>99?'99+':unreadChatCount):undefined,tabBarBadgeStyle:{backgroundColor:'#0F766E',color:'#FFFFFF',fontSize:10}}}/>
       </Tab.Navigator>
 
-      {activeTabName !== 'ProfileTab' && <TouchableOpacity
-        style={[styles.globalFab, { bottom: 82 + bottomInset, backgroundColor: isLight ? '#0F172A' : colors.primary }]}
-        onPress={() => setIsChatVisible(true)}
-        activeOpacity={0.85}
-      >
-        <MessageCircle size={26} color="#FFFFFF" />
-        {unreadChatCount > 0 && (
-          <View style={[styles.fabBadge, { borderColor: isLight ? '#0F172A' : colors.primary }]}>
-            <Text style={styles.fabBadgeText}>{unreadChatCount > 99 ? '99+' : unreadChatCount}</Text>
-          </View>
-        )}
-      </TouchableOpacity>}
-
-      <Modal visible={isChatVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setIsChatVisible(false)}>
+      <Modal visible={isChatVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => {setIsChatVisible(false);setLocalRefresh(v=>v+1);}}>
         <Suspense
           fallback={
             <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background }}>
@@ -307,7 +294,7 @@ function MainTabs() {
             </View>
           }
         >
-          <ChatScreen onClose={() => setIsChatVisible(false)} />
+          <ChatScreen onClose={() => {setIsChatVisible(false);setLocalRefresh(v=>v+1);}} />
         </Suspense>
       </Modal>
     </View>

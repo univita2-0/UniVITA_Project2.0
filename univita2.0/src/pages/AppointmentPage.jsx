@@ -1,7 +1,7 @@
 // src/pages/AppointmentPage.jsx
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { Mail, Phone, MapPin, Clock, Calendar, User, Award, Users, Plus, Trash2, ShieldCheck, X, Stethoscope, GraduationCap, Building2, Check, ArrowRight, Briefcase, FileText, Upload, Camera, BookOpen, DollarSign, Menu, AlertCircle, Download, ChevronLeft, ChevronRight, Sparkles, ExternalLink, Search } from 'lucide-react';
+import { Mail, Phone, MapPin, Clock, User, Award, Users, Plus, Trash2, ShieldCheck, X, Stethoscope, GraduationCap, Building2, Check, ArrowRight, FileText, Upload, Camera, Menu, AlertCircle, Download, Sparkles, ExternalLink, Search } from 'lucide-react';
 import { API_BASE } from '../api';
 import './AppointmentPage.css';
 
@@ -222,11 +222,25 @@ function ResourceNotice({ status, loading, error, onRetry }) {
   if (status === 'ready') return null;
   return <div className={`ap-resource-notice ${status === 'error' ? 'is-error' : ''}`} role={status === 'error' ? 'alert' : 'status'}>{status === 'error' ? <AlertCircle size={16}/> : <span className="ap-loading-dot" aria-hidden="true"/>}<span>{status === 'error' ? error : loading}</span>{status === 'error' && <button type="button" onClick={onRetry}>Try again</button>}</div>;
 }
+function LoadingCards({ kind, count }) {
+  return <div className={`ap-loading-cards ap-loading-${kind}`} aria-hidden="true">
+    {Array.from({length: count}, (_, i) => <div key={i} className="ap-loading-card">
+      {kind === 'facilities' && <div className="ap-skeleton-block ap-skeleton-photo"/>}
+      <div className="ap-loading-card-lines"><i className="ap-skeleton-block ap-skeleton-short"/><i className="ap-skeleton-block ap-skeleton-title"/><i className="ap-skeleton-block"/><i className="ap-skeleton-block ap-skeleton-medium"/>{kind === 'programs' && <i className="ap-skeleton-block ap-skeleton-action"/>}</div>
+    </div>)}
+  </div>;
+}
+function SubmitLabel({ busy, children }) {
+  return busy ? <span className="ap-submit-progress" role="status"><span className="ap-inline-spinner" aria-hidden="true"/>Submitting…</span> : children;
+}
 const FacilityImage = React.memo(function FacilityImage({ src, alt, className }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return <div className="ap-facility-placeholder"><Camera size={30} aria-hidden="true"/><span>{src ? 'Photo temporarily unavailable' : 'No photo available'}</span></div>;
-  return <img src={src} alt={alt} className={className} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  const [result, setResult] = useState({ src: null, status: 'loading' });
+  const status = result.src === src ? result.status : 'loading';
+  if (!src || status === 'error') return <div className="ap-facility-placeholder"><Camera size={24} aria-hidden="true"/><span>{src ? 'Photo temporarily unavailable' : 'No photo available'}</span></div>;
+  return <div className={`ap-image-frame ${status === 'ready' ? 'is-ready' : 'is-loading'}`} aria-busy={status !== 'ready'}>
+    {status !== 'ready' && <span className="ap-image-placeholder ap-skeleton-block" aria-hidden="true"/>}
+    <img key={src} src={src} alt={alt} className={className} loading="lazy" decoding="async" onLoad={() => setResult({src,status:'ready'})} onError={() => setResult({src,status:'error'})}/>
+  </div>;
 });
 
 const AppointmentPage = ({ onAdminLogin }) => {
@@ -235,6 +249,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
   useEffect(() => { const title = document.title; const meta = document.querySelector('meta[name=description]'); const original = meta?.content; return () => { document.title = title; if (meta) meta.content = original || ''; }; }, []);
 
   const landing = usePublicResource('/public/landing-content', isLanding, true, 60000);
+  const initialContentLoading = landing.status === 'loading' && !landing.data;
   const courseCategories = useMemo(() => sortCourseModules(landing.data?.courses_catalog ?? DEFAULT_COURSES), [landing.data]);
   const facilities = useMemo(() => (landing.data?.facilities_gallery ?? DEFAULT_FACILITIES).filter(f => f && typeof f.name === 'string').map(f => {
     const images = Array.isArray(f.images) ? f.images.map(resolveMediaUrl).filter(Boolean) : [];
@@ -269,7 +284,6 @@ const AppointmentPage = ({ onAdminLogin }) => {
     return () => { window.removeEventListener('scroll', onScroll); if (frame) cancelAnimationFrame(frame); observer?.disconnect(); };
   }, [activePage]);
 
-  const [currentCourseIndex, setCurrentCourseIndex] = useState(0);
   const [selectedCourseModal, setSelectedCourseModal] = useState(null);
 
   const [selectedFacility, setSelectedFacility] = useState(null);
@@ -389,10 +403,6 @@ const AppointmentPage = ({ onAdminLogin }) => {
     }
   };
 
-  useEffect(() => {
-    setCurrentCourseIndex(i => Math.min(i, Math.max(0, courseCategories.length - 1)));
-  }, [courseCategories.length]);
-
   const filteredJobs = useMemo(() => {
     const query = jobSearchTerm.trim().toLowerCase();
     return jobs.filter(job => {
@@ -458,16 +468,6 @@ const AppointmentPage = ({ onAdminLogin }) => {
     });
     return () => cancelAnimationFrame(frame);
   }, [activePage]);
-
-  const nextCourse = () => {
-    if (courseCategories.length === 0) return;
-    setCurrentCourseIndex(prev => (prev + 1) % courseCategories.length);
-  };
-
-  const prevCourse = () => {
-    if (courseCategories.length === 0) return;
-    setCurrentCourseIndex(prev => (prev - 1 + courseCategories.length) % courseCategories.length);
-  };
 
   const addVisitorRow = () => {
     if (additionalVisitors.length >= 5) {
@@ -821,7 +821,6 @@ const AppointmentPage = ({ onAdminLogin }) => {
     }
   };
 
-  const activeCourse = courseCategories[currentCourseIndex] || courseCategories[0] || null;
   const applyRequiresPrc = jobRequiresPrc(selectedJob);
 
   const dialogOpen = Boolean(selectedCourseModal || selectedFacility || showAppointmentModal || showApplyModal || showJobDetailsModal || visitConfirmation || applicationConfirmation || mobileMenuOpen);
@@ -865,6 +864,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
   useEffect(() => { if (bookingError || applicationError) { const error = rootRef.current?.querySelector('.ap-form-error'); error?.focus(); } }, [bookingError,applicationError]);
   return (
     <div className="ap-landing" ref={rootRef}>
+      {landing.status === 'loading' && <div className="ap-public-loading-track" role="status" aria-label="Loading website content"><span/></div>}
       <a className="ap-skip-link" href="#ap-main-content" onClick={e => { e.preventDefault(); document.getElementById('ap-main-content')?.focus(); }}>Skip to main content</a>
       {/* MODERN FLOATING HEADER */}
       <header className="ap-header">
@@ -916,7 +916,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
           <div className="ap-header-actions">
             <div className="ap-header-actions-desktop">
-              <button className="btn-ap-nav-primary" onClick={() => openBooking()}>Book Visit</button>
+              <button className="btn-ap-nav-primary" onClick={() => openBooking()}>Book Appointment</button>
               <button className="btn-ap-nav-icon" onClick={onAdminLogin} title="Admin Portal" aria-label="Admin Portal">
                 <User size={18} />
               </button>
@@ -948,7 +948,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
             </div>
             <div className="ap-nav-divider"></div>
             <div className="ap-nav-actions-mobile">
-              <button className="btn-ap-primary-mobile" onClick={() => { openBooking(); setMobileMenuOpen(false); }}>Book Visit</button>
+              <button className="btn-ap-primary-mobile" onClick={() => { openBooking(); setMobileMenuOpen(false); }}>Book Appointment</button>
               <button className="btn-ap-outline-mobile" onClick={onAdminLogin} title="Admin Portal">
                 <User size={18} /> Admin Portal
               </button>
@@ -982,6 +982,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       Learn More <ArrowRight size={20} />
                     </button>
                   </div>
+                  {landing.status !== 'ready' && <div className="ap-hero-resource"><ResourceNotice status={landing.status} loading="Loading website content…" error="Published content is unavailable. Reference information is shown." onRetry={landing.retry}/></div>}
                 </div>
 
                 <div className="ap-hero-visual">
@@ -1041,68 +1042,33 @@ const AppointmentPage = ({ onAdminLogin }) => {
             </section>
 
             {/* COURSES DIRECTORY */}
-            <section id="courses" className="ap-section ap-bg-gray">
-              <div className="ap-container">
-                <div className="ap-section-header">
-                  <span className="ap-tag">Educational Programs</span>
-                  <h2>Clinical Education & Certification</h2>
-                  <p>Explore accredited clinical certifications, life support programs, and continuing professional development modules.</p>
+            <section id="courses" className="ap-section ap-bg-gray ap-program-directory" aria-labelledby="ap-program-title">
+              <div className="ap-program-container">
+                <div className="ap-program-heading">
+                  <div>
+                    <span className="ap-program-eyebrow">Educational programs</span>
+                    <h2 id="ap-program-title">Clinical Education &amp; Certification</h2>
+                    <p>Explore training programs and continuing professional development.</p>
+                  </div>
+                  {landing.status === 'ready' && <span className="ap-program-count">{courseCategories.length} {courseCategories.length === 1 ? 'program' : 'programs'}</span>}
                 </div>
-
-                <ResourceNotice status={landing.status} loading="Loading published programs…" error="Published information could not be refreshed. Reference information is shown." onRetry={landing.retry}/>
-                <div className="ap-course-track-tabs" role="group" aria-label="Training programs">
+                <ResourceNotice status={landing.status} loading="Loading published programs…" error="Published programs could not be refreshed. Reference information is shown." onRetry={landing.retry}/>
+                {initialContentLoading ? <LoadingCards kind="programs" count={4}/> : <div className="ap-program-grid">
                   {courseCategories.map((category, index) => (
-                    <button key={index} type="button" aria-pressed={currentCourseIndex === index} className={`ap-course-track-tab ${currentCourseIndex === index ? 'active' : ''}`} onClick={() => setCurrentCourseIndex(index)}>{category.title}</button>
+                    <article className="ap-program-card" key={`${category.title}-${index}`}>
+                      <div className="ap-program-meta">
+                        {typeof category.badge === 'string' && category.badge.trim() && <span>{category.badge}</span>}
+                        <span className="ap-program-module-count">{category.courses.length} {category.courses.length === 1 ? 'module' : 'modules'}</span>
+                      </div>
+                      <h3>{category.title}</h3>
+                      <p className="ap-program-summary">{safeText(category.subtitle, safeText(category.description, ''))}</p>
+                      <div className="ap-program-actions">
+                        <button type="button" onClick={() => setSelectedCourseModal(category)} aria-label={`View course modules for ${category.title}`}>View course modules <ArrowRight size={15} aria-hidden="true"/></button>
+                      </div>
+                    </article>
                   ))}
-                </div>
-                {courseCategories.length > 0 && activeCourse && (
-                  <div className="ap-clean-showcase-wrap">
-                    <button className="ap-arrow-ctrl prev" onClick={prevCourse} aria-label="Previous Program">
-                      <ChevronLeft size={22} />
-                    </button>
-
-                    <div className="ap-clean-course-card">
-                      <div className="ap-clean-card-meta">
-                        <span className="ap-clean-card-badge">{activeCourse.badge || 'Training Program'}</span>
-                        <span className="ap-clean-card-count">{(activeCourse.courses || []).length} Courses / Modules</span>
-                      </div>
-
-                      <div className="ap-clean-card-body">
-                        <h3 className="ap-clean-card-title">{activeCourse.title}</h3>
-                        <p className="ap-clean-card-sub">{activeCourse.subtitle}</p>
-                        <p className="ap-clean-card-desc">{activeCourse.description}</p>
-                      </div>
-
-                      <div className="ap-clean-card-footer">
-                        <button
-                          type="button"
-                          className="btn-ap-clean-curriculum"
-                          onClick={() => setSelectedCourseModal(activeCourse)}
-                        >
-                          View Course Modules
-                        </button>
-                      </div>
-                    </div>
-
-                    <button className="ap-arrow-ctrl next" onClick={nextCourse} aria-label="Next Program">
-                      <ChevronRight size={22} />
-                    </button>
-                  </div>
-                )}
-
-                {landing.status === 'ready' && courseCategories.length === 0 && <p className="ap-content-empty">No training programs are currently published.</p>}
-                {courseCategories.length > 1 && (
-                  <div className="ap-carousel-dots">
-                    {courseCategories.map((_, idx) => (
-                      <button
-                        key={idx}
-                        className={`ap-dot ${idx === currentCourseIndex ? 'active' : ''}`}
-                        onClick={() => setCurrentCourseIndex(idx)}
-                        aria-label={`Program ${idx + 1}`} aria-pressed={idx === currentCourseIndex}
-                      />
-                    ))}
-                  </div>
-                )}
+                </div>}
+                {landing.status === 'ready' && courseCategories.length === 0 && <p className="ap-program-empty">No training programs are currently published.</p>}
               </div>
             </section>
 
@@ -1117,7 +1083,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
                 <ResourceNotice status={landing.status} loading="Loading facility information…" error="Facility information could not be loaded." onRetry={landing.retry}/>
                 {landing.status === 'ready' && facilities.length === 0 && <p className="ap-content-empty">No facilities are currently published.</p>}
-                <div className="ap-facilities-grid">
+                {initialContentLoading ? <LoadingCards kind="facilities" count={2}/> : <div className="ap-facilities-grid">
                   {facilities.map((fac, idx) => {
                     const hasImages = Array.isArray(fac.images) && fac.images.length > 0;
                     const thumbnailSrc = fac.thumbnail || (hasImages ? fac.images[0] : '');
@@ -1138,7 +1104,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       </div>
                     );
                   })}
-                </div>
+                </div>}
               </div>
             </section>
 
@@ -1187,7 +1153,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                 </div>
 
                 <ResourceNotice status={landing.status} loading="Loading contact details…" error="Published contact details could not be refreshed. Please confirm reference information before visiting." onRetry={landing.retry}/>
-                <div className="ap-modern-contact-grid">
+                {initialContentLoading ? <LoadingCards kind="contact" count={4}/> : <div className="ap-modern-contact-grid">
                   <div className="ap-modern-contact-card">
                     <div className="ap-card-icon-bubble"><MapPin size={20} /></div>
                     <h3 className="ap-card-contact-title">Campus Location</h3>
@@ -1248,81 +1214,72 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     </p>
                     <span className="ap-hours-subtext">Posted admissions hours · Philippine Time. Contact admissions to confirm holiday or special closures.</span>
                   </div>
-                </div>
+                </div>}
               </div>
             </section>
           </>
         )}
 
-        {/* CAREERS — compact public recruitment directory */}
+        {/* CAREERS — recruitment directory */}
         {activePage === 'careers' && (
-          <div className="ap-careers-redesign ap-careers-compact">
-            <section className="ap-careers-banner" aria-labelledby="ap-careers-title">
-              <div className="ap-container ap-careers-banner-grid">
-                <div className="ap-careers-banner-copy">
-                  <span className="ap-careers-kicker"><Briefcase size={15} aria-hidden="true"/> CAREERS AT HCT ACADEMY</span>
-                  <h1 id="ap-careers-title">Build your career at HCT Academy</h1>
-                  <p>Explore opportunities in healthcare education, clinical training, administration, and support services.</p>
-                </div>
-                <button type="button" className="ap-careers-explore" onClick={() => document.getElementById('ap-open-positions')?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start'})}>
-                  View open positions <ArrowRight size={17} aria-hidden="true"/>
-                </button>
+          <div className="ap-careers-directory">
+            <section className="ap-cd-intro" aria-labelledby="ap-careers-title">
+              <div className="ap-cd-container">
+                <h1 id="ap-careers-title">Careers at HCT Academy</h1>
+                <p>Explore open positions and apply for your next role.</p>
               </div>
             </section>
-
-            <section id="ap-open-positions" className="ap-careers-main-section" aria-labelledby="ap-open-positions-title">
-              <div className="ap-container">
-                <div className="ap-careers-section-heading">
-                  <div>
-                    <h2 id="ap-open-positions-title">Open Positions</h2>
-                    <p>Find a role that matches your skills and experience.</p>
-                  </div>
-                  <span className="ap-careers-count" role="status"><Briefcase size={16} aria-hidden="true"/>{jobsResource.status === 'ready' ? `${filteredJobs.length} ${filteredJobs.length === 1 ? 'position' : 'positions'}${filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}` : jobsResource.status === 'loading' ? 'Loading…' : 'Unavailable'}</span>
-                  <button type="button" className="ap-careers-clear" disabled={jobsResource.status === 'loading'} onClick={jobsResource.retry}>Refresh</button>
+            <section id="ap-open-positions" className="ap-cd-main" aria-labelledby="ap-open-positions-title">
+              <div className="ap-cd-container">
+                <div className="ap-cd-heading">
+                  <h2 id="ap-open-positions-title">Open positions</h2>
+                  <button type="button" className="ap-cd-text-button" disabled={jobsResource.status === 'loading'} onClick={jobsResource.retry}>Refresh</button>
                 </div>
-                <div className="ap-careers-toolbar">
-                  <label className="ap-careers-filter-label">
-                    <span>Search positions</span>
-                    <span className="ap-careers-search">
-                      <Search size={18} aria-hidden="true"/>
-                      <input aria-label="Search job postings" type="search" placeholder="Job title, skills, or location" value={jobSearchTerm} onChange={e => setJobSearchTerm(e.target.value)}/>
-                    </span>
+                <div className="ap-cd-filters">
+                  <label className="ap-cd-field">
+                    <span>Search</span>
+                    <span className="ap-cd-search"><Search size={17} aria-hidden="true"/><input type="search" placeholder="Job title, skills, or location" value={jobSearchTerm} onChange={e => setJobSearchTerm(e.target.value)}/></span>
                   </label>
-                  <label className="ap-careers-filter-label"><span>Department</span><select aria-label="Filter by department" value={jobDepartmentFilter} onChange={e => setJobDepartmentFilter(e.target.value)}>{uniqueDepartments.map(dept => <option key={dept} value={dept}>{dept}</option>)}</select></label>
-                  {(jobSearchTerm || jobDepartmentFilter !== 'All') && <button type="button" className="ap-careers-clear" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}
+                  <label className="ap-cd-field">
+                    <span>Department</span>
+                    <select value={jobDepartmentFilter} onChange={e => setJobDepartmentFilter(e.target.value)}>{uniqueDepartments.map(dept => <option key={dept} value={dept}>{dept === 'All' ? 'All departments' : dept}</option>)}</select>
+                  </label>
                 </div>
-                <div className="ap-careers-list">
-                  {jobsResource.status === 'loading' ? <div className="ap-job-skeleton" role="status"><span>Loading open positions…</span>{[1,2].map(i => <div className="ap-skeleton-card" key={i}><i/><i/><i/></div>)}</div> : jobsResource.status === 'error' ? <ResourceNotice status="error" error="Unable to load job postings. Please check your connection." onRetry={jobsResource.retry}/> : filteredJobs.length === 0 ? (
-                    <div className="ap-careers-no-results"><Briefcase size={28} aria-hidden="true"/><h3>{jobs.length ? 'No matching positions' : 'No open positions'}</h3><p>{jobs.length ? 'Try another search or department.' : 'There are no published openings at the moment.'}</p>{jobs.length > 0 && <button type="button" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}</div>
+                <div className="ap-cd-results">
+                  <span role="status">{jobsResource.status === 'ready' ? `${filteredJobs.length} ${filteredJobs.length === 1 ? 'position' : 'positions'}${filteredJobs.length !== jobs.length ? ` of ${jobs.length}` : ''}` : jobsResource.status === 'loading' ? 'Loading positions…' : 'Positions unavailable'}</span>
+                  {(jobSearchTerm || jobDepartmentFilter !== 'All') && <button type="button" className="ap-cd-text-button" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}
+                </div>
+                <div className="ap-cd-list" aria-busy={jobsResource.status === 'loading'}>
+                  {jobsResource.status === 'loading' ? (
+                    <div aria-hidden="true" className="ap-cd-skeleton">{[1,2,3].map(i => <div className="ap-cd-skeleton-row" key={i}><div><i/><i/></div><div><i/><i/></div></div>)}</div>
+                  ) : jobsResource.status === 'error' ? (
+                    <div className="ap-cd-empty" role="alert"><h3>Unable to load positions</h3><p>Check your connection and try again.</p><button type="button" className="ap-cd-secondary" onClick={jobsResource.retry}>Try again</button></div>
+                  ) : filteredJobs.length === 0 ? (
+                    <div className="ap-cd-empty"><h3>{jobs.length ? 'No matching positions' : 'No open positions'}</h3><p>{jobs.length ? 'Try another search or department.' : 'Check back for future openings.'}</p>{jobs.length > 0 && <button type="button" className="ap-cd-secondary" onClick={() => {setJobSearchTerm('');setJobDepartmentFilter('All');}}>Clear filters</button>}</div>
                   ) : filteredJobs.map(job => (
-                    <article key={job.id} className="ap-careers-position">
-                      <div className="ap-careers-position-content">
-                        <div className="ap-careers-position-top"><span className="ap-careers-department">{job.department || 'General'}</span></div>
+                    <article key={job.id} className="ap-cd-job">
+                      <div className="ap-cd-job-info">
+                        <p className="ap-cd-department">{job.department || 'General'}</p>
                         <h3>{job.title}</h3>
-                        <div className="ap-careers-position-meta">
-                          <span><Briefcase size={15} aria-hidden="true"/>{job.employment_type || 'Not specified'}</span>
-                          {(job.location_type || job.location) && <span><MapPin size={15} aria-hidden="true"/>{[job.location_type, job.location].filter(Boolean).join(' · ')}</span>}
-                          {jobRequiresPrc(job) && <span><ShieldCheck size={15} aria-hidden="true"/>PRC required</span>}
+                        <div className="ap-cd-meta">
+                          <span>{job.employment_type || 'Employment type not specified'}</span>
+                          {(job.location_type || job.location) && <span>{[job.location_type, job.location].filter(Boolean).join(' · ')}</span>}
+                          {jobRequiresPrc(job) && <span className="ap-cd-prc">PRC required</span>}
                         </div>
-                        {job.description && <p className="ap-careers-position-description">{job.description.length > 190 ? `${job.description.slice(0,190).trim()}…` : job.description}</p>}
-                        {job.requirements && <div className="ap-careers-qualification"><strong>Key qualifications</strong><span>{job.requirements.length > 125 ? `${job.requirements.slice(0,125).trim()}…` : job.requirements}</span></div>}
+                        {job.description && <p className="ap-cd-description">{job.description.length > 160 ? `${job.description.slice(0,160).trim()}…` : job.description}</p>}
                       </div>
-                      <div className="ap-careers-position-aside">
-                        <div className="ap-careers-salary"><small>Monthly salary</small><strong>{salaryText(job)}</strong></div>
-                        <div className="ap-careers-card-actions">
-                          <button type="button" className="ap-careers-details-btn" onClick={() => {setSelectedJobDetails(job);setShowJobDetailsModal(true);}}>View details</button>
-                          <button type="button" className="ap-careers-apply-btn" onClick={() => openApplyModal(job)}>Apply now <ArrowRight size={16} aria-hidden="true"/></button>
-                        </div>
+                      <div className="ap-cd-salary"><span>Monthly salary</span><strong>{salaryText(job)}</strong></div>
+                      <div className="ap-cd-actions">
+                        <button type="button" className="ap-cd-secondary" aria-label={`View details for ${job.title}`} onClick={() => {setSelectedJobDetails(job);setShowJobDetailsModal(true);}}>View details</button>
+                        <button type="button" className="ap-cd-primary" aria-label={`Apply for ${job.title}`} onClick={() => openApplyModal(job)}>Apply</button>
                       </div>
                     </article>
                   ))}
                 </div>
-                <section className="ap-careers-process" aria-labelledby="ap-careers-process-title">
-                  <div className="ap-careers-process-heading"><h2 id="ap-careers-process-title">Application Process</h2><p>What to expect after applying.</p></div>
-                  <ol className="ap-careers-process-grid">
-                    {[['01','Submit application','Complete the form and attach your resume.'],['02','HR screening','HR reviews your qualifications.'],['03','Interview','Shortlisted candidates are contacted.'],['04','Hiring decision','HR records the application outcome.']].map(([number,title,desc]) => <li className="ap-careers-process-item" key={number}><span aria-hidden="true">{number}</span><div><strong>{title}</strong><p>{desc}</p></div></li>)}
-                  </ol>
-                  <p className="ap-careers-process-note"><AlertCircle size={16} aria-hidden="true"/> Submission does not guarantee an interview or job offer. Please keep your contact information accurate.</p>
+                <section className="ap-cd-process" aria-labelledby="ap-careers-process-title">
+                  <h2 id="ap-careers-process-title">Application process</h2>
+                  <ol><li>Submit your application and resume</li><li>HR review</li><li>Interview if shortlisted</li><li>Hiring decision</li></ol>
+                  <p>Submitting an application does not guarantee an interview or job offer.</p>
                 </section>
               </div>
             </section>
@@ -1355,8 +1312,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
           </div>
           <div className="ap-footer-contact">
             <h3>Connect With Us</h3>
-            <p><Mail size={15} /> {contactInfo.email_admissions || 'Email not listed'}</p>
-            <p><Phone size={15} /> {contactInfo.phone_secondary || 'Phone not listed'}</p>
+            {initialContentLoading ? <div className="ap-footer-loading" role="status" aria-label="Loading contact details"><i className="ap-skeleton-block"/><i className="ap-skeleton-block ap-skeleton-medium"/></div> : <>
+              <p><Mail size={15} /> {contactInfo.email_admissions || 'Email not listed'}</p>
+              <p><Phone size={15} /> {contactInfo.phone_secondary || 'Phone not listed'}</p>
+              {landing.status === 'error' && <small className="ap-footer-reference">Reference contact information</small>}
+            </>}
           </div>
         </div>
         <div className="ap-footer-bottom">
@@ -1370,35 +1330,27 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* COURSE SUB-COURSES MODAL */}
       {selectedCourseModal && (
         <div className="ap-modal-overlay" onClick={() => setSelectedCourseModal(null)}>
-          <div className="ap-modal-content" role="dialog" aria-modal="true" aria-label="Course modules" tabIndex={-1} onClick={e => e.stopPropagation()}>
+          <div className="ap-modal-content ap-program-dialog" role="dialog" aria-modal="true" aria-labelledby="ap-program-dialog-title" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header">
               <div>
-                <h2>{selectedCourseModal.title}</h2>
-                <span className="ap-modal-badge">{selectedCourseModal.badge || 'Course Modules'}</span>
+                {typeof selectedCourseModal.badge === 'string' && selectedCourseModal.badge.trim() && <p className="ap-program-dialog-badge">{selectedCourseModal.badge}</p>}
+                <h2 id="ap-program-dialog-title">{selectedCourseModal.title}</h2>
               </div>
-              <button className="ap-btn-close" onClick={() => setSelectedCourseModal(null)} aria-label="Close modal">
-                <X size={20} />
-              </button>
+              <button type="button" className="ap-btn-close" onClick={() => setSelectedCourseModal(null)} aria-label="Close course details"><X size={18} aria-hidden="true"/></button>
             </div>
-            <p className="ap-time-modal-subtitle">{selectedCourseModal.description}</p>
-
-            <div className="ap-modal-section-title">Course Modules:</div>
-            <div className="ap-subcourses-list">
-              {(selectedCourseModal.courses || []).map((course, i) => (
-                <div key={i} className="ap-subcourse-item">
-                  <div className="ap-subcourse-item-left">
-                    <BookOpen size={16} className="ap-subcourse-icon" />
-                    <span>{course}</span>
-                  </div>
-
-                </div>
-              ))}
+            <div className="ap-program-dialog-body">
+              {typeof selectedCourseModal.subtitle === 'string' && selectedCourseModal.subtitle.trim() && <p className="ap-program-dialog-subtitle">{selectedCourseModal.subtitle}</p>}
+              {typeof selectedCourseModal.description === 'string' && selectedCourseModal.description.trim() && selectedCourseModal.description !== selectedCourseModal.subtitle && <p className="ap-program-dialog-description">{selectedCourseModal.description}</p>}
+              <div className="ap-program-dialog-list-heading"><h3>Course modules</h3><span>{(selectedCourseModal.courses || []).length}</span></div>
+              {(selectedCourseModal.courses || []).length > 0 ? (
+                <ul className="ap-program-dialog-list">
+                  {(selectedCourseModal.courses || []).map((course, i) => <li key={i}>{course}</li>)}
+                </ul>
+              ) : <p className="ap-program-empty">No modules are currently listed.</p>}
             </div>
-            <div className="ap-modal-footer" style={{ marginTop: '2rem' }}>
-              <button type="button" className="btn-ap-primary" onClick={() => { setSelectedCourseModal(null); openBooking(); }}>
-                Inquire & Book Visit
-              </button>
+            <div className="ap-modal-footer">
               <button type="button" className="btn-ap-cancel" onClick={() => setSelectedCourseModal(null)}>Close</button>
+              
             </div>
           </div>
         </div>
@@ -1649,7 +1601,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
               <div className="ap-modal-footer">
                 <button type="button" className="btn-ap-cancel" onClick={closeBooking} disabled={isSubmitting}>Cancel</button>
                 <button type="submit" className="btn-ap-primary" disabled={isSubmitting || csvReading || showTimeDropdown || !slotReady || !timeSet.has(formData.time)}>
-                  {isSubmitting ? 'Submitting Request...' : 'Submit Visit Request'}
+                  <SubmitLabel busy={isSubmitting}>Submit Visit Request</SubmitLabel>
                 </button>
               </div>
             </form>
@@ -1660,16 +1612,16 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* JOB DETAILS MODAL - FORMAL DESIGN */}
       {showJobDetailsModal && selectedJobDetails && (
         <div className="ap-modal-overlay" onClick={() => setShowJobDetailsModal(false)}>
-          <div className="ap-job-modal-content" role="dialog" aria-modal="true" aria-label="Job details" tabIndex={-1} onClick={e => e.stopPropagation()}>
+          <div className="ap-job-modal-content ap-career-dialog" role="dialog" aria-modal="true" aria-labelledby="ap-job-detail-title" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-job-modal-header-formal">
               <div className="ap-job-header-text">
-                <h2>{selectedJobDetails.title}</h2>
+                <h2 id="ap-job-detail-title">{selectedJobDetails.title}</h2>
                 <div className="ap-job-meta-light">
-                  <span><Building2 size={15} /> {selectedJobDetails.department || 'General'}</span>
-                  <span><Clock size={15} /> {selectedJobDetails.employment_type}</span>
+                  <span>{selectedJobDetails.department || 'General'}</span>
+                  <span>{selectedJobDetails.employment_type || 'Not specified'}</span>
                   {jobRequiresPrc(selectedJobDetails) && (
                     <span className="ap-job-prc-badge">
-                      <ShieldCheck size={15} /> PRC Required
+                      PRC required
                     </span>
                   )}
                 </div>
@@ -1682,19 +1634,18 @@ const AppointmentPage = ({ onAdminLogin }) => {
             <div className="ap-job-modal-body">
               <div className="ap-job-stats-grid">
                 <div className="ap-stat-box">
-                  <span className="ap-stat-label">Work Arrangement</span>
-                  <span className="ap-stat-val"><MapPin size={16} /> {selectedJobDetails.location_type || 'Not specified'}</span>
+                  <span className="ap-stat-label">Work arrangement</span>
+                  <span className="ap-stat-val">{selectedJobDetails.location_type || 'Not specified'}</span>
                 </div>
                 {selectedJobDetails.location && (
                   <div className="ap-stat-box">
-                    <span className="ap-stat-label">Campus</span>
-                    <span className="ap-stat-val"><Building2 size={16} /> {selectedJobDetails.location}</span>
+                    <span className="ap-stat-label">Location</span>
+                    <span className="ap-stat-val">{selectedJobDetails.location}</span>
                   </div>
                 )}
                 <div className="ap-stat-box">
-                  <span className="ap-stat-label">Monthly Salary</span>
+                  <span className="ap-stat-label">Monthly salary</span>
                   <span className="ap-stat-val">
-                    <DollarSign size={16} />
                     {salaryText(selectedJobDetails)}
                   </span>
                 </div>
@@ -1702,21 +1653,20 @@ const AppointmentPage = ({ onAdminLogin }) => {
 
               {jobRequiresPrc(selectedJobDetails) && (
                 <div className="ap-job-prc-inline-notice">
-                  <ShieldCheck size={18} />
                   <span>
-                    <strong>Notice:</strong> This position requires a valid PRC License. You will be asked to provide your PRC License Number during the application process.
+                    A valid PRC license is required. Provide your license number when applying.
                   </span>
                 </div>
               )}
 
               <div className="ap-job-section">
-                <h4>Role Description</h4>
-                <p>{selectedJobDetails.description}</p>
+                <h3>Job description</h3>
+                <p>{selectedJobDetails.description || 'Not specified'}</p>
               </div>
 
               {selectedJobDetails.requirements && (
                 <div className="ap-job-section">
-                  <h4>Requirements & Qualifications</h4>
+                  <h3>Qualifications</h3>
                   <p>{selectedJobDetails.requirements}</p>
                 </div>
               )}
@@ -1725,7 +1675,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
             <div className="ap-job-modal-footer">
               <button type="button" className="btn-ap-cancel" onClick={() => setShowJobDetailsModal(false)}>Close</button>
               <button type="button" className="btn-ap-primary" onClick={() => { setShowJobDetailsModal(false); openApplyModal(selectedJobDetails); }}>
-                <FileText size={16} /> Apply for this Position
+                Apply
               </button>
             </div>
           </div>
@@ -1735,11 +1685,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
       {/* JOB APPLICATION FORM MODAL - TOR REMOVED */}
       {showApplyModal && selectedJob && (
         <div className="ap-modal-overlay" onClick={closeApplication}>
-          <div className="ap-modal-content" role="dialog" aria-modal="true" aria-label="Job application" tabIndex={-1} onClick={e => e.stopPropagation()}>
+          <div className="ap-modal-content ap-career-dialog ap-career-application" role="dialog" aria-modal="true" aria-labelledby="ap-job-application-title" tabIndex={-1} onClick={e => e.stopPropagation()}>
             <div className="ap-modal-header">
               <div>
-                <h2>Apply: {selectedJob.title}</h2>
-                <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.85rem', color: '#64748B' }}>Please fill out the form below.</p>
+                <h2 id="ap-job-application-title">Job application</h2>
+                <p className="ap-cd-application-position">{selectedJob.title}</p>
               </div>
               <button className="ap-btn-close" onClick={closeApplication} disabled={submittingApplication} aria-label="Close modal">
                 <X size={20} />
@@ -1749,25 +1699,25 @@ const AppointmentPage = ({ onAdminLogin }) => {
             <form onSubmit={submitApplication} className="ap-form" aria-busy={submittingApplication}>
               <fieldset className="ap-form-fields" disabled={submittingApplication}>
               <div className="ap-form-group">
-                <label htmlFor="ap-application-full_name">Full Name <span className="text-danger">*</span></label>
+                <label htmlFor="ap-application-full_name">Full name <span className="text-danger">*</span></label>
                 <input type="text" autoComplete="name" id="ap-application-full_name" name="full_name" value={applicationForm.full_name} onChange={handleApplicationChange} placeholder="e.g. Maria Santos" required />
               </div>
 
               <div className="ap-form-row">
                 <div className="ap-form-group">
-                  <label htmlFor="ap-application-email">Email Address <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-application-email">Email address <span className="text-danger">*</span></label>
                   <input type="email" autoComplete="email" id="ap-application-email" name="email" value={applicationForm.email} onChange={handleApplicationChange} placeholder="e.g. maria@email.com" required />
                 </div>
                 <div className="ap-form-group">
-                  <label htmlFor="ap-application-phone">Phone Number <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-application-phone">Phone number <span className="text-danger">*</span></label>
                   <input type="tel" autoComplete="tel" id="ap-application-phone" name="phone" value={applicationForm.phone} onChange={handleApplicationChange} placeholder="e.g. +63 912 345 6789" required />
                 </div>
               </div>
 
-              {/* PRC License Number — only when the job requires it */}
+              {/* PRC license number — only when the job requires it */}
               {applyRequiresPrc && (
                 <div className="ap-form-group">
-                  <label htmlFor="ap-application-prc_license_no">PRC License Number <span className="text-danger">*</span></label>
+                  <label htmlFor="ap-application-prc_license_no">PRC license number <span className="text-danger">*</span></label>
                   <input
                     type="text"
                     id="ap-application-prc_license_no" name="prc_license_no"
@@ -1776,44 +1726,39 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     placeholder="e.g. 0012345"
                     required={applyRequiresPrc}
                   />
-                  <span className="ap-input-hint" style={{ color: '#0F766E', fontWeight: 500 }}>
-                    This position requires a valid PRC License.
-                  </span>
+
                 </div>
               )}
 
               <div className="ap-form-group">
-                <label htmlFor="ap-application-cover">Cover Letter (Optional)</label>
-                <textarea id="ap-application-cover" name="cover_letter" rows="3" value={applicationForm.cover_letter} onChange={handleApplicationChange} placeholder="Introduce yourself and your clinical or instructional experience..." />
+                <label htmlFor="ap-application-cover">Cover letter (optional)</label>
+                <textarea id="ap-application-cover" name="cover_letter" rows="3" value={applicationForm.cover_letter} onChange={handleApplicationChange} placeholder="Briefly describe your relevant experience." />
               </div>
 
               <div className="ap-form-group">
-                <label htmlFor="resume-upload">Resume / CV <span className="text-danger">*</span></label>
+                <label htmlFor="resume-upload">Resume (PDF) <span className="text-danger">*</span></label>
                 <div className="ap-file-upload-box">
                   <input type="file" id="resume-upload" ref={resumeInputRef} accept=".pdf,application/pdf" onChange={handleResumeChange} className="ap-file-input-hidden" aria-label="Upload PDF resume" />
                   <label htmlFor="resume-upload" className="ap-file-upload-label">
-                    <div className="ap-file-icon">
-                      <Upload size={24} />
-                    </div>
                     <div className="ap-file-text">
                       {resumeReading ? <span>Checking PDF…</span> : applicationForm.resume ? (
-                        <span className="ap-file-name-success"><Check size={16} /> {applicationForm.resume.name}</span>
+                        <span className="ap-file-name-success">{applicationForm.resume.name}</span>
                       ) : (
-                        <span><span className="text-accent font-semibold">Click to attach file</span> from your device</span>
+                        <span className="ap-cd-attach">Choose PDF</span>
                       )}
                     </div>
-                    <span className="ap-input-hint">Maximum size: 5 MB. PDF only.</span>
+                    <span className="ap-input-hint">PDF only · Up to 5 MB</span>
                   </label>
                 </div>
                {applicationForm.resume && <button type="button" className="ap-remove-resume" onClick={() => {resumeGeneration.current++; setApplicationForm(prev=>({...prev,resume:null})); if(resumeInputRef.current) resumeInputRef.current.value='';}}>Remove attachment</button>}
               </div>
 
-              <label className="ap-applicant-consent"><input type="checkbox" checked={privacyAccepted} onChange={e => setPrivacyAccepted(e.target.checked)} required /> I have read the <a href="/privacy" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>privacy and data handling policy</a> and understand that my application will be reviewed by HCT Academy HR.</label>
+              <label className="ap-applicant-consent"><input type="checkbox" checked={privacyAccepted} onChange={e => setPrivacyAccepted(e.target.checked)} required /><span>I have read the <a href="/privacy" target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>privacy and data handling policy</a> and understand that my application will be reviewed by HCT Academy HR.</span></label>
               </fieldset>
               <div className="ap-modal-footer">
                 <button type="button" className="btn-ap-cancel" onClick={closeApplication} disabled={submittingApplication}>Cancel</button>
                 <button type="submit" className="btn-ap-primary" disabled={submittingApplication || resumeReading}>
-                  {submittingApplication ? 'Submitting Application...' : 'Submit Application'}
+                  <SubmitLabel busy={submittingApplication}>Submit application</SubmitLabel>
                 </button>
               </div>
             </form>

@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { AlertTriangle, Eye, RefreshCw, ShieldCheck } from 'lucide-react';
@@ -120,7 +121,7 @@ const IncidentReports = () => {
       <div className="ir-panel ir-records">
         <div className="ir-records-top"><h3>Recorded Events</h3><span>{lastLoaded ? `Last refreshed: ${phTime(lastLoaded)}` : 'Not loaded'}</span></div>
         {error ? <div role="alert" className="ir-error"><AlertTriangle size={16}/>{error}</div>
-          : loading ? <p className="ir-empty">Loading report…</p>
+          : loading ? <LoadingPanel label="Loading report"/>
           : records.length === 0 ? <p className="ir-empty">No records for this date.</p>
           : <div className="ir-table-scroll"><table><thead><tr><th>Date / Time</th><th>Person</th><th>Event Category</th><th>Classification</th><th>Action</th></tr></thead><tbody>
             {records.map(item => <tr key={item.key}>

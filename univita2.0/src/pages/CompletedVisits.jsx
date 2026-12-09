@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/CompletedVisits.jsx
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
@@ -173,7 +174,7 @@ const CompletedVisits = () => {
       </div>
 
       {loading ? (
-        <div className="cv-loading-state">Loading visit records...</div>
+        <LoadingPanel label="Loading visit records"/>
       ) : fetchError ? (
         <div className="cv-empty-state" role="alert"><p>Unable to load visit records: {fetchError}</p></div>
       ) : filteredVisitors.length === 0 ? (

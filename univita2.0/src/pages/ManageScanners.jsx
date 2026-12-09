@@ -1,3 +1,4 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -26,6 +27,7 @@ const ManageScanners = () => {
   const [detail,setDetail]=useState(null);
   const [loading, setLoading] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
+  const [scannerError, setScannerError] = useState('');
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
@@ -42,13 +44,14 @@ const ManageScanners = () => {
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
 
   const fetchScanners = async () => {
-    setInitialLoad(true);
+    setInitialLoad(true); setScannerError('');
     try {
       const res = await axios.get(`${API_BASE}/scanners`, getAuthHeaders());
-      const sorted = (res.data || []).sort((a, b) => b.id - a.id);
+      if (!Array.isArray(res.data)) throw new Error('Invalid scanner response');
+      const sorted = [...res.data].sort((a, b) => b.id - a.id);
       setScanners(sorted);
     } catch (err) {
-      toast.error('Failed to load room scanners data.');
+      setScannerError('Unable to load scanners.');
     } finally {
       setInitialLoad(false);
     }
@@ -178,8 +181,8 @@ const ManageScanners = () => {
 
       <div className="expert-card">
         {initialLoad ? (
-          <div className="expert-loading">Loading room scanners...</div>
-        ) : filteredScanners.length === 0 ? (
+          <LoadingPanel label="Loading scanners"/>
+        ) : scannerError ? <LoadError message={scannerError} onRetry={fetchScanners}/> : filteredScanners.length === 0 ? (
           <div className="expert-empty">
             
             <p>No Room Scanners Found</p>

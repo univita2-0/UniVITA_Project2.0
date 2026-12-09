@@ -1,7 +1,7 @@
 // src/pages/SharedCalendar.jsx
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import SchedulingTimeInput from '../components/SchedulingTimeInput';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './SharedCalendar.css';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import axios from 'axios';
@@ -26,6 +26,7 @@ const SharedCalendar = () => {
   const [mode,setMode] = useState('month');
   const [loadError,setLoadError] = useState('');
   const [loading,setLoading] = useState(true);
+  const calendarRequest = useRef(null);
   const [saving,setSaving] = useState(false);
   const [baseline,setBaseline] = useState(null);
   const closeEvent = async () => {
@@ -87,19 +88,25 @@ const SharedCalendar = () => {
     { id: `ph-${year}-11`, title: "Rizal Day", date: `${year}-12-30`, type: 'Holiday', description: 'Regular Holiday' },
   ];
 
+  const calendarYear = currentDate.getFullYear();
   const loadAllData = useCallback(async () => {
+    calendarRequest.current?.abort();
+    const controller = new AbortController(); calendarRequest.current = controller;
     setLoading(true); setLoadError('');
     try {
-      const res = await axios.get(`${API_BASE}/events`, getAuthHeaders());
-      const phHolidays = getPHHolidays(currentDate.getFullYear());
+      const res = await axios.get(`${API_BASE}/events`, {...getAuthHeaders(),signal:controller.signal});
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(res.data)) throw new Error('Invalid calendar response');
+      const phHolidays = getPHHolidays(calendarYear);
       setEvents([...res.data, ...phHolidays]);
     } catch (err) {
+      if (controller.signal.aborted) return;
       console.error("Sync Error:", err);
       setLoadError('Unable to load calendar.'); toast.error('Unable to load calendar.');
-    } finally {setLoading(false);}
-  }, [currentDate]);
+    } finally {if (!controller.signal.aborted) setLoading(false);}
+  }, [calendarYear]);
 
-  useEffect(() => { loadAllData(); }, [loadAllData]);
+  useEffect(() => { loadAllData(); return () => calendarRequest.current?.abort(); }, [loadAllData]);
 
   useEffect(()=>{if(showModal)setBaseline(newEvent);else setBaseline(null);},[showModal]);
   const handleSaveEvent = async () => {

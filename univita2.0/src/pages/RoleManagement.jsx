@@ -1,3 +1,4 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -44,6 +45,7 @@ const RoleManagement = () => {
   // Directory, filter, and pagination state
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [roleLoadError,setRoleLoadError] = useState('');
   const [updating, setUpdating] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -78,9 +80,11 @@ const RoleManagement = () => {
 
   // API: retrieve accounts and pending-role personnel
   const fetchUsers = async () => {
+    setLoading(true);setRoleLoadError('');
     try {
       const res = await axios.get(`${API_BASE}/accounts`, getAuthHeaders());
-      const accountRows = Array.isArray(res.data) ? res.data : [];
+      if (!Array.isArray(res.data)) throw new Error('Invalid account response');
+      const accountRows = res.data;
       // Keep pending-role accounts visible so an Admin can finish provisioning.
       // Deactivated accounts remain visible; archived/deleted accounts are hidden.
       setUsers(accountRows.filter(record => (
@@ -89,7 +93,7 @@ const RoleManagement = () => {
       )));
     } catch (err) {
       console.error('Failed to fetch users', err);
-      toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to load users');
+      setRoleLoadError('Unable to load role assignments.');
     } finally {
       setLoading(false);
     }
@@ -168,11 +172,10 @@ const RoleManagement = () => {
   if (!['admin','hr_admin'].includes(currentUserRole)) return null;
   if (loading) {
     return (
-      <div className="expert-loading">
-        Loading users and access privileges...
-      </div>
+      <LoadingPanel label="Loading roles"/>
     );
   }
+  if (roleLoadError) return <LoadError message={roleLoadError} onRetry={fetchUsers}/>;
 
   return (
     <div className="expert-container uv-admin-roles">

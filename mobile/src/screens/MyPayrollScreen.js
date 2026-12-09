@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { mobilePeriod, mobileMoney, paymentLabel } from './MobileLayout';
 // src/screens/MyPayrollScreen.js
 import React, { useState, useEffect, useCallback, useContext, useMemo } from 'react';
@@ -32,7 +32,7 @@ export default function MyPayrollScreen({ navigation }) {
     return s.toLowerCase();
   };
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -451,4 +451,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   netPayHighlight: { backgroundColor: isLight ? '#0F172A' : colors.iconBg, borderRadius: 24, padding: 24, alignItems: 'center', marginTop: 8, marginBottom: 16 },
   netPayHighlightLabel: { fontFamily: 'Inter_18pt-Regular', fontSize: 13, color: isLight ? '#94A3B8' : colors.textSecondary, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8, includeFontPadding: false },
   netPayHighlightValue: { fontFamily: 'Inter_18pt-Medium', fontSize: 36, color: isLight ? '#FFFFFF' : colors.textPrimary, letterSpacing: -1, includeFontPadding: false, lineHeight: 40 },
-}, layout, 'MyPayrollScreen'));
+}, layout, 'MyPayrollScreen', colors, isLight));

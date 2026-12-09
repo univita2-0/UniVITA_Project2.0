@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -292,7 +293,7 @@ const filteredAlertHistory = useMemo(() => {
     fetchSuspiciousRef.current = async (date) => {
       try {
         const res = await axios.get(`${API_BASE}/location-tracking/suspicious?date=${date}`, getAuthHeaders());
-        setSuspiciousEvents(Array.isArray(res.data) ? res.data : []);
+        if (date === selectedDateRef.current) setSuspiciousEvents(Array.isArray(res.data) ? res.data : []);
       } catch (err) {
         console.warn('Suspicious refetch failed:', err?.message);
       }
@@ -1030,7 +1031,7 @@ const filteredAlertHistory = useMemo(() => {
     </div>
   </div>
   <div className="lt-history-count">{historyLoading || historyError ? '—' : `${filteredAlertHistory.length} ${filteredAlertHistory.length === 1 ? 'record' : 'records'}`}</div>
-  {historyLoading ? <div className="lt-loading-state" aria-live="polite">Loading alert history…</div> : historyError ? <div className="lt-loading-state" role="alert">{historyError}</div> : <div className="lt-table-wrapper lt-history-scroll"><table className="lt-table lt-history-table"><thead><tr><th>Instructor</th><th>Category</th><th>Recorded At</th><th>Severity</th><th className="text-center">Action</th></tr></thead><tbody>{filteredAlertHistory.length ? filteredAlertHistory.map(alert => {const meta=getLocationAlertMeta(alert); return <tr key={alert.id}><td><div className="lt-emp-name">{alert.full_name || 'Unknown'}</div><div className="lt-emp-id">{alert.employee_id || '—'}</div></td><td>{meta.category}</td><td className="lt-time-text">{formatPHT(alert.created_at)}</td><td><span className={`lt-severity-badge ${meta.severity}`}>{severityLabel[meta.severity] || 'Information'}</span></td><td className="text-center"><button type="button" className="lt-btn-icon" onClick={() => setAlertDetail(alert)}>View</button></td></tr>;}) : <tr className="lt-empty-row"><td colSpan="5">No matching location alerts.</td></tr>}</tbody></table></div>}
+  {historyLoading ? <LoadingPanel label="Loading alert history"/> : historyError ? <div className="lt-loading-state" role="alert">{historyError}</div> : <div className="lt-table-wrapper lt-history-scroll"><table className="lt-table lt-history-table"><thead><tr><th>Instructor</th><th>Category</th><th>Recorded At</th><th>Severity</th><th className="text-center">Action</th></tr></thead><tbody>{filteredAlertHistory.length ? filteredAlertHistory.map(alert => {const meta=getLocationAlertMeta(alert); return <tr key={alert.id}><td><div className="lt-emp-name">{alert.full_name || 'Unknown'}</div><div className="lt-emp-id">{alert.employee_id || '—'}</div></td><td>{meta.category}</td><td className="lt-time-text">{formatPHT(alert.created_at)}</td><td><span className={`lt-severity-badge ${meta.severity}`}>{severityLabel[meta.severity] || 'Information'}</span></td><td className="text-center"><button type="button" className="lt-btn-icon" onClick={() => setAlertDetail(alert)}>View</button></td></tr>;}) : <tr className="lt-empty-row"><td colSpan="5">No matching location alerts.</td></tr>}</tbody></table></div>}
   </>}
 </FormalModal></div>
 

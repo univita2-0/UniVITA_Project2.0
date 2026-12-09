@@ -1,55 +1,54 @@
 // src/App.js
-import React, { useState, useEffect } from 'react';
-import LandingPageManagement from './pages/LandingPageManagement';
-import Layout from './components/Layout';
-import Login from './pages/Login';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { LoadingPanel, WorkspaceBoundary } from './components/WorkspaceLoading';
 import AppointmentPage from './pages/AppointmentPage';
-import Profile from './pages/Profile';
-import AdminDashboard from './pages/AdminDashboard';
-import HRDashboard from './pages/HRDashboard';
-import SecurityDashboard from './pages/SecurityDashboard';
-import ManageRequest from './pages/ManageRequest';
-import History from './pages/History';
-import BuildingVisitorTracking from './pages/BuildingVisitorTracking';
-import Attendance from './pages/Attendance';
-import Schedule from './pages/Schedule';
-import SharedCalendar from './pages/SharedCalendar';
-import Payroll from './pages/Payroll';
-import PayrollMain from './pages/PayrollMain';
-import PayrollSummary from './pages/PayrollSummary';
-import ReportsWorkspace from './pages/ReportsWorkspace';
-import EmployeeWorkspace from './pages/EmployeeWorkspace';
-import AcademicResourceManagement from './pages/AcademicResourceManagement';
-import EmergencyAlerts from './pages/EmergencyAlerts';
-import ComplianceReports from './pages/ComplianceReports';
-import EmployeeRequests from './pages/EmployeeRequests';
 import { isRequestRoute, requestRouteOptions } from './utils/employeeRequests';
-import Documents from './pages/Documents';
-import PinChangeModal from './pages/PinChangeModal';
 import useInactivityTimer from './hooks/useInactivityTimer';
-import JobPostings from './pages/JobPostings';
-import PrivacyPolicy from './pages/PrivacyPolicy';
 
 import ToastNotification from './components/ToastNotification';
 import { NotificationProvider } from './contexts/NotificationContext';
 
-import Settings from './pages/Settings';
-import AuditLogs from './pages/AuditLogs';
-import SystemConfig from './pages/SystemConfig';
 import EmergencyAlertBanner from './components/EmergencyAlertBanner';
 import 'leaflet/dist/leaflet.css';
-import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import TodayVisitors from './pages/TodayVisitors';
-import LocationTracking from './pages/LocationTracking';
-import ManageReasons from './pages/ManageReasons';
-import ManageBLETags from './pages/ManageBLETags';
-import CompletedVisits from './pages/CompletedVisits';
 import './App.css';
 
 // FIX 10 — RBAC helpers + role matrix now live in a shared module so
 // App.js (route guards) and Layout.jsx (menu filtering) read from ONE source.
 import { ROUTE_ROLES, getUserRole, decodeJwtPayload, canAccessRoute } from './permissions';
+
+const LandingPageManagement = lazy(() => import('./pages/LandingPageManagement'));
+const Layout = lazy(() => import('./components/Layout'));
+const Login = lazy(() => import('./pages/Login'));
+const Profile = lazy(() => import('./pages/Profile'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const HRDashboard = lazy(() => import('./pages/HRDashboard'));
+const SecurityDashboard = lazy(() => import('./pages/SecurityDashboard'));
+const ManageRequest = lazy(() => import('./pages/ManageRequest'));
+const BuildingVisitorTracking = lazy(() => import('./pages/BuildingVisitorTracking'));
+const Attendance = lazy(() => import('./pages/Attendance'));
+const Schedule = lazy(() => import('./pages/Schedule'));
+const SharedCalendar = lazy(() => import('./pages/SharedCalendar'));
+const Payroll = lazy(() => import('./pages/Payroll'));
+const PayrollMain = lazy(() => import('./pages/PayrollMain'));
+const PayrollSummary = lazy(() => import('./pages/PayrollSummary'));
+const ReportsWorkspace = lazy(() => import('./pages/ReportsWorkspace'));
+const EmployeeWorkspace = lazy(() => import('./pages/EmployeeWorkspace'));
+const AcademicResourceManagement = lazy(() => import('./pages/AcademicResourceManagement'));
+const EmergencyAlerts = lazy(() => import('./pages/EmergencyAlerts'));
+const ComplianceReports = lazy(() => import('./pages/ComplianceReports'));
+const EmployeeRequests = lazy(() => import('./pages/EmployeeRequests'));
+const Documents = lazy(() => import('./pages/Documents'));
+const PinChangeModal = lazy(() => import('./pages/PinChangeModal'));
+const JobPostings = lazy(() => import('./pages/JobPostings'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const Settings = lazy(() => import('./pages/Settings'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
+const SystemConfig = lazy(() => import('./pages/SystemConfig'));
+const TodayVisitors = lazy(() => import('./pages/TodayVisitors'));
+const LocationTracking = lazy(() => import('./pages/LocationTracking'));
+const ManageBLETags = lazy(() => import('./pages/ManageBLETags'));
+const CompletedVisits = lazy(() => import('./pages/CompletedVisits'));
 
 // ============================================
 // FIX 9 — CLIENT-SIDE ROLE GUARD (RequireRole stays here — it's
@@ -228,9 +227,9 @@ function App() {
     if (showHistoryDetail) return { title: 'Visitor History' };
     switch (currentView) {
       case 'dashboard': return { title: 'Overview' };
-      case 'manage-request': return { title: 'Manage Request' };
+      case 'manage-request': return { title: 'Appointment Requests' };
       case 'history': return { title: 'History' };
-      case 'track-visitor': return { title: 'Building Visitor Tracking' };
+      case 'track-visitor': return { title: 'Visitor Tracking' };
       case 'attendance': return { title: 'Attendance Log' };
       case 'attendance-correction-audit':
       case 'employee-requests':
@@ -382,7 +381,7 @@ function App() {
 
   const { title } = getHeaderTitle();
   if (window.location.pathname === '/privacy' || window.location.pathname === '/privacy/') {
-    return <PrivacyPolicy />;
+    return <WorkspaceBoundary route="privacy"><Suspense fallback={<LoadingPanel label="Loading privacy policy" standalone />}><PrivacyPolicy /></Suspense></WorkspaceBoundary>;
   }
 
   // Allow public website preview without signing out
@@ -409,7 +408,7 @@ if (
   }
 
   if (isLoggingIn && !isAuthenticated) {
-    return <Login onBack={() => setIsLoggingIn(false)} />;
+    return <WorkspaceBoundary route="login"><Suspense fallback={<LoadingPanel label="Loading sign in" standalone />}><Login onBack={() => setIsLoggingIn(false)} /></Suspense></WorkspaceBoundary>;
   }
 
   return (
@@ -418,6 +417,8 @@ if (
         <EmergencyAlertBanner />
       </div>
 
+      <WorkspaceBoundary route="shell">
+      <Suspense fallback={<LoadingPanel label="Loading workspace" standalone />}>
       <Layout
         currentView={currentView}
         setView={handleSetView}
@@ -434,31 +435,26 @@ if (
         }}
         onLogout={handleLogout}
       >
-        {renderContent()}
+        <WorkspaceBoundary route={currentView}>
+          <Suspense fallback={<LoadingPanel label="Loading workspace" />}>{renderContent()}</Suspense>
+        </WorkspaceBoundary>
       </Layout>
+      </Suspense>
+      </WorkspaceBoundary>
 
       <ToastNotification />
 
       {showPinModal && (
+        <WorkspaceBoundary route="pin">
+        <Suspense fallback={<LoadingPanel label="Loading PIN settings" />}>
         <PinChangeModal
           show={showPinModal}
           onClose={() => setShowPinModal(false)}
           adminEmail={pinAdminEmail}
         />
+        </Suspense>
+        </WorkspaceBoundary>
       )}
-
-
-      <ToastContainer
-        position="top-right"
-        autoClose={3000}
-        hideProgressBar={false}
-        newestOnTop
-        closeOnClick
-        rtl={false}
-        pauseOnFocusLoss={false}
-        draggable
-        pauseOnHover={false}
-      />
     </NotificationProvider>
   );
 }

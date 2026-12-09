@@ -1,10 +1,14 @@
-import React from 'react';
+import { LoadingPanel } from '../components/WorkspaceLoading';
+import React, { lazy, Suspense } from 'react';
 import { getUserRole, canAccessRoute } from '../permissions';
-import EmployeeManagement from './EmployeeManagement';
-import AccountManagement from './AccountManagement';
-import RoleManagement from './RoleManagement';
+
+
+
 import './EmployeeWorkspace.css';
 
+const EmployeeManagement = lazy(() => import('./EmployeeManagement'));
+const AccountManagement = lazy(() => import('./AccountManagement'));
+const RoleManagement = lazy(() => import('./RoleManagement'));
 const TABS = [
   { path: 'employee-management', label: 'Employee Records', Component: EmployeeManagement },
   { path: 'account-management', label: 'Accounts', Component: AccountManagement },
@@ -27,7 +31,7 @@ export default function EmployeeWorkspace({ currentView = 'employee-management',
           </button>
         ))}
       </nav>
-      <div className="ew-content"><Content key={selected.path}/></div>
+      <div className="ew-content"><Suspense fallback={<LoadingPanel label="Loading directory"/>}><Content key={selected.path}/></Suspense></div>
     </section>
   );
 }

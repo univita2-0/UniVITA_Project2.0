@@ -8,6 +8,17 @@ const LOCAL_URL = "http://localhost:5000";
 
 export const API_BASE = USE_REMOTE ? `${REMOTE_URL}/api` : `${LOCAL_URL}/api`;
 
+// Limit reads to the API origin/path. Mutations, uploads and explicit deadlines stay unchanged.
+axios.interceptors.request.use(config => {
+    const method = String(config.method || 'get').toLowerCase();
+    const url = String(config.url || '');
+    if (method === 'get' && (url === API_BASE || url.startsWith(`${API_BASE}/`)) && !(config.timeout > 0)) {
+        config.timeout = 30000;
+    }
+    return config;
+});
+
+
 
 axios.interceptors.response.use(
   (response) => response,
@@ -33,6 +44,15 @@ axios.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+// Apply a deadline only to reads made through this module. Never retry writes.
+const fetchWeb = (url, options = {}) => {
+    const method = String(options.method || 'GET').toUpperCase();
+    if (method !== 'GET' || options.signal || typeof AbortSignal === 'undefined' || typeof AbortSignal.timeout !== 'function') {
+        return fetch(url, options);
+    }
+    return fetch(url, { ...options, signal: AbortSignal.timeout(30000) });
+};
 
 // C01–C11 web compatibility: surface the server's human-readable error first.
 // Attendance responses may also include a stable `code` for diagnostics.
@@ -76,7 +96,7 @@ const getWebAuthHeaders = () => {
 // ==========================================
 export const requestPasswordReset = async (email) => {
     try {
-        const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+        const res = await fetchWeb(`${API_BASE}/auth/forgot-password`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
@@ -90,7 +110,7 @@ export const requestPasswordReset = async (email) => {
 
 export const resetPassword = async (data) => {
     try {
-        const res = await fetch(`${API_BASE}/auth/reset-password`, {
+        const res = await fetchWeb(`${API_BASE}/auth/reset-password`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
@@ -107,7 +127,7 @@ export const resetPassword = async (data) => {
 // ==========================================
 export const login = async (data) => {
     try {
-        const res = await fetch(`${API_BASE}/login`, {
+        const res = await fetchWeb(`${API_BASE}/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
@@ -124,7 +144,7 @@ export const login = async (data) => {
 // ==========================================
 export const fetchEmployees = async () => {
     try {
-        const res = await fetch(`${API_BASE}/employees`, {
+        const res = await fetchWeb(`${API_BASE}/employees`, {
             headers: getWebAuthHeaders()
         });
         const data = await handleWebResponse(res);
@@ -137,7 +157,7 @@ export const fetchEmployees = async () => {
 
 export const addEmployee = async (employeeData) => {
     try {
-        const res = await fetch(`${API_BASE}/employees`, {
+        const res = await fetchWeb(`${API_BASE}/employees`, {
             method: 'POST',
             headers: getWebAuthHeaders(), 
             body: JSON.stringify(employeeData)
@@ -151,7 +171,7 @@ export const addEmployee = async (employeeData) => {
 
 export const updateEmployee = async (id, employeeData) => {
     try {
-        const res = await fetch(`${API_BASE}/employees/${id}`, {
+        const res = await fetchWeb(`${API_BASE}/employees/${id}`, {
             method: 'PUT',
             headers: getWebAuthHeaders(),
             body: JSON.stringify(employeeData)
@@ -165,7 +185,7 @@ export const updateEmployee = async (id, employeeData) => {
 
 export const deleteEmployee = async (id) => {
     try {
-        const res = await fetch(`${API_BASE}/employees/${id}`, {
+        const res = await fetchWeb(`${API_BASE}/employees/${id}`, {
             method: 'DELETE',
             headers: getWebAuthHeaders()
         });
@@ -181,7 +201,7 @@ export const deleteEmployee = async (id) => {
 // ==========================================
 export const fetchAttendanceReport = async (date) => {
     try {
-        const res = await fetch(`${API_BASE}/attendance-report?date=${date}`, {
+        const res = await fetchWeb(`${API_BASE}/attendance-report?date=${date}`, {
             headers: getWebAuthHeaders()
         });
         const data = await handleWebResponse(res);
@@ -197,7 +217,7 @@ export const fetchAttendanceReport = async (date) => {
 // ==========================================
 export const fetchLeaveRequests = async () => {
     try {
-        const res = await fetch(`${API_BASE}/leave-requests/all`, {
+        const res = await fetchWeb(`${API_BASE}/leave-requests/all`, {
             headers: getWebAuthHeaders()
         }); 
         const data = await handleWebResponse(res);
@@ -210,7 +230,7 @@ export const fetchLeaveRequests = async () => {
 
 export const fetchGroupedLeaveRequests = async () => {
     try {
-        const res = await fetch(`${API_BASE}/leave-requests/grouped`, {
+        const res = await fetchWeb(`${API_BASE}/leave-requests/grouped`, {
             headers: getWebAuthHeaders()
         });
         const data = await handleWebResponse(res);
@@ -224,7 +244,7 @@ export const fetchGroupedLeaveRequests = async () => {
 // src/api.js  (univita2.0)
 export const updateLeaveStatus = async (id, status, remarks = "") => {
   try {
-    const res = await fetch(`${API_BASE}/leave-requests/${id}/status`, {  
+    const res = await fetchWeb(`${API_BASE}/leave-requests/${id}/status`, {  
       method: 'PUT',
       headers: getWebAuthHeaders(),
       body: JSON.stringify({ status, admin_remarks: remarks })
@@ -238,7 +258,7 @@ export const updateLeaveStatus = async (id, status, remarks = "") => {
 
 export const batchUpdateLeaveStatus = async (ids, status, remarks = "") => {
     try {
-        const res = await fetch(`${API_BASE}/leave-requests/batch-status`, {
+        const res = await fetchWeb(`${API_BASE}/leave-requests/batch-status`, {
             method: 'PUT',
             headers: getWebAuthHeaders(),
             body: JSON.stringify({ ids, status, admin_remarks: remarks })
@@ -255,7 +275,7 @@ export const batchUpdateLeaveStatus = async (ids, status, remarks = "") => {
 // ==========================================
 export const fetchAllSchedules = async () => {
     try {
-        const res = await fetch(`${API_BASE}/schedules`, {
+        const res = await fetchWeb(`${API_BASE}/schedules`, {
             headers: getWebAuthHeaders()
         }); 
         const data = await handleWebResponse(res);
@@ -268,7 +288,7 @@ export const fetchAllSchedules = async () => {
 
 export const addSchedule = async (scheduleData) => {
     try {
-        const res = await fetch(`${API_BASE}/schedules`, {
+        const res = await fetchWeb(`${API_BASE}/schedules`, {
             method: 'POST',
             headers: getWebAuthHeaders(),
             body: JSON.stringify(scheduleData)
@@ -282,7 +302,7 @@ export const addSchedule = async (scheduleData) => {
 
 export const fetchEvents = async () => {
     try {
-        const res = await fetch(`${API_BASE}/events`, {
+        const res = await fetchWeb(`${API_BASE}/events`, {
             headers: getWebAuthHeaders()
         });
         const data = await handleWebResponse(res);
@@ -295,7 +315,7 @@ export const fetchEvents = async () => {
 
 export const addEvent = async (eventData) => {
     try {
-        const res = await fetch(`${API_BASE}/events`, {
+        const res = await fetchWeb(`${API_BASE}/events`, {
             method: 'POST',
             headers: getWebAuthHeaders(),
             body: JSON.stringify(eventData)
@@ -312,7 +332,7 @@ export const addEvent = async (eventData) => {
 // ==========================================
 export const fetchAttendanceMonthly = async (month, year) => {
     try {
-        const res = await fetch(`${API_BASE}/attendance-monthly?month=${month}&year=${year}`, {
+        const res = await fetchWeb(`${API_BASE}/attendance-monthly?month=${month}&year=${year}`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -324,7 +344,7 @@ export const fetchAttendanceMonthly = async (month, year) => {
 
 export const finalizePayroll = async (payload) => {
     try {
-        const res = await fetch(`${API_BASE}/payroll/finalize`, {
+        const res = await fetchWeb(`${API_BASE}/payroll/finalize`, {
             method: 'POST',
             headers: getWebAuthHeaders(),
             body: JSON.stringify(payload)
@@ -338,7 +358,7 @@ export const finalizePayroll = async (payload) => {
 
 export const runMonthlyPayroll = async (month, year) => {
     try {
-        const res = await fetch(`${API_BASE}/payroll/run-monthly`, {
+        const res = await fetchWeb(`${API_BASE}/payroll/run-monthly`, {
             method: 'POST',
             headers: getWebAuthHeaders(),
             body: JSON.stringify({ month, year })
@@ -352,7 +372,7 @@ export const runMonthlyPayroll = async (month, year) => {
 
 export const fetchPayrollHistory = async () => {
     try {
-        const res = await fetch(`${API_BASE}/payroll/history`, {
+        const res = await fetchWeb(`${API_BASE}/payroll/history`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -367,7 +387,7 @@ export const fetchPayrollHistory = async () => {
 // ==========================================
 export const fetchLeaveTypes = async () => {
     try {
-        const res = await fetch(`${API_BASE}/leave-types`, {
+        const res = await fetchWeb(`${API_BASE}/leave-types`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -379,7 +399,7 @@ export const fetchLeaveTypes = async () => {
 
 export const fetchLeaveBalancesForEmployee = async (userId, year = new Date().getFullYear()) => {
     try {
-        const res = await fetch(`${API_BASE}/leave-balances/${userId}?year=${year}`, {
+        const res = await fetchWeb(`${API_BASE}/leave-balances/${userId}?year=${year}`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -391,7 +411,7 @@ export const fetchLeaveBalancesForEmployee = async (userId, year = new Date().ge
 
 export const updateLeaveBalance = async (userId, leaveTypeId, remainingDays, year) => {
     try {
-        const res = await fetch(`${API_BASE}/leave-balances/${userId}`, {
+        const res = await fetchWeb(`${API_BASE}/leave-balances/${userId}`, {
             method: 'PUT',
             headers: getWebAuthHeaders(),
             body: JSON.stringify({ leave_type_id: leaveTypeId, remaining_days: remainingDays, year })
@@ -408,7 +428,7 @@ export const updateLeaveBalance = async (userId, leaveTypeId, remainingDays, yea
 // ==========================================
 export const sendEmergencyAlert = async (alertData) => {
     try {
-        const res = await fetch(`${API_BASE}/emergency-alerts`, {
+        const res = await fetchWeb(`${API_BASE}/emergency-alerts`, {
             method: 'POST',
             headers: getWebAuthHeaders(),
             body: JSON.stringify(alertData)
@@ -422,7 +442,7 @@ export const sendEmergencyAlert = async (alertData) => {
 
 export const fetchAllEmergencyAlerts = async () => {
     try {
-        const res = await fetch(`${API_BASE}/emergency-alerts`, {
+        const res = await fetchWeb(`${API_BASE}/emergency-alerts`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -434,7 +454,7 @@ export const fetchAllEmergencyAlerts = async () => {
 
 export const fetchActiveAlertsForUser = async (userId) => {
     try {
-        const res = await fetch(`${API_BASE}/emergency-alerts/active?userId=${userId}`, {
+        const res = await fetchWeb(`${API_BASE}/emergency-alerts/active?userId=${userId}`, {
             headers: getWebAuthHeaders()
         });
         return await handleWebResponse(res);
@@ -449,7 +469,7 @@ export const fetchActiveAlertsForUser = async (userId) => {
 // ==========================================
 export const fetchPendingOvertimeRequests = async () => {
   try {
-    const res = await fetch(`${API_BASE}/overtime-requests/pending`, {
+    const res = await fetchWeb(`${API_BASE}/overtime-requests/pending`, {
       headers: getWebAuthHeaders()
     });
     return await handleWebResponse(res);
@@ -461,7 +481,7 @@ export const fetchPendingOvertimeRequests = async () => {
 
 export const updateOvertimeStatus = async (id, status) => {
   try {
-    const res = await fetch(`${API_BASE}/overtime-requests/${id}/status`, {
+    const res = await fetchWeb(`${API_BASE}/overtime-requests/${id}/status`, {
       method: 'PUT',
       headers: getWebAuthHeaders(),
       body: JSON.stringify({ status })
@@ -478,7 +498,7 @@ export const updateOvertimeStatus = async (id, status) => {
 // ==========================================
 export const fetchPendingCorrections = async () => {
   try {
-    const res = await fetch(`${API_BASE}/attendance/corrections/pending`, {
+    const res = await fetchWeb(`${API_BASE}/attendance/corrections/pending`, {
       headers: getWebAuthHeaders()
     });
     return await handleWebResponse(res);
@@ -490,7 +510,7 @@ export const fetchPendingCorrections = async () => {
 
 export const reviewCorrection = async (id, status) => {
   try {
-    const res = await fetch(`${API_BASE}/attendance/corrections/${id}/review`, {
+    const res = await fetchWeb(`${API_BASE}/attendance/corrections/${id}/review`, {
       method: 'PUT',
       headers: getWebAuthHeaders(),
       body: JSON.stringify({ status })
@@ -504,7 +524,7 @@ export const reviewCorrection = async (id, status) => {
 
 export const fetchRecentActivity = async (limit = 10) => {
     try {
-        const res = await fetch(
+        const res = await fetchWeb(
             `${API_BASE}/activity/recent?limit=${limit}`,
             {
                 method: 'GET',
@@ -565,7 +585,7 @@ export const fetchRecentActivity = async (limit = 10) => {
 
 export const addManualCtoCredit = async (employeeId, creditHours, reason, year = new Date().getFullYear()) => {
   try {
-    const res = await fetch(`${API_BASE}/leave-balances/manual-cto`, {
+    const res = await fetchWeb(`${API_BASE}/leave-balances/manual-cto`, {
       method: 'POST',
       headers: getWebAuthHeaders(),
       body: JSON.stringify({

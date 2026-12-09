@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/OvertimeRequests.jsx
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
@@ -303,7 +304,7 @@ const OvertimeRequests = () => {
 
       <div className="ot-card">
         {loadingHistory ? (
-          <div className="ot-loading">Loading overtime history...</div>
+          <LoadingPanel label="Loading overtime history"/>
         ) : filteredHistory.length === 0 ? (
           <div className="ot-empty">{emptyMessage}</div>
         ) : (
@@ -535,7 +536,7 @@ const OvertimeRequests = () => {
               </div>
 
               {loadingPending ? (
-                <div className="ot-loading">Loading pending requests...</div>
+                <LoadingPanel label="Loading requests"/>
               ) : filteredPending.length === 0 ? (
                 <div className="ot-empty">No pending overtime requests match your criteria.</div>
               ) : (

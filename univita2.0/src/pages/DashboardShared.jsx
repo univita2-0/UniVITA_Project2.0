@@ -1,3 +1,4 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { RefreshCw, ChevronLeft, ChevronRight, AlertCircle } from 'lucide-react';
@@ -143,17 +144,17 @@ export function useOverview(loader,autoRefresh=false) {
   const refresh=useCallback(async()=>{
     if(running.current)return;running.current=true;setBusy(true);
     try{const next=await loader(phDate());if(mounted.current){setData(next);setUpdated(new Date());setFailed(false);}}
-    catch(e){console.error('Overview refresh failed:',e);if(mounted.current){setData(null);setFailed(true);}}
+    catch(e){console.error('Overview refresh failed:',e);if(mounted.current){setFailed(true);}}
     finally{running.current=false;if(mounted.current)setBusy(false);}
   },[loader]);
-  useEffect(()=>{mounted.current=true;refresh();const timer=autoRefresh?setInterval(refresh,30000):null;return()=>{mounted.current=false;if(timer)clearInterval(timer);};},[refresh,autoRefresh]);
+  useEffect(()=>{mounted.current=true;refresh();const timer=autoRefresh?setInterval(()=>{if(document.visibilityState!=='hidden')refresh();},30000):null;return()=>{mounted.current=false;if(timer)clearInterval(timer);};},[refresh,autoRefresh]);
   return {data,busy,updated,failed,refresh};
 }
 export function Shell({state,role,description,children,warning=false,auto=false}) {
   const {data,busy,updated,refresh,failed}=state;
   return <main className="uv-dash" aria-label={`${role} overview`}>
     <header className="uv-dash-toolbar"><p>{description}</p><div><span className="uv-dash-muted">{auto?'Auto refresh · ':''}Updated {timeLabel(updated)}</span><button type="button" className="uv-dash-button" disabled={busy} onClick={refresh}><RefreshCw size={15} className={busy?'uv-dash-spin':''}/>{busy?'Refreshing…':'Refresh'}</button></div></header>
-    {!data?<div className="uv-dash-card uv-dash-empty" role="status">{failed?'Unable to load overview. Select Refresh to try again.':'Loading overview…'}</div>:<>{warning&&<div className="uv-dash-warning" role="status"><AlertCircle size={15}/>Some information is unavailable.</div>}{children}</>}
+    {!data?(failed?<LoadError message="Unable to load overview." onRetry={refresh}/>:<LoadingPanel label="Loading overview"/>):<>{failed&&<div className="uv-dash-warning" role="alert">Refresh failed. Showing previously loaded data.</div>}{warning&&<div className="uv-dash-warning" role="status"><AlertCircle size={15}/>Some information is unavailable.</div>}{children}</>}
   </main>;
 }
 export function Metrics({items,navigate}) {

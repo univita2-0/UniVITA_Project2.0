@@ -62,10 +62,14 @@ const ChatPanel = ({ token }) => {
   const [showLeaveRoomModal, setShowLeaveRoomModal] = useState(false);
   const [roomToLeave, setRoomToLeave] = useState(null);
 
+  const unreadRequest = useRef(null);
   const fetchUnreadCounts = useCallback(async () => {
-    if (!token) return;
+    if (!token || unreadRequest.current) return;
+    const controller = new AbortController(); unreadRequest.current = controller;
+    const timer = setTimeout(() => controller.abort(), 30000);
     try {
       const res = await fetch(`${API_BASE}/chat/unread-counts`, {
+        signal: controller.signal,
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!res.ok) throw new Error(`Unread counts request failed (${res.status})`);
@@ -75,10 +79,10 @@ const ChatPanel = ({ token }) => {
         const count = Number(r.unread) || 0;
         map[r.room_id] = count;
       });
-      setUnreadMap(map);
+      if (!controller.signal.aborted) setUnreadMap(map);
     } catch (err) {
-      console.error('Failed to fetch unread counts', err);
-    }
+      if (!controller.signal.aborted) console.error('Failed to fetch unread counts', err);
+    } finally { clearTimeout(timer); if (unreadRequest.current === controller) unreadRequest.current = null; }
   }, [token]);
 
   useEffect(() => {
@@ -191,8 +195,9 @@ ws.onclose = (event) => {
 
   useEffect(() => {
     if (!token) return undefined;
+    fetchUnreadCounts();
     const interval = setInterval(fetchUnreadCounts, 10000);
-    return () => clearInterval(interval);
+    return () => { clearInterval(interval); unreadRequest.current?.abort(); unreadRequest.current = null; };
   }, [token, fetchUnreadCounts]);
 
   // Read acknowledgements are sent only when the user opens that specific room.
@@ -213,12 +218,16 @@ ws.onclose = (event) => {
 
   useEffect(() => { if (token) fetchRooms(); }, [token, fetchRooms]);
   useEffect(() => {
-    if (!token) return;
-    fetch(`${API_BASE}/employees`, { headers: { Authorization: `Bearer ${token}` } })
+    if (!token || !open) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    fetch(`${API_BASE}/employees`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(res => { if (!res.ok) throw new Error('Colleague directory unavailable'); return res.json(); })
-      .then(data => setAllUsers(Array.isArray(data) ? data : []))
-      .catch(console.error);
-  }, [token]);
+      .then(data => { if (!controller.signal.aborted) setAllUsers(Array.isArray(data) ? data : []); })
+      .catch(error => { if (!controller.signal.aborted) console.error(error); })
+      .finally(() => clearTimeout(timer));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [token, open]);
 
   useEffect(() => {
     const cleanSearch = searchTerm.trim().toLowerCase();

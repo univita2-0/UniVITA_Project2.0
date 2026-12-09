@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { phDate, shiftPHDate } from './MobileLayout';
 // src/screens/RequestsScreen.js
 import React, { useState, useContext, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -161,7 +161,7 @@ export default function RequestsScreen({ navigation, route }) {
   const prefill = route?.params || {};
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -1313,39 +1313,25 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
           <TouchableOpacity onPress={handleBackPress} style={styles.backButton}>
             <ArrowLeft size={24} color={isLight ? '#0F172A' : colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>My Requests</Text>
+          <Text style={styles.headerTitle}>{({overview:'My Requests',leave:'Leave Request',correction:'Attendance Correction',appeal:'Attendance Appeal',overtime:'Overtime Request'})[activeTab] || 'My Requests'}</Text>
           <View style={{ width: 40 }} />
         </View>
 
-        <View style={styles.tabBar}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {['overview','leave', 'appeal', 'correction', 'overtime'].map((tab) => (
-              <TouchableOpacity
-                key={tab}
-                style={[styles.tab, activeTab === tab && styles.activeTab]}
-                onPress={() => handleTabSwitch(tab)}
-              >
-                <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>
-                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+        {activeTab !== 'overview' && <View style={{paddingHorizontal:layout.gutter,paddingVertical:6,backgroundColor:colors.surface,borderBottomWidth:1,borderBottomColor:colors.border}}><TouchableOpacity accessibilityRole="button" disabled={submittingLeave||submittingCorrection||submittingAppeal||submittingOvertime} onPress={()=>handleTabSwitch('overview')} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:colors.primary,fontSize:13,fontFamily:'Inter_18pt-Medium'}}>All requests</Text></TouchableOpacity></View>}
 
         <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {activeTab==='overview' && <View style={{gap:12}}>
-            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Request Overview</Text>
-            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:12,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:10,backgroundColor:colors.surface}}><Text style={{fontSize:22,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
+            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Overview</Text>
+            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:10,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:10,backgroundColor:colors.surface}}><Text style={{fontSize:20,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewLoading||overviewError?'—':overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
             <TouchableOpacity style={styles.balancesButton} onPress={fetchLeaveBalances}><Text style={styles.balancesButtonText}>View Leave Balances</Text></TouchableOpacity>
             <Text style={[styles.label,{marginTop:0}]}>New Request</Text>
-            {[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text></TouchableOpacity>)}
+            <View style={{borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,borderRadius:8,overflow:'hidden'}}>{[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0,borderWidth:0,borderRadius:0,borderBottomWidth:1,borderBottomColor:colors.border}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text><Text style={{color:colors.primary,fontSize:16}}>›</Text></TouchableOpacity>)}</View>
             <Text style={styles.label}>Request History</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all','Leave','Correction','Appeal','Overtime'].map(kind=><TouchableOpacity key={kind} onPress={()=>setOverviewType(kind)} style={[styles.typeChip,overviewType===kind&&styles.typeChipActive]}><Text style={[styles.typeChipText,overviewType===kind&&styles.typeChipTextActive]}>{kind==='all'?'All types':kind}</Text></TouchableOpacity>)}</ScrollView>
-            <TouchableOpacity style={styles.historyButton} onPress={loadOverview}><Text style={styles.historyButtonText}>Refresh History</Text></TouchableOpacity>
+            <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all','Leave','Correction','Appeal','Overtime'].map(kind=><TouchableOpacity key={kind} onPress={()=>setOverviewType(kind)} style={[styles.typeChip,overviewType===kind&&styles.typeChipActive]}><Text style={[styles.typeChipText,overviewType===kind&&styles.typeChipTextActive]}>{kind==='all'?'All types':kind}</Text></TouchableOpacity>)}</View>
+            <TouchableOpacity style={styles.historyButton} onPress={loadOverview}><Text style={styles.historyButtonText}>Refresh</Text></TouchableOpacity>
             {overviewError ? <Text style={{color:colors.textSecondary}}>{overviewError}</Text>:null}
-            {overviewLoading?<ActivityIndicator color={colors.primary}/>:overviewRows.filter(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType)).map(r=><TouchableOpacity key={r.key} style={[styles.reviewBox,{marginBottom:0}]} onPress={()=>navigation.navigate(r.screen,{targetId:String(r.id)})}><Text style={styles.reviewLabel}>{r.kind} Request · #{r.id}</Text><Text style={{fontSize:13,color:colors.textPrimary,textTransform:'capitalize'}}>{r.date||'Date unavailable'} · {r.status||'Status unavailable'}</Text><Text style={{fontSize:12,color:colors.primary,marginTop:6}}>Open history</Text></TouchableOpacity>)}
-            {!overviewLoading&&!overviewRows.length&&!overviewError&&<Text style={styles.emptyText}>No request records found.</Text>}
+            {overviewLoading?<ActivityIndicator color={colors.primary}/>:overviewRows.filter(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType)).map(r=><TouchableOpacity key={r.key} style={[styles.reviewBox,{marginBottom:0}]} onPress={()=>navigation.navigate(r.screen,{targetId:String(r.id)})}><Text style={styles.reviewLabel}>{r.kind} Request · #{r.id}</Text><Text style={{fontSize:13,color:colors.textPrimary,textTransform:'capitalize'}}>{r.date||'Date unavailable'} · {r.status||'Status unavailable'}</Text><Text style={{fontSize:12,color:colors.primary,marginTop:6}}>View details</Text></TouchableOpacity>)}
+            {!overviewLoading&&!overviewRows.some(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType))&&!overviewError&&<Text style={styles.emptyText}>No matching requests.</Text>}
           </View>}
 
           {/* ======================================= */}
@@ -2119,4 +2105,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
     height: 1,
     backgroundColor: isLight ? '#F1F5F9' : colors.border,
   }
-}, layout, 'RequestsScreen'));
+}, layout, 'RequestsScreen', colors, isLight));

@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/AttendanceHistoryScreen.js
 import React, { useState, useCallback, useContext, useMemo } from 'react';
 import {
@@ -49,7 +49,7 @@ const formatDate = (dateStr) => {
 export default function AttendanceHistoryScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = getStyles(colors, isLight, layout);
@@ -62,6 +62,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
   const [retry,setRetry]=useState(0);
   const [monthFilter,setMonthFilter]=useState('all');
   const [statusFilter,setStatusFilter]=useState('all');
+  const [filtersOpen,setFiltersOpen]=useState(false);
 
   // Date Filter States
   const [selectedDate, setSelectedDate] = useState(null); // Stores a Date object
@@ -211,33 +212,33 @@ export default function AttendanceHistoryScreen({ navigation }) {
     const s = String(status || '').toUpperCase();
     if (s.includes('WAITING TO SYNC') || s.includes('PENDING HR REVIEW')) {
       const label = s.includes('WAITING') ? 'Waiting to Sync' : 'Pending HR Review';
-      return <View style={[styles.badge, styles.badgeWarning]}><Clock size={12} color="#D97706" /><Text style={styles.badgeTextWarning}>{label}</Text></View>;
+      return <View style={[styles.badge, styles.badgeWarning]}><Text style={styles.badgeTextWarning}>{label}</Text></View>;
     }
     if (s.includes('COMPLETED')) {
-      return <View style={[styles.badge, styles.badgeSuccess]}><CheckCircle size={12} color="#059669" /><Text style={styles.badgeTextSuccess}>Completed</Text></View>;
+      return <View style={[styles.badge, styles.badgeSuccess]}><Text style={styles.badgeTextSuccess}>Completed</Text></View>;
     }
     if (s.includes('LATE')) {
-      return <View style={[styles.badge, styles.badgeWarning]}><AlertCircle size={12} color="#D97706" /><Text style={styles.badgeTextWarning}>Late</Text></View>;
+      return <View style={[styles.badge, styles.badgeWarning]}><Text style={styles.badgeTextWarning}>Late</Text></View>;
     }
     if (s.includes('EARLY')) {
-      return <View style={[styles.badge, styles.badgeWarning]}><AlertCircle size={12} color="#D97706" /><Text style={styles.badgeTextWarning}>Early Clock-Out</Text></View>;
+      return <View style={[styles.badge, styles.badgeWarning]}><Text style={styles.badgeTextWarning}>Early Clock-Out</Text></View>;
     }
     if (s.includes('MISSED CLOCK OUT')) {
-      return <View style={[styles.badge, styles.badgeDanger]}><XCircle size={12} color="#DC2626" /><Text style={styles.badgeTextDanger}>MISSED CLOCK OUT</Text></View>;
+      return <View style={[styles.badge, styles.badgeDanger]}><Text style={styles.badgeTextDanger}>Missing clock-out</Text></View>;
     }
     if (s.includes('MISSED') || s.includes('ABSENT') || s.includes('DID NOT ATTEND')) {
-      return <View style={[styles.badge, styles.badgeDanger]}><XCircle size={12} color="#DC2626" /><Text style={styles.badgeTextDanger}>MISSED SCHEDULE</Text></View>;
+      return <View style={[styles.badge, styles.badgeDanger]}><Text style={styles.badgeTextDanger}>Missed schedule</Text></View>;
     }
     if (s.includes('PARTIAL LEAVE')) {
-      return <View style={[styles.badge, styles.badgeInfo]}><CalendarDays size={12} color="#2563EB" /><Text style={styles.badgeTextInfo}>Partial Leave</Text></View>;
+      return <View style={[styles.badge, styles.badgeInfo]}><Text style={styles.badgeTextInfo}>Partial Leave</Text></View>;
     }
     if (s.includes('LEAVE')) {
-      return <View style={[styles.badge, styles.badgeInfo]}><CalendarDays size={12} color="#2563EB" /><Text style={styles.badgeTextInfo}>On Leave</Text></View>;
+      return <View style={[styles.badge, styles.badgeInfo]}><Text style={styles.badgeTextInfo}>On Leave</Text></View>;
     }
     if (s.includes('PROGRESS')) {
-      return <View style={[styles.badge, styles.badgeWarning]}><Clock size={12} color="#D97706" /><Text style={styles.badgeTextWarning}>In Progress</Text></View>;
+      return <View style={[styles.badge, styles.badgeWarning]}><Text style={styles.badgeTextWarning}>In Progress</Text></View>;
     }
-    return <View style={[styles.badge, styles.badgeNeutral]}><Clock size={12} color="#64748B" /><Text style={styles.badgeTextNeutral}>Scheduled</Text></View>;
+    return <View style={[styles.badge, styles.badgeNeutral]}><Text style={styles.badgeTextNeutral}>Scheduled</Text></View>;
   };
 
   const renderActualLog = (item) => {
@@ -275,17 +276,19 @@ export default function AttendanceHistoryScreen({ navigation }) {
         <View style={styles.headerSpacer} />
       </View>
 
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      {!loading && history.length>0 && <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:10}}><View style={{flex:1,minWidth:110}}><Text style={{color:colors.textPrimary,fontSize:13,fontFamily:'Inter_18pt-Bold'}}>{filteredHistory.length} records</Text><Text style={{color:colors.textSecondary,fontSize:12,marginTop:3}}>{[selectedDate?selectedDate.toLocaleDateString():monthFilter==='all'?'All dates':monthFilter,statusFilter==='all'?'All statuses':String(statusFilter).toLowerCase().replaceAll('_',' ')].join(' · ')}</Text></View><TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:filtersOpen}} style={styles.filterPill} onPress={()=>setFiltersOpen(v=>!v)}><Text style={styles.filterText}>{filtersOpen?'Hide filters':'Filters'}</Text></TouchableOpacity>{(selectedDate||monthFilter!=='all'||statusFilter!=='all')&&<TouchableOpacity accessibilityRole="button" style={styles.filterPill} onPress={()=>{setSelectedDate(null);setMonthFilter('all');setStatusFilter('all');}}><Text style={[styles.filterText,{color:colors.primary}]}>Reset</Text></TouchableOpacity>}</View>}
       {/* Date Filter Section */}
-      {!loading && history.length > 0 && (
+      {filtersOpen && !loading && history.length > 0 && (
         <View style={styles.filterWrapper}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterScroll}>
+          <View style={styles.filterScroll}>
             
             {/* All Time Pill */}
             <TouchableOpacity 
               style={[styles.filterPill, !selectedDate && styles.filterPillActive]} 
               onPress={() => setSelectedDate(null)}
             >
-              <Text style={[styles.filterText, !selectedDate && styles.filterTextActive]}>All Time</Text>
+              <Text style={[styles.filterText, !selectedDate && styles.filterTextActive]}>All dates</Text>
             </TouchableOpacity>
 
             {/* Pick Date Pill */}
@@ -293,7 +296,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
               style={[styles.filterPill, selectedDate && styles.filterPillActive]} 
               onPress={() => setShowDatePicker(true)}
             >
-              <Calendar size={14} color={selectedDate ? '#FFFFFF' : (isLight ? '#64748B' : colors.textSecondary)} style={{ marginRight: 6 }} />
+              <Calendar size={14} color={selectedDate ? colors.primary : colors.textSecondary} style={{ marginRight: 6 }} />
               <Text style={[styles.filterText, selectedDate && styles.filterTextActive]}>
                 {selectedDate ? selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', weekday: 'short' }) : 'Select Date'}
               </Text>
@@ -309,7 +312,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
                 <Text style={[styles.filterText, { color: '#DC2626', fontFamily: 'Inter_18pt-Bold' }]}>Clear</Text>
               </TouchableOpacity>
             )}
-          </ScrollView>
+          </View>
         </View>
       )}
 
@@ -323,6 +326,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
           onChange={(event, date) => {
             setShowDatePicker(false); // Close picker on selection or dismiss
             if (event.type === 'set' && date) {
+              setMonthFilter('all');
               setSelectedDate(date);
             }
           }}
@@ -330,18 +334,17 @@ export default function AttendanceHistoryScreen({ navigation }) {
       )}
 
       {loadError ? <TouchableOpacity onPress={()=>setRetry(n=>n+1)} style={{padding:12}}><Text style={{color:colors.textPrimary}}>{loadError}</Text><Text style={{color:colors.primary}}>Retry</Text></TouchableOpacity>:null}
-      {!loading && history.length>0 && <View style={{gap:8,paddingHorizontal:layout.gutter}}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all',...new Set(history.map(r=>String(r.date||'').slice(0,7)).filter(Boolean))].map(m=><TouchableOpacity key={m} style={[styles.filterPill,monthFilter===m&&styles.filterPillActive]} onPress={()=>{setSelectedDate(null);setMonthFilter(m);}}><Text style={[styles.filterText,monthFilter===m&&styles.filterTextActive]}>{m==='all'?'All months':m}</Text></TouchableOpacity>)}</ScrollView><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>{['all',...new Set(history.map(r=>r.computedStatus))].map(st=><TouchableOpacity key={st} style={[styles.filterPill,statusFilter===st&&styles.filterPillActive]} onPress={()=>setStatusFilter(st)}><Text style={[styles.filterText,statusFilter===st&&styles.filterTextActive]}>{st==='all'?'All statuses':st.replaceAll('_',' ')}</Text></TouchableOpacity>)}</ScrollView></View>}
+      {filtersOpen && !loading && history.length>0 && <View style={{gap:8,marginBottom:12}}><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>String(r.date||'').slice(0,7)).filter(Boolean))].map(m=><TouchableOpacity key={m} style={[styles.filterPill,monthFilter===m&&styles.filterPillActive]} onPress={()=>{setSelectedDate(null);setMonthFilter(m);}}><Text style={[styles.filterText,monthFilter===m&&styles.filterTextActive]}>{m==='all'?'All months':m}</Text></TouchableOpacity>)}</View><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>r.computedStatus))].map(st=><TouchableOpacity key={st} style={[styles.filterPill,statusFilter===st&&styles.filterPillActive]} onPress={()=>setStatusFilter(st)}><Text style={[styles.filterText,statusFilter===st&&styles.filterTextActive]}>{st==='all'?'All statuses':st.replaceAll('_',' ')}</Text></TouchableOpacity>)}</View></View>}
       {c12Warning ? <Text style={{ color: '#B45309', marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>{c12Warning}</Text> : null}
       {c12OfflineEvents.length ? <Text style={{ color: colors.textSecondary, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>
         {c12OfflineEvents.length} attendance event(s) saved on this device, waiting to sync. These are not yet HR-approved.
       </Text> : null}
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {loading ? (
           <ActivityIndicator size="large" color="#0D9488" style={{ marginTop: 40 }} />
         ) : loadError && !history.length ? null : filteredHistory.length === 0 ? ( 
           <View style={styles.emptyState}>
             <CalendarDays size={48} color={colors.textSecondary} opacity={0.5} />
-            <Text style={styles.emptyTitle}>No Shift History</Text>
+            <Text style={styles.emptyTitle}>No attendance records</Text>
             <Text style={styles.emptySub}>
               {selectedDate 
                 ? "No shifts found for the selected date." 
@@ -353,7 +356,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
             <View key={item.id || index} style={styles.card}>
               <View style={styles.cardHeader}>
                 <View style={styles.dateWrap}>
-                  <CalendarDays size={16} color={colors.primary} />
+                  
                   <Text style={styles.dateText}>{formatDate(item.date)}</Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>{renderStatusBadge(item.computedStatus)}{['1st Half', '2nd Half'].includes(item.leaveDuration) && <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '700', marginTop: 4 }}>{item.leaveDuration} Leave Approved</Text>}</View>
@@ -361,35 +364,35 @@ export default function AttendanceHistoryScreen({ navigation }) {
 
               <View style={styles.cardBody}>
                 <View style={styles.infoRow}>
-                  <BookOpen size={16} color={colors.textSecondary} />
+                  
                   <Text style={styles.infoText}>{item.course || 'General Shift'}
                     {item.program_name ? ` (${item.program_name})` : ''}
                   </Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <MapPin size={16} color={colors.textSecondary} />
+                  
                   <Text style={styles.infoText}>{item.place || 'Campus'}</Text>
                 </View>
               </View>
 
               <View style={styles.timeSection}>
                 <View style={styles.timeCol}>
-                  <Text style={styles.timeLabel}>SCHEDULED TIME</Text>
+                  <Text style={styles.timeLabel}>Scheduled</Text>
                   <Text style={styles.timeVal}>{formatTime(item.start_time)} – {formatTime(item.end_time)}</Text>
                 </View>
                 <View style={styles.timeDivider} />
                 <View style={styles.timeCol}>
-                  <Text style={styles.timeLabel}>ACTUAL LOG</Text>
+                  <Text style={styles.timeLabel}>Recorded</Text>
                   {renderActualLog(item)}
                 </View>
               </View>
               {item.c13Guidance ? <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 12, lineHeight: 19 }} accessibilityRole="text">
-                  Recovery: {item.c13Guidance}
+                  {item.c13Guidance}
                 </Text>
                 {item.c13Resolution === 'NEEDS_CORRECTION' && <TouchableOpacity
                   accessibilityRole="button" onPress={() => navigation.navigate('Requests',{prefillTab:'correction',prefillDate:String(item.date||'').slice(0,10),prefillScheduleId:item.id,prefillType:'clock_out'})}
-                  style={{ paddingVertical: 10 }}><Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>Open Requests / Attendance Correction</Text></TouchableOpacity>}
+                  style={{ paddingVertical: 10 }}><Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>Request correction</Text></TouchableOpacity>}
               </View> : null}
             </View>
           ))
@@ -483,4 +486,4 @@ const getStyles = (colors, isLight, layout) => StyleSheet.create(responsiveMobil
   emptyState: { alignItems: 'center', justifyContent: 'center', marginTop: 80 },
   emptyTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: colors.textPrimary, marginTop: 16 },
   emptySub: { fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: colors.textSecondary, marginTop: 8, textAlign: 'center' }
-}, layout, 'AttendanceHistoryScreen'));
+}, layout, 'AttendanceHistoryScreen', colors, isLight));

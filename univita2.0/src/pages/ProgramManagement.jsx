@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/ProgramManagement.jsx
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -223,7 +224,7 @@ const ProgramManagement = () => {
 
         {/* Content Area */}
         {loading ? (
-          <div className="cm-loading">Loading programs...</div>
+          <LoadingPanel label="Loading programs"/>
         ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load programs. <button onClick={loadPrograms}>Retry</button></div>) : filteredPrograms.length === 0 ? (
           <div className="cm-empty">
             <h3>No programs found</h3>

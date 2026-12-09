@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/OvertimeHistoryScreen.js
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { View, Text, StyleSheet, SafeAreaView, FlatList, TouchableOpacity, ActivityIndicator, StatusBar, Linking, Modal, TextInput, Alert, RefreshControl } from 'react-native';
@@ -88,7 +88,7 @@ const ITEMS_PER_PAGE = 10;
 export default function OvertimeHistoryScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -451,4 +451,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   calendarModalContent: { backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 24, padding: 20, width: '100%', maxWidth: 400, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border },
   modalHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
   modalTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: isLight ? '#0F172A' : colors.textPrimary },
-}, layout, 'OvertimeHistoryScreen'));
+}, layout, 'OvertimeHistoryScreen', colors, isLight));

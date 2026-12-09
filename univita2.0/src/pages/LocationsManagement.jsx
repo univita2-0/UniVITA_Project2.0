@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
@@ -270,7 +271,7 @@ const LocationsManagement = () => {
         </div>
       </div>
         {loading ? (
-          <div className="expert-loading">Loading locations...</div>
+          <LoadingPanel label="Loading locations"/>
         ) : loadError ? (<div role="alert" className="arm-load-error">Unable to load locations. <button onClick={loadLocations}>Retry</button></div>) : filteredLocations.length === 0 ? (
           <div className="expert-empty">
             <p>No locations found.</p>

@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import SchedulingTimeInput from '../components/SchedulingTimeInput';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -533,7 +534,7 @@ const Schedule = () => {
           </div>
         </div>
         {loading ? (
-          <div className="sch-loading-state">Loading schedules...</div>
+          <LoadingPanel label="Loading schedules"/>
         ) : loadError ? <div className="sch-loading-state" role="alert">{loadError} <button className="btn-sch-outline" onClick={loadData}>Retry</button></div> : mode==='list' ? (
           <div className="sch-table-wrapper"><table className="sch-table sch-list-table"><thead><tr>{['Instructor','Date','Time','Location','Status','Action'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
             {visibleSessions.map((s,i)=><tr key={s.schedule_id ?? `${s.employee_id}-${s.schedule_date}-${i}`}><td><div className="sch-emp-name">{instructors.find(x=>String(x.employee_id)===String(s.employee_id))?.full_name || s.employee_id}</div><div className="sch-emp-id">{s.employee_id}</div></td><td className="sch-list-date">{formatListDate(s.schedule_date)}</td><td className="sch-list-time">{isLeave(s)?'—':`${formatTo12Hour(s.start_time)} – ${formatTo12Hour(s.end_time)}`}</td><td>{isLeave(s)?'—':s.place}</td><td><span className="sch-list-status">{isLeave(s)?'On Leave':formatListStatus(s.attendance_status)}</span></td><td><button className="btn-sch-outline" onClick={()=>openDetails([s])}>View</button></td></tr>)}

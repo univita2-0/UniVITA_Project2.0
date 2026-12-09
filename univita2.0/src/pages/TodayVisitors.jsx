@@ -1,6 +1,7 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import RegisterGroupVisit from './RegisterGroupVisit';
 // src/pages/TodayVisitors.jsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { User, Info, RefreshCw, ChevronLeft, ChevronRight, Users, CheckCircle2, Search } from 'lucide-react';
@@ -70,6 +71,11 @@ const TodayVisitors = () => {
   const [allBleTags, setAllBleTags] = useState([]);
   const [availableBleTags, setAvailableBleTags] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [visitError, setVisitError] = useState('');
+  const [loadedDate, setLoadedDate] = useState('');
+  const visitRequest = useRef(null);
+  const currentDate = useRef(selectedDate);
+  currentDate.current = selectedDate;
   const [stats, setStats] = useState({ total: 0, arrived: 0, noShow: 0, returned: 0 });
   const [assignments, setAssignments] = useState({});
   const [groupVisitor, setGroupVisitor] = useState(null);
@@ -94,13 +100,21 @@ const TodayVisitors = () => {
   useEffect(() => { setCurrentPage(1); }, [selectedDate, visitTab, search, visitType]);
 
   const fetchVisitorsForDate = useCallback(async (date) => {
-    setLoading(true);
+    if (date !== currentDate.current) return;
+    visitRequest.current?.abort();
+    const controller = new AbortController();
+    visitRequest.current = controller;
+    setLoading(true); setVisitError('');
     try {
       const res = await axios.get(`${API_BASE}/visitor-requests`, {
+        signal: controller.signal,
         params: { date, status: 'APPROVED' },
         ...getAuthHeaders()
       });
-      const data = res.data || [];
+      if (controller.signal.aborted || date !== currentDate.current) return;
+      if (!Array.isArray(res.data)) throw new Error('Invalid visit response');
+      const data = res.data;
+      setLoadedDate(date);
       
       setVisitors(data);
       
@@ -111,9 +125,9 @@ const TodayVisitors = () => {
         returned: data.filter(v => v.returned == 1).length,
       });
     } catch (err) {
-      setVisitors([]); setStats({total:0,arrived:0,noShow:0,returned:0}); toast.error('Unable to load records.');
+      if (!controller.signal.aborted && date === currentDate.current) setVisitError('Unable to load visits.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && date === currentDate.current) setLoading(false);
     }
   }, []);
 
@@ -139,7 +153,7 @@ const TodayVisitors = () => {
     }
   }, []);
 
-  useEffect(() => { fetchVisitorsForDate(selectedDate); }, [selectedDate, fetchVisitorsForDate]);
+  useEffect(() => { fetchVisitorsForDate(selectedDate); return () => visitRequest.current?.abort(); }, [selectedDate, fetchVisitorsForDate]);
   useEffect(() => { fetchBleTags(); }, [fetchBleTags]);
 
   const handleAssignmentChange = (visitorId, field, value) => {
@@ -216,8 +230,7 @@ const TodayVisitors = () => {
     try {
       const res = await axios.put(`${API_BASE}/visitor-requests/${id}/arrive`, { floor, destination: room, ble_id: bleId }, getAuthHeaders());
       setAssignments(prev => { const newAssigns = { ...prev }; delete newAssigns[id]; return newAssigns; });
-      await fetchVisitorsForDate(selectedDate);
-      await fetchBleTags();
+      await Promise.all([fetchVisitorsForDate(selectedDate), fetchBleTags()]);
       toast.success(res.data.message || 'Visitor checked in.');
       return true;
     } catch (err) { toast.error(err.response?.data?.message || 'Error marking arrival.'); return false; }
@@ -228,8 +241,7 @@ const TodayVisitors = () => {
     if (!noShowTargetId) return;
     try {
       await axios.put(`${API_BASE}/visitor-requests/${noShowTargetId}/no-show`, {}, getAuthHeaders());
-      await fetchVisitorsForDate(selectedDate);
-      await fetchBleTags();
+      await Promise.all([fetchVisitorsForDate(selectedDate), fetchBleTags()]);
       toast.info('Visitor marked as no show.');
     } catch (err) { toast.error('Failed to mark as no show.'); } 
     finally { setShowNoShowModal(false); setNoShowTargetId(null); }
@@ -240,8 +252,7 @@ const TodayVisitors = () => {
     if (!returnTargetId) return;
     try {
       await axios.put(`${API_BASE}/visitor-requests/${returnTargetId}/return`, {}, getAuthHeaders());
-      await fetchVisitorsForDate(selectedDate);
-      await fetchBleTags();
+      await Promise.all([fetchVisitorsForDate(selectedDate), fetchBleTags()]);
       toast.success('Visit completed.');
       setGroupVisitor(null);
       setGroupConfirmCheckout(false);
@@ -291,19 +302,19 @@ const TodayVisitors = () => {
       <div className="tv-stats-grid">
         <div className="tv-stat-card">
           <div className="tv-stat-header"><span>Approved Visits</span></div>
-          <div className="tv-stat-value">{stats.total}</div>
+          <div className="tv-stat-value">{loading || visitError || loadedDate !== selectedDate ? '—' : stats.total}</div>
         </div>
         <div className="tv-stat-card">
           <div className="tv-stat-header"><span>Active Visits</span></div>
-          <div className="tv-stat-value">{stats.arrived}</div>
+          <div className="tv-stat-value">{loading || visitError || loadedDate !== selectedDate ? '—' : stats.arrived}</div>
         </div>
         <div className="tv-stat-card">
           <div className="tv-stat-header"><span>Awaiting Arrival</span></div>
-          <div className="tv-stat-value">{visitors.filter(v=>statusOf(v)==="awaiting").length}</div>
+          <div className="tv-stat-value">{loading || visitError || loadedDate !== selectedDate ? '—' : visitors.filter(v=>statusOf(v)==="awaiting").length}</div>
         </div>
         <div className="tv-stat-card">
           <div className="tv-stat-header"><span>Completed</span></div>
-          <div className="tv-stat-value">{stats.returned}</div>
+          <div className="tv-stat-value">{loading || visitError || loadedDate !== selectedDate ? '—' : stats.returned}</div>
         </div>
       </div>
 
@@ -318,11 +329,11 @@ const TodayVisitors = () => {
           <div className="tv-visit-tabs" role="group" aria-label="Visit status">
             {[['awaiting', 'Awaiting Arrival'], ['active', 'Active Visits'], ['completed', 'Completed'], ['no-show', 'No-show']].map(([id, label]) => (
               <button type="button" key={id} className={visitTab === id ? 'active' : ''} aria-pressed={visitTab === id} onClick={() => setVisitTab(id)}>
-                {label} <span>{visitors.filter(v => statusOf(v) === id).length}</span>
+                {label} <span>{loading || visitError || loadedDate !== selectedDate ? '—' : visitors.filter(v => statusOf(v) === id).length}</span>
               </button>
             ))}
           </div>
-          <span className="tv-result-count" aria-live="polite">{loading ? 'Loading…' : `${filteredVisitors.length} record${filteredVisitors.length === 1 ? '' : 's'}`}</span>
+          <span className="tv-result-count" aria-live="polite">{loading ? 'Loading…' : visitError || loadedDate !== selectedDate ? 'Unavailable' : `${filteredVisitors.length} record${filteredVisitors.length === 1 ? '' : 's'}`}</span>
         </div>
         <div className="tv-visit-filters">
           <label className="tv-field tv-search-field">
@@ -334,9 +345,9 @@ const TodayVisitors = () => {
           <button type="button" className="btn-tv-outline" disabled={!search && visitType === 'all'} onClick={() => { setSearch(''); setVisitType('all'); }}>Clear filters</button>
         </div>
         <div className="tv-table-wrapper">
-          {loading ? (
-            <div className="tv-state-box">Loading visitor data...</div>
-          ) : filteredVisitors.length === 0 ? (
+          {loading || loadedDate !== selectedDate && !visitError ? (
+            <LoadingPanel label="Loading visits" />
+          ) : visitError ? <LoadError message={visitError} onRetry={() => fetchVisitorsForDate(selectedDate)} /> : filteredVisitors.length === 0 ? (
             <div className="tv-state-box">
               <User size={26} color="#94A3B8" aria-hidden="true" />
               <p>No visits found</p><span>{search || visitType !== 'all' ? 'Try adjusting the search or visit type.' : 'No matching visits for the selected date and status.'}</span>

@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/PayrollSummary.jsx
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
@@ -204,7 +205,7 @@ const PayrollSummary = () => {
       </div>
 
       {loading ? (
-        <div className="loading-spinner">Loading payroll data...</div>
+        <LoadingPanel label="Loading payroll records"/>
       ) : (
         <div className="summary-table-wrapper">
           <table className="summary-table">

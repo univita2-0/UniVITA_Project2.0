@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/AlertsScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback } from 'react';
 import {
@@ -22,7 +22,7 @@ import { API_URL } from './api';
 export default function AlertsScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
 
   const layout = useMobileLayout();
@@ -320,4 +320,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   errorText: { fontFamily: 'Inter_18pt-Bold', color: '#DC2626', fontSize: 13, marginBottom: 8 },
   retryBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 8, borderWidth: 1, borderColor: isLight ? '#CBD5E1' : colors.border },
   retryText: { fontFamily: 'Inter_18pt-Bold', color: '#0D9488', fontSize: 12 },
-}, layout, 'AlertsScreen'));
+}, layout, 'AlertsScreen', colors, isLight));

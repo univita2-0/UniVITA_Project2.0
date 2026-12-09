@@ -1,3 +1,4 @@
+import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -24,6 +25,7 @@ const BLETagsPanel = () => {
   const [detail,setDetail]=useState(null);
   const [loading, setLoading] = useState(false);
   const [initialLoad, setInitialLoad] = useState(true);
+  const [tagError,setTagError] = useState('');
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
@@ -81,13 +83,14 @@ const BLETagsPanel = () => {
   useEffect(() => { setCurrentPage(1); }, [searchQuery]);
 
   const fetchBleTags = async () => {
-    setInitialLoad(true);
+    setInitialLoad(true); setTagError('');
     try {
       const res = await axios.get(`${API_BASE}/ble-tags`, getAuthHeaders());
-      const sorted = (res.data || []).sort((a, b) => b.id - a.id);
+      if (!Array.isArray(res.data)) throw new Error('Invalid BLE tag response');
+      const sorted = [...res.data].sort((a, b) => b.id - a.id);
       setBleTags(sorted);
     } catch (err) {
-      toast.error('Failed to load BLE tags data.');
+      setTagError('Unable to load BLE tags.');
     } finally {
       setInitialLoad(false);
     }
@@ -203,8 +206,8 @@ const BLETagsPanel = () => {
 
       <div className="expert-card">
         {initialLoad ? (
-          <div className="expert-loading">Loading BLE tags...</div>
-        ) : filteredTags.length === 0 ? (
+          <LoadingPanel label="Loading BLE tags"/>
+        ) : tagError ? <LoadError message={tagError} onRetry={fetchBleTags}/> : filteredTags.length === 0 ? (
           <div className="expert-empty">
             <p>No BLE Tags Found</p>
             {searchQuery ? <span>Try adjusting your search criteria.</span> : canWrite && <span>Click "Register New Tag" to add hardware.</span>}

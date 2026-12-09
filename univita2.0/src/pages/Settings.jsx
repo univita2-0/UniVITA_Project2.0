@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/Settings.jsx — personal Account workspace (existing route retained)
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -189,7 +190,7 @@ export default function Settings({ readOnly = false }) {
     <div className="stx-layout">
       <nav className="stx-nav" aria-label="Account sections">{tabs.map(({id,label,Icon}) => <button key={id} type="button" className={`stx-nav-item ${tab===id?'active':''}`} aria-current={tab===id?'page':undefined} onClick={()=>changeTab(id)} disabled={busy}><Icon size={15}/>{label}</button>)}</nav>
       {loadError && <div className="stx-notice" role="alert"><span>Unable to load account information.</span><button className="stx-btn-secondary" type="button" onClick={load} disabled={loading || busy}><RefreshCw size={14}/> Retry</button></div>}
-      {loading && !user ? <div className="stx-section stx-loading" role="status">Loading account…</div> : !user ? null : <>
+      {loading && !user ? <LoadingPanel label="Loading account"/> : !user ? null : <>
         {tab==='profile' && <div className="stx-profile-workspace">
           <section className="stx-hero">
             <div className="stx-avatar" aria-hidden="true">{initials}</div>

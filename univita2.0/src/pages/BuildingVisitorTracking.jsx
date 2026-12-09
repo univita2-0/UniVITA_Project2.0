@@ -1,3 +1,4 @@
+import { LoadingPanel } from '../components/WorkspaceLoading';
 // src/pages/BuildingVisitorTracking.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
@@ -618,7 +619,7 @@ const saveDestination = async () => {
         {historyLoading && !historyHasLoaded ? (
           <div className="loading-state">
             <div className="spinner"></div>
-            <p>Loading history logs...</p>
+            <LoadingPanel label="Loading tracking history"/>
           </div>
         ) : currentHistoryData.length === 0 ? (
           <div className="empty-state">
@@ -739,7 +740,7 @@ const saveDestination = async () => {
               <option value="confirmed_incident">Confirmed incident</option>
             </select>
           </div>
-          {reviewLoading ? <p>Loading review queue...</p> : filteredReviewEvents.length === 0 ? (
+          {reviewLoading ? <LoadingPanel label="Loading review queue"/> : filteredReviewEvents.length === 0 ? (
             <p>No matching reviewable observations found.</p>
           ) : (
             <div className="v03-review-grid">

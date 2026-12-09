@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/CalendarScreen.js
 import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
@@ -17,7 +17,7 @@ const getPHDateString = (date = new Date()) => date.toLocaleDateString('en-CA', 
 export default function CalendarScreen() {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   
   // Use React.useMemo to safely generate dynamic styles 
@@ -181,18 +181,18 @@ const todayStr = getPHDateString();
           )}
           <View style={styles.buttonRow}>
             <TouchableOpacity style={styles.actionButton} onPress={() => setShowEventsModal(true)} activeOpacity={0.8}>
-              <List size={16} color={isLight ? "#0F172A" : colors.textPrimary} />
-              <Text style={styles.actionButtonText}>Upcoming Events</Text>
+              
+              <Text style={styles.actionButtonText}>Upcoming events</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionButton, styles.holidayButton]} onPress={() => setShowHolidaysModal(true)} activeOpacity={0.8}>
-              <Star size={16} color="#EF4444" />
-              <Text style={[styles.actionButtonText, { color: '#EF4444' }]}>Reference Holidays</Text>
+              
+              <Text style={styles.actionButtonText}>Holidays</Text>
             </TouchableOpacity>
           </View>
 
           <View style={styles.card}>
             <Calendar
-              markedDates={{ ...markedDates, [displayDate]: { ...(markedDates[displayDate] || {}), selected: true, selectedColor: colors.primary, selectedTextColor: '#FFFFFF' } }}
+              markedDates={{ ...markedDates, [displayDate]: { ...(markedDates[displayDate] || {}), selected: true, selectedColor: '#0F766E', selectedTextColor: '#FFFFFF' } }}
               onDayPress={onDayPress}
               onMonthChange={month => setVisibleYear(month.year)}
               theme={{
@@ -205,20 +205,20 @@ const todayStr = getPHDateString();
                 textDayFontFamily: 'Inter_18pt-Medium',
                 textMonthFontFamily: 'Inter_18pt-Bold',
                 textDayHeaderFontFamily: 'Inter_18pt-Medium',
-                textDayFontSize: 15,
-                textMonthFontSize: 18,
+                textDayFontSize: 13,
+                textMonthFontSize: 15,
                 textDayHeaderFontSize: 11,
               }}
             />
           </View>
-          <View style={{ flexDirection: 'row', flexWrap:'wrap', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap:'wrap', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 8 }}>
             <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.primary }} />
             <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Institutional events</Text>
             <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#EF4444', marginLeft: 12 }} />
             <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Reference holidays</Text>
           </View>
           <View style={[styles.card, { padding: 16, marginTop: 12, marginBottom: 12 }]}>
-            <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary, fontSize: 16, marginBottom: 12 }}>Events on {displayDate}</Text>
+            <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary, fontSize: 14, marginBottom: 8 }}>Events · {new Date(displayDate+'T12:00:00Z').toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}</Text>
             {(() => {
               const dayEvents = events.filter(e => e.date?.split('T')[0] === displayDate);
               const dayHolidays = holidays.filter(h => h.date === displayDate);
@@ -231,8 +231,8 @@ const todayStr = getPHDateString();
               )) : <Text style={{ color: colors.textSecondary }}>No events scheduled for this date.</Text>;
             })()}
           </View>
-          <Text style={{fontSize:12,color:colors.textSecondary,marginBottom:12}}>Reference holidays are not a complete official yearly calendar and do not change assigned shifts.</Text>
-          <Text style={[styles.modalEventTitle,{marginTop:8}]}>Upcoming Events</Text>
+          <Text style={{fontSize:12,color:colors.textSecondary,marginBottom:12}}>Reference holidays are informational and do not change assigned shifts.</Text>
+          <Text style={[styles.modalEventTitle,{marginTop:8}]}>Upcoming events</Text>
           {events.filter(e=>e.date.slice(0,10)>=todayStr).slice(0,5).map((item,i)=><View key={String(item.id||i)}>{renderEventItem({item})}</View>)}
         </ScrollView>
 
@@ -241,7 +241,7 @@ const todayStr = getPHDateString();
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Upcoming Events</Text>
+                <Text style={styles.modalTitle}>Upcoming events</Text>
                 <TouchableOpacity onPress={() => setShowEventsModal(false)} activeOpacity={0.8}>
                   <X size={24} color={isLight ? "#64748B" : colors.textSecondary} />
                 </TouchableOpacity>
@@ -359,4 +359,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
     borderRadius: 8, alignSelf: 'flex-start',
   },
   modalHolidayBadgeText: { fontFamily: 'Inter_18pt-Bold', fontSize: 10, color: '#991B1B', letterSpacing: 0.5 },
-}, layout, 'CalendarScreen'));
+}, layout, 'CalendarScreen', colors, isLight));

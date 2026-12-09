@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/SecurityScreen.js
 import React, { useState, useContext, useMemo } from 'react';
 import {
@@ -15,7 +15,7 @@ import { ThemeContext, themeColors } from '../context/ThemeContext';
 
 export default function SecurityScreen({ navigation }) {
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -302,4 +302,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   },
   btnDisabled: { backgroundColor: isLight ? '#94A3B8' : colors.iconBg },
   btnText: { fontFamily: 'Inter_18pt-Bold', color: isLight ? '#FFFFFF' : colors.buttonText, fontSize: 14, letterSpacing: 0.5 }
-}, layout, 'SecurityScreen'));
+}, layout, 'SecurityScreen', colors, isLight));

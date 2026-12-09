@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useMemo, useContext, useCallback, useRef } from 'react';
 import { 
@@ -84,7 +84,7 @@ const getPasswordExpiryInfo = (employee, now = Date.now()) => {
 
 export default function ProfileScreen({ navigation }) {
   const { isDark, toggleTheme } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
@@ -414,7 +414,7 @@ export default function ProfileScreen({ navigation }) {
       <View style={styles.iconBox}><Icon size={20} color={isLight ? "#334155" : colors.primary} /></View>
       <View style={styles.menuTextContainer}>
         <Text style={styles.menuTitle}>{title}</Text>
-        <Text style={styles.menuSub}>{subtitle}</Text>
+        {subtitle ? <Text style={styles.menuSub}>{subtitle}</Text> : null}
       </View>
       <ChevronRight size={18} color={isLight ? "#94A3B8" : colors.textSecondary} />
     </TouchableOpacity>
@@ -427,6 +427,7 @@ export default function ProfileScreen({ navigation }) {
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
           
           <View style={styles.topBar}>
+            <Text style={{color:colors.textPrimary,fontFamily:'Inter_18pt-Bold',fontSize:20}}>Profile</Text>
             <TouchableOpacity onPress={toggleTheme} style={styles.themeToggle} activeOpacity={0.7}>
               {isDark ? <Sun size={20} color={colors.textSecondary} /> : <Moon size={20} color={colors.textSecondary} />}
             </TouchableOpacity>
@@ -484,7 +485,7 @@ export default function ProfileScreen({ navigation }) {
                 {expiryInfo.disabled
                   ? 'Password expiration disabled'
                   : expiryInfo.days === null
-                    ? (temporaryPasswordActive ? 'Temporary password expiration date unavailable' : 'Password expiration date unavailable')
+                    ? (temporaryPasswordActive ? 'Temporary password expiry unavailable' : 'Password expiry unavailable')
                     : expiryInfo.days === 0
                       ? (temporaryPasswordActive ? 'Temporary password expired — change required' : 'Password expired — update required')
                       : `${expiryInfo.estimated ? 'Estimated · ' : ''}${temporaryPasswordActive ? 'Temporary password' : 'Password'} expires in ${expiryInfo.days} ${expiryInfo.days === 1 ? 'day' : 'days'}`}
@@ -493,15 +494,15 @@ export default function ProfileScreen({ navigation }) {
           </View>
 
           <View style={styles.menuSection}>
-            <Text style={styles.sectionHeader}>ACCOUNT</Text>
+            <Text style={styles.sectionHeader}>Account</Text>
             <View style={styles.menuCard}>
-              <MenuItem icon={FileText} title="Personal & Employment Details" subtitle="Official HR records, statutory IDs & address" onPress={() => setShowDetailsModal(true)} />
+              <MenuItem icon={FileText} title="Employee information" onPress={() => setShowDetailsModal(true)} />
               <View style={styles.divider} />
-              <MenuItem icon={User} title="Edit Profile" subtitle="Update your name and email" onPress={() => { setEditName(userData.name); setEditEmail(userData.email); setShowEditModal(true); }} />
+              <MenuItem icon={User} title="Edit profile" onPress={() => { setEditName(userData.name); setEditEmail(userData.email); setShowEditModal(true); }} />
               <View style={styles.divider} />
-              <MenuItem icon={Shield} title="Change Password" subtitle="Update your login credentials" onPress={() => { if (passwordChangeRequired) { handlePasswordChangeRequired(); return; } setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowCurrent(false); setShowNew(false); setShowConfirm(false); setShowPasswordModal(true); }} />
+              <MenuItem icon={Shield} title="Change password" onPress={() => { if (passwordChangeRequired) { handlePasswordChangeRequired(); return; } setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowCurrent(false); setShowNew(false); setShowConfirm(false); setShowPasswordModal(true); }} />
               <View style={styles.divider} />
-              <MenuItem icon={HelpCircle} title="Help Center & Terms" subtitle="Read app instructions and privacy policy" onPress={() => navigation.navigate('HelpAndTerms')} />
+              <MenuItem icon={HelpCircle} title="Help & terms" onPress={() => navigation.navigate('HelpAndTerms')} />
             </View>
           </View>
 
@@ -524,8 +525,8 @@ export default function ProfileScreen({ navigation }) {
             ])} 
             activeOpacity={0.8}
           >
-            <LogOut size={18} color={isLight ? "#FFFFFF" : colors.buttonText} />
-            <Text style={styles.logoutText}>Logout</Text>
+            
+            <Text style={styles.logoutText}>Sign out</Text>
           </TouchableOpacity>
         </ScrollView>
 
@@ -588,14 +589,14 @@ export default function ProfileScreen({ navigation }) {
 
         <Modal visible={showEditModal} animationType="fade" transparent={true} onRequestClose={() => setShowEditModal(false)}>
           <View style={styles.modalOverlay}>
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ width: '100%', alignItems: 'center' }}>
-              <View style={styles.modalContent}>
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex:1,width:'100%',alignItems:'center',justifyContent:'center' }}>
+              <View style={[styles.modalContent,{maxHeight:'94%'}]}>
                 <View style={styles.modalHeaderRow}>
                   <TouchableOpacity onPress={() => setShowEditModal(false)}><ArrowLeft size={24} color={isLight ? "#0F172A" : colors.textPrimary} /></TouchableOpacity>
                   <Text style={styles.modalTitle}>Edit Profile</Text>
                   <View style={{ width: 24 }} />
                 </View>
-                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <ScrollView style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{paddingBottom:4}} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
                   <Text style={styles.inputLabel}>Full Name</Text>
                   <TextInput style={styles.inputField} value={editName} onChangeText={setEditName} placeholder="Enter your full name" placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary} />
                   {editName.length > 0 && !validProfileName && <Text style={styles.fieldError}>Name must be 2–150 characters.</Text>}
@@ -782,4 +783,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   infoDivider: { height: 1, backgroundColor: isLight ? '#F8FAFC' : colors.border },
   detailCloseBtn: { backgroundColor: isLight ? '#0F172A' : '#334155', paddingVertical: 16, borderRadius: 16, alignItems: 'center', marginTop: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 8, elevation: 3 },
   detailCloseBtnText: { fontFamily: 'Inter_18pt-Bold', fontSize: 14, color: '#FFFFFF' }
-}, layout, 'ProfileScreen'));
+}, layout, 'ProfileScreen', colors, isLight));

@@ -1,4 +1,4 @@
-import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
+import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/LeaveBalancesScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback, useRef } from 'react';
 import {
@@ -29,7 +29,7 @@ const isAbortError = (err, controller) =>
 export default function LeaveBalancesScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
-  const colors = isDark ? themeColors.dark : themeColors.light;
+  const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
 
   const layout = useMobileLayout();
@@ -281,4 +281,4 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
 
   noteBox: { backgroundColor: isLight ? '#F0FDFA' : 'rgba(0, 137, 123, 0.1)', padding: 18, borderRadius: 20, marginTop: 20, borderWidth: 1, borderColor: isLight ? '#CCFBF1' : 'rgba(0, 137, 123, 0.3)' },
   noteText: { fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: '#0F766E', textAlign: 'center', lineHeight: 20 },
-}, layout, 'LeaveBalancesScreen'));
+}, layout, 'LeaveBalancesScreen', colors, isLight));
