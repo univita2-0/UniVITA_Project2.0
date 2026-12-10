@@ -77,7 +77,7 @@ export default function EmergencyAlerts() {
   const roles=selected?roleList(selected.target_roles):[];
   const receiptCount=selected?.recipient_count==null?null:Number(selected.recipient_count), readCount=selected?.acknowledged_count==null?null:Number(selected.acknowledged_count);
   return <div className="ea-container ea-workspace">
-    <div className="ea-header"><p className="ea-subtitle">Manage institutional announcements.</p><div className="ea-actions"><button type="button" className="ea-button" disabled={loading||busy} onClick={fetchAlerts}><RefreshCw size={16}/> Refresh</button><button type="button" className="ea-button ea-primary" disabled={busy} onClick={openCreate}><Plus size={16}/> Create Announcement</button></div></div>
+    <div className="ea-header"><div className="ea-actions"><button type="button" className="ea-button" disabled={loading||busy} onClick={fetchAlerts}><RefreshCw size={16}/> Refresh</button><button type="button" className="ea-button ea-primary" disabled={busy} onClick={openCreate}><Plus size={16}/> Create Announcement</button></div></div>
     <section className="ea-stats" aria-label="Announcement summary">{stats.map(([label,value,Icon])=><div className="ea-stat" key={label}><div className="ea-stat-label">{label}<Icon size={17}/></div><strong>{loading||error?'—':value}</strong></div>)}</section>
     <section className="ea-panel">
       <div className="ea-tabs" role="group" aria-label="Announcement views">{[['active','Active'],['history','History']].map(([key,label])=><button type="button" key={key} aria-pressed={tab===key} className={tab===key?'selected':''} onClick={()=>{setTab(key);setPage(1);}}>{label}</button>)}</div>

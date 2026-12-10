@@ -33,16 +33,16 @@ const renderEventBadge = (eventType) => {
   switch(eventType) {
     case 'enter':
     case 'connect':
-      return <span style={{ color: '#059669', background: '#ECFDF5', padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Connected</span>;
+      return <span style={{ color: "var(--uvx-accent)", background: "var(--uvx-success-soft)", padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Connected</span>;
     case 'move':
-      return <span style={{ color: '#D97706', background: '#FFFBEB', padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Moved Room</span>;
+      return <span style={{ color: "var(--uvx-warning)", background: "var(--uvx-warning-soft)", padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Moved Room</span>;
     case 'exit':
     case 'disconnect':
-      return <span style={{ color: '#DC2626', background: '#FEF2F2', padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Disconnected</span>;
+      return <span style={{ color: "var(--uvx-danger)", background: "var(--uvx-danger-soft)", padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Disconnected</span>;
     case 'loitering':
-      return <span style={{ color: '#9D174D', background: '#FCE7F3', padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Loitering</span>;
+      return <span style={{ color: "var(--uvx-danger)", background: "var(--uvx-danger-soft)", padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>Loitering</span>;
     default:
-      return <span style={{ color: '#4B5563', background: '#F3F4F6', padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>{eventType}</span>;
+      return <span style={{ color: "var(--uvx-muted)", background: "var(--uvx-canvas)", padding: '3px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: '600' }}>{eventType}</span>;
   }
 };
 
@@ -154,7 +154,7 @@ const VisitorHistory = () => {
       <div className="vh-header-section">
         <div>
           <h2 className="vh-title">Visitor Tracking History</h2>
-          <p className="vh-subtitle">Review historical BLE tag movement, room detections, and tracking events.</p>
+          <p className="vh-subtitle">Recorded BLE detections and movements</p>
         </div>
         <div className="vh-actions">
           <button className="btn-vh-outline" onClick={fetchHistory} disabled={loading}>
@@ -234,9 +234,9 @@ const VisitorHistory = () => {
               ) : (
                 currentData.map((row) => (
                   <tr key={row.id}>
-                    <td style={{ color: '#4B5563', fontSize: '0.85rem' }}>{formatToManilaTime(row.timestamp)}</td>
+                    <td style={{ color: "var(--uvx-muted)", fontSize: '0.85rem' }}>{formatToManilaTime(row.timestamp)}</td>
                     <td><strong>{row.visitor_name || 'Unknown'}</strong></td>
-                    <td style={{ fontFamily: 'monospace', color: '#6B7280' }}>{row.ble_id}</td>
+                    <td style={{ fontFamily: 'monospace', color: "var(--uvx-muted)" }}>{row.ble_id}</td>
                     <td>{row.floor || '—'}</td>
                     <td>{row.current_room || '—'}</td>
                     <td>{renderEventBadge(row.event_type)}</td>

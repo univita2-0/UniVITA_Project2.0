@@ -268,11 +268,12 @@ const OvertimeRequests = () => {
 
       <section className="ot-records-section" aria-label="Overtime request records">
         <div className="ot-section-header">
-          <div><p>Browse and filter previously submitted requests.</p></div>
+          <div></div>
           <span className="ot-record-count">{filteredHistory.length} record{filteredHistory.length !== 1 ? 's' : ''}</span>
         </div>
       {/* STATUS TABS */}
-      <div className="ot-tabs" role="tablist" aria-label="Overtime status filter">
+      <div className="uv-request-toolbar">
+<div className="ot-tabs" role="tablist" aria-label="Overtime status filter">
         {TABS.map(tab => (
           <button
             key={tab.key}
@@ -293,7 +294,7 @@ const OvertimeRequests = () => {
           <Search size={18} className="text-muted" />
           <input
             type="text"
-            placeholder="Search Name or Employee ID..."
+            placeholder="Search name or ID"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             className="ot-clean-input"
@@ -301,6 +302,7 @@ const OvertimeRequests = () => {
           {searchQuery && <button type="button" className="ot-clear-search" aria-label="Clear search" onClick={() => setSearchQuery('')}><X size={16} /></button>}
         </div>
       </div>
+</div>
 
       <div className="ot-card">
         {loadingHistory ? (
@@ -450,8 +452,8 @@ const OvertimeRequests = () => {
 
                 {/* FIX 10.5 — inline action section hidden for non-HR; read-only hint for Admin */}
                 {normalizeStatus(viewingRequest.status) === 'pending' && canDecide && (
-                  <div style={{ marginTop: '0.75rem', borderTop: '1px solid #F1F5F9', paddingTop: '0.75rem' }}>
-                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.02em', display: 'block', marginBottom: '0.35rem' }}>
+                  <div style={{ marginTop: '0.75rem', borderTop: "1px solid var(--uvx-border)", paddingTop: '0.75rem' }}>
+                    <label style={{ fontSize: '0.75rem', fontWeight: 700, color: "var(--uvx-muted)", textTransform: 'uppercase', letterSpacing: '0.02em', display: 'block', marginBottom: '0.35rem' }}>
                       Review Remarks (required for rejection)
                     </label>
                     <textarea
@@ -461,7 +463,7 @@ const OvertimeRequests = () => {
                       onChange={e => setReviewRemarks(e.target.value)}
                       maxLength={500}
                       style={{
-                        width: '100%', padding: '0.6rem', border: '1px solid #CBD5E1',
+                        width: '100%', padding: '0.6rem', border: "1px solid var(--uvx-border)",
                         borderRadius: '8px', fontFamily: 'inherit', fontSize: '0.85rem',
                         marginBottom: '0.5rem', resize: 'vertical', outline: 'none',
                       }}
@@ -495,8 +497,8 @@ const OvertimeRequests = () => {
 
                 {normalizeStatus(viewingRequest.status) === 'pending' && !canDecide && (
                   <div style={{
-                    marginTop: '0.75rem', borderTop: '1px solid #F1F5F9', paddingTop: '0.75rem',
-                    textAlign: 'center', fontSize: '0.8rem', color: '#64748B', fontStyle: 'italic'
+                    marginTop: '0.75rem', borderTop: "1px solid var(--uvx-border)", paddingTop: '0.75rem',
+                    textAlign: 'center', fontSize: '0.8rem', color: "var(--uvx-muted)", fontStyle: 'italic'
                   }}>
                     Read-only — awaiting HR review
                   </div>
@@ -601,7 +603,7 @@ const OvertimeRequests = () => {
                         </div>
                       ) : (
                         <div className="ot-minimal-footer" style={{ justifyContent: 'center' }}>
-                          <span style={{ fontSize: '0.75rem', color: '#64748B', fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
+                          <span style={{ fontSize: '0.75rem', color: "var(--uvx-muted)", fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
                         </div>
                       )}
                     </div>
@@ -673,13 +675,13 @@ const OvertimeRequests = () => {
                 </div>
 
                 {reviewAction === 'approved' && (
-                  <div style={{ marginTop: '0.75rem', padding: '12px', border: '1px solid #E2E8F0', borderRadius: 6, background: '#F8FAFC' }}>
+                  <div style={{ marginTop: '0.75rem', padding: '12px', border: "1px solid var(--uvx-border)", borderRadius: 6, background: "var(--uvx-surface)" }}>
                     {!overtimeHasEnded(reviewingRequest) && (
-                      <p role="alert" style={{ color: '#B45309', fontSize: 12, margin: '0 0 8px' }}>
+                      <p role="alert" style={{ color: "var(--uvx-warning)", fontSize: 12, margin: '0 0 8px' }}>
                         This overtime period has not ended. The request must remain Pending. You can reject it, or return to review it after the period ends.
                       </p>
                     )}
-                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 12, lineHeight: 1.5, color: '#334155', cursor: overtimeHasEnded(reviewingRequest) ? 'pointer' : 'not-allowed' }}>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 12, lineHeight: 1.5, color: "var(--uvx-text)", cursor: overtimeHasEnded(reviewingRequest) ? 'pointer' : 'not-allowed' }}>
                       <input type="checkbox" checked={evidenceVerified} disabled={!overtimeHasEnded(reviewingRequest)}
                         onChange={e => setEvidenceVerified(e.target.checked)} style={{ marginTop: 3 }} />
                       I have verified that the requested overtime period has ended and reviewed the supporting work evidence or completed attendance record.
@@ -687,7 +689,7 @@ const OvertimeRequests = () => {
                   </div>
                 )}
                 <div style={{ marginTop: '0.75rem' }}>
-                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.02em', display: 'block', marginBottom: '0.35rem' }}>
+                  <label style={{ fontSize: '0.75rem', fontWeight: 700, color: "var(--uvx-muted)", textTransform: 'uppercase', letterSpacing: '0.02em', display: 'block', marginBottom: '0.35rem' }}>
                     Admin Remarks (Visible to Employee)
                   </label>
                   <textarea
@@ -699,7 +701,7 @@ const OvertimeRequests = () => {
                     maxLength={500}
                     onChange={e => setReviewRemarks(e.target.value)}
                     style={{
-                      width: '100%', padding: '0.6rem', border: '1px solid #CBD5E1',
+                      width: '100%', padding: '0.6rem', border: "1px solid var(--uvx-border)",
                       borderRadius: '8px', fontFamily: 'inherit', fontSize: '0.85rem',
                       resize: 'vertical', outline: 'none', boxSizing: 'border-box',
                     }}

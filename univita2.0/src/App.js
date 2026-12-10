@@ -1,3 +1,4 @@
+import { AppearanceProvider, useWorkspaceScope, clearLocalStoragePreservingAppearance } from './components/AppearanceControl';
 // src/App.js
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { LoadingPanel, WorkspaceBoundary } from './components/WorkspaceLoading';
@@ -12,6 +13,8 @@ import EmergencyAlertBanner from './components/EmergencyAlertBanner';
 import 'leaflet/dist/leaflet.css';
 import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
+import './EnterpriseTheme.css';
+import './CareersDirectory.css';
 
 // FIX 10 — RBAC helpers + role matrix now live in a shared module so
 // App.js (route guards) and Layout.jsx (menu filtering) read from ONE source.
@@ -61,9 +64,9 @@ function RequireRole({ roles, children }) {
       `[RequireRole] Blocked: role="${role || 'none'}" attempted a view requiring ${JSON.stringify(roles)}.`
     );
     return (
-      <div style={{ textAlign: 'center', padding: '4rem', background: '#fff', borderRadius: '12px', border: '1px solid #E5E7EB' }}>
-        <h3 style={{ color: '#DC2626', marginBottom: '0.5rem' }}>Access Denied</h3>
-        <p style={{ color: '#6B7280' }}>
+      <div style={{ textAlign: 'center', padding: '4rem', background: "var(--uvx-surface)", borderRadius: '12px', border: "1px solid var(--uvx-border)" }}>
+        <h3 style={{ color: "var(--uvx-danger)", marginBottom: '0.5rem' }}>Access Denied</h3>
+        <p style={{ color: "var(--uvx-muted)" }}>
           Your account does not have permission to view this page.
           If you believe this is an error, contact your System Administrator.
         </p>
@@ -111,14 +114,14 @@ function App() {
 
     if (token && canAccessRoute(role, 'dashboard')) {
       if (role === 'instructor') {
-        localStorage.clear();
+        clearLocalStoragePreservingAppearance();
         setIsAuthenticated(false);
       } else {
         setIsAuthenticated(true);
         setCurrentView('dashboard');
       }
     } else {
-      localStorage.clear();
+      clearLocalStoragePreservingAppearance();
       setIsAuthenticated(false);
     }
 
@@ -165,7 +168,7 @@ function App() {
 
     if (!allowed) return;
   }
-    localStorage.clear();
+    clearLocalStoragePreservingAppearance();
     setIsAuthenticated(false);
     setIsLoggingIn(false);
     setCurrentView('appointment');
@@ -237,7 +240,7 @@ function App() {
       case 'attendance-appeals':
       case 'leave-management':
       case 'leave-balances':
-      case 'overtime-requests': return { title: 'Employee Requests' };
+      case 'overtime-requests': return { title: 'Instructor Requests' };
       case 'schedule': return { title: 'Instructor Schedules' };
       case 'shared-calendar': return { title: 'Shared Calendar' };
       case 'payroll': return { title: 'Payroll Security' };
@@ -262,7 +265,7 @@ function App() {
       case 'system-config': return { title: 'System Configuration' };
       case 'manage-reasons': return { title: 'Website Content Management' };
       case 'landing-cms': return { title: 'Website Content Management' };
-      case 'today-visitors': return { title: 'Today\'s Visitors' };
+      case 'today-visitors': return { title: 'Visit Management' };
       case 'location-tracking': return { title: 'Location Tracking' };
       
       case 'manage-ble': return { title: 'Hardware Management' };
@@ -282,9 +285,9 @@ function App() {
 
     if (!roles) {
       return (
-        <div style={{ textAlign: 'center', padding: '4rem', background: '#fff', borderRadius: '12px', border: '1px solid #E5E7EB' }}>
-          <h3 style={{ color: '#111827' }}>Page Not Found</h3>
-          <p style={{ color: '#6B7280' }}>The module you are looking for does not exist or has been moved.</p>
+        <div style={{ textAlign: 'center', padding: '4rem', background: "var(--uvx-surface)", borderRadius: '12px', border: "1px solid var(--uvx-border)" }}>
+          <h3 style={{ color: "var(--uvx-text)" }}>Page Not Found</h3>
+          <p style={{ color: "var(--uvx-muted)" }}>The module you are looking for does not exist or has been moved.</p>
         </div>
       );
     }
@@ -368,9 +371,9 @@ function App() {
         case 'settings':              return <Settings />;
         default:
           return (
-            <div style={{ textAlign: 'center', padding: '4rem', background: '#fff', borderRadius: '12px', border: '1px solid #E5E7EB' }}>
-              <h3 style={{ color: '#111827' }}>Page Not Found</h3>
-              <p style={{ color: '#6B7280' }}>The module you are looking for does not exist or has been moved.</p>
+            <div style={{ textAlign: 'center', padding: '4rem', background: "var(--uvx-surface)", borderRadius: '12px', border: "1px solid var(--uvx-border)" }}>
+              <h3 style={{ color: "var(--uvx-text)" }}>Page Not Found</h3>
+              <p style={{ color: "var(--uvx-muted)" }}>The module you are looking for does not exist or has been moved.</p>
             </div>
           );
       }
@@ -378,6 +381,11 @@ function App() {
 
     return <RequireRole roles={roles}>{renderView()}</RequireRole>;
   };
+
+  // The public appointment/careers page is intentionally outside the enterprise theme.
+  const isPrivacyPage = window.location.pathname === '/privacy' || window.location.pathname === '/privacy/';
+  const isPublicPreview = new URLSearchParams(window.location.search).get('public') === '1';
+  useWorkspaceScope(isPrivacyPage || (!isPublicPreview && isAuthenticated));
 
   const { title } = getHeaderTitle();
   if (window.location.pathname === '/privacy' || window.location.pathname === '/privacy/') {
@@ -459,4 +467,6 @@ if (
   );
 }
 
-export default App;
+export default function ThemedApp() {
+  return <AppearanceProvider><App /></AppearanceProvider>;
+}

@@ -6,6 +6,9 @@
   background: #f8fafc;
   font-family: 'Inter', system-ui, sans-serif;
 }
+:where(html[data-uv-app]) .uv-hardware-root {
+  background: var(--uvx-surface);
+}
 .uv-hardware-tabs {
   display: flex;
   align-items: center;
@@ -17,6 +20,10 @@
   border-radius: 7px;
   width: max-content;
   max-width: 100%;
+}
+:where(html[data-uv-app]) .uv-hardware-tabs {
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
 }
 .uv-hardware-tab {
   display: inline-flex;
@@ -33,18 +40,33 @@
   white-space: nowrap;
   transition: background-color .15s ease, color .15s ease;
 }
+:where(html[data-uv-app]) .uv-hardware-tab {
+  color: var(--uvx-muted);
+}
 .uv-hardware-tab:hover:not(.is-active) {
   background: #f1f5f9;
   color: #334155;
+}
+:where(html[data-uv-app]) .uv-hardware-tab:hover:not(.is-active) {
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
 }
 .uv-hardware-tab.is-active {
   color: #0f766e;
   background: #ecfdf5;
   border-color: #ccfbf1;
 }
+:where(html[data-uv-app]) .uv-hardware-tab.is-active {
+  color: var(--uvx-accent);
+  background: var(--uvx-success-soft);
+  border-color: var(--uvx-accent-border);
+}
 .uv-hardware-tab:focus-visible {
   outline: 2px solid #0d9488;
   outline-offset: 2px;
+}
+:where(html[data-uv-app]) .uv-hardware-tab:focus-visible {
+  outline: 2px solid var(--uvx-accent);
 }
 /* The parent already supplies the standard 5px 10px 10px page spacing. */
 .uv-hardware-root > [role='tabpanel'] > .expert-container {
@@ -65,3 +87,13 @@
 .uv-hardware-refined .uv-hardware-tabs {margin:0 0 12px; padding:3px; gap:4px; border-radius:6px;}
 .uv-hardware-refined .uv-hardware-tab {min-height:30px; padding:5px 12px; font-size:12px; gap:6px;}
 .uv-hardware-refined .uv-hardware-tab svg {width:14px;height:14px;}
+
+/* Hardware navigation and the active panel's existing action share one row. */
+html[data-uv-app] .lay-page-wrapper .uv-hardware-root.uv-hardware-refined {background:transparent;}
+.uv-hardware-root .uv-hardware-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin:0 0 12px;min-width:0;}
+.uv-hardware-refined .uv-hardware-toolbar .uv-hardware-tabs {margin:0;max-width:100%;}
+.uv-hardware-toolbar .uv-hardware-toolbar-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto;min-width:0;}
+.uv-hardware-toolbar .uv-hardware-toolbar-actions:empty {display:none;}
+html[data-uv-app] .lay-page-wrapper .uv-hardware-toolbar-actions .expert-btn-primary {display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:38px;padding:8px 14px;margin:0;white-space:nowrap;background:var(--uvx-deep);border:1px solid var(--uvx-deep);border-radius:6px;color:#fff;font:600 13px/1.35 var(--uvx-font);cursor:pointer;}
+html[data-uv-app] .lay-page-wrapper .uv-hardware-toolbar-actions .expert-btn-primary:hover {background:#115e59;border-color:#115e59;}
+@media(max-width:480px){.uv-hardware-toolbar .uv-hardware-tabs{width:100%;}.uv-hardware-toolbar .uv-hardware-toolbar-actions{margin-left:auto;}}

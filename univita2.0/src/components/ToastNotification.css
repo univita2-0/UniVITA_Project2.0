@@ -34,10 +34,26 @@
              univitaToastSlideOut 0.3s ease-in 3.7s forwards;
 }
 
+:where(html[data-uv-app]) .notification-container .notification {
+  --toast-accent: var(--uvx-action);
+  --toast-tint: var(--uvx-accent-soft);
+  --toast-ink: var(--uvx-accent);
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+  border: 1px solid var(--uvx-border);
+  border-left: 3px solid var(--uvx-accent);
+}
+
 .notification-container .notification-success {
   --toast-accent: #059669;
   --toast-tint: #ECFDF5;
   --toast-ink: #047857;
+}
+
+:where(html[data-uv-app]) .notification-container .notification-success {
+  --toast-accent: var(--uvx-action);
+  --toast-tint: var(--uvx-success-soft);
+  --toast-ink: var(--uvx-accent);
 }
 
 .notification-container .notification-error {
@@ -46,16 +62,34 @@
   --toast-ink: #B91C1C;
 }
 
+:where(html[data-uv-app]) .notification-container .notification-error {
+  --toast-accent: var(--uvx-danger-solid);
+  --toast-tint: var(--uvx-danger-soft);
+  --toast-ink: var(--uvx-danger);
+}
+
 .notification-container .notification-warning {
   --toast-accent: #D97706;
   --toast-tint: #FFFBEB;
   --toast-ink: #B45309;
 }
 
+:where(html[data-uv-app]) .notification-container .notification-warning {
+  --toast-accent: var(--uvx-warning-solid);
+  --toast-tint: var(--uvx-warning-soft);
+  --toast-ink: var(--uvx-warning);
+}
+
 .notification-container .notification-info {
   --toast-accent: #2563EB;
   --toast-tint: #EFF6FF;
   --toast-ink: #1D4ED8;
+}
+
+:where(html[data-uv-app]) .notification-container .notification-info {
+  --toast-accent: var(--uvx-info-solid);
+  --toast-tint: var(--uvx-secondary);
+  --toast-ink: var(--uvx-info);
 }
 
 .notification-container .notification-content {
@@ -88,6 +122,10 @@
   overflow-wrap: anywhere;
 }
 
+:where(html[data-uv-app]) .notification-container .notification-message {
+  color: var(--uvx-text);
+}
+
 .notification-container .notification-close {
   display: inline-flex;
   align-items: center;
@@ -104,14 +142,27 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
+:where(html[data-uv-app]) .notification-container .notification-close {
+  color: var(--uvx-muted);
+}
+
 .notification-container .notification-close:hover {
   background: #F1F5F9;
   color: #0F172A;
 }
 
+:where(html[data-uv-app]) .notification-container .notification-close:hover {
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+}
+
 .notification-container .notification-close:focus-visible {
   outline: 2px solid #0D9488;
   outline-offset: 2px;
+}
+
+:where(html[data-uv-app]) .notification-container .notification-close:focus-visible {
+  outline: 2px solid var(--uvx-accent);
 }
 
 .notification-container .notification-progress {
@@ -123,6 +174,10 @@
   background: var(--toast-accent);
   transform-origin: left center;
   animation: univitaToastProgress 3s linear forwards;
+}
+
+:where(html[data-uv-app]) .notification-container .notification-progress {
+  background: var(--uvx-action);
 }
 
 @keyframes univitaToastSlideIn {

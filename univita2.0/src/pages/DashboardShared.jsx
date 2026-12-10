@@ -150,10 +150,10 @@ export function useOverview(loader,autoRefresh=false) {
   useEffect(()=>{mounted.current=true;refresh();const timer=autoRefresh?setInterval(()=>{if(document.visibilityState!=='hidden')refresh();},30000):null;return()=>{mounted.current=false;if(timer)clearInterval(timer);};},[refresh,autoRefresh]);
   return {data,busy,updated,failed,refresh};
 }
-export function Shell({state,role,description,children,warning=false,auto=false}) {
+export function Shell({state,role,children,warning=false,auto=false}) {
   const {data,busy,updated,refresh,failed}=state;
   return <main className="uv-dash" aria-label={`${role} overview`}>
-    <header className="uv-dash-toolbar"><p>{description}</p><div><span className="uv-dash-muted">{auto?'Auto refresh · ':''}Updated {timeLabel(updated)}</span><button type="button" className="uv-dash-button" disabled={busy} onClick={refresh}><RefreshCw size={15} className={busy?'uv-dash-spin':''}/>{busy?'Refreshing…':'Refresh'}</button></div></header>
+   
     {!data?(failed?<LoadError message="Unable to load overview." onRetry={refresh}/>:<LoadingPanel label="Loading overview"/>):<>{failed&&<div className="uv-dash-warning" role="alert">Refresh failed. Showing previously loaded data.</div>}{warning&&<div className="uv-dash-warning" role="status"><AlertCircle size={15}/>Some information is unavailable.</div>}{children}</>}
   </main>;
 }
@@ -172,7 +172,7 @@ export function Distribution({items,total}) {
 }
 export function AttendancePanel({summary,navigate}) {
   const items=[['Present','present','#0D9488'],['Late','late','#D97706'],['Absent / Missed','absent','#C65B60'],['Other Statuses','other','#94A3B8']].map(([label,k,color])=>({label,value:summary?.[k],color}));
-  return <Panel title="Attendance Today" action={<LinkButton onClick={()=>navigate('attendance')}>View Attendance Log</LinkButton>}><div className="uv-dash-att-summary"><div><strong>{summary?.rate==null?'—':`${summary.rate}%`}</strong><span>Classified Attendance Rate</span></div><div><strong>{show(summary?.total)}</strong><span>Shift Records</span></div></div><Distribution items={items} total={summary?.total}/>{summary?.total>0&&<p className="uv-dash-note uv-dash-inset">Rate excludes unclassified records.</p>}</Panel>;
+  return <Panel title="Attendance Today" action={<LinkButton onClick={()=>navigate('attendance')}>Attendance log</LinkButton>}><div className="uv-dash-att-summary"><div><strong>{summary?.rate==null?'—':`${summary.rate}%`}</strong><span>Classified attendance rate</span></div><div><strong>{show(summary?.total)}</strong><span>Shift Records</span></div></div><Distribution items={items} total={summary?.total}/>{summary?.total>0&&<p className="uv-dash-note uv-dash-inset">Rate excludes unclassified records.</p>}</Panel>;
 }
 const actionLabels={APPROVE_LEAVE:'Leave approved',REJECT_LEAVE:'Leave rejected',APPROVE_APPEAL:'Appeal approved',REJECT_APPEAL:'Appeal rejected',APPROVE_CORRECTION:'Correction approved',REJECT_CORRECTION:'Correction rejected',PROVISION_ACCOUNT:'Account provisioned',ASSIGN_ROLE:'Role assigned',UPDATE_ROLE:'Role updated',APPROVE_APPOINTMENT:'Appointment approved',REJECT_APPOINTMENT:'Appointment rejected',VISITOR_RETURN:'Visit completed',VISITOR_CHECK_IN:'Visitor checked in',VISITOR_NO_SHOW:'Visitor marked no-show',NEW_APPLICANT:'Application submitted',CLOCK_IN:'Clock-in recorded',CLOCK_OUT:'Clock-out recorded',UPDATE_SCHEDULE:'Schedule updated',CREATE_SCHEDULE:'Schedule created'};
 export function activityLabel(a) {

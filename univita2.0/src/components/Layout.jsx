@@ -45,7 +45,7 @@ const menuConfig = [
   },
   {
     id: 'employees',
-    label: 'Employee Management',
+    label: 'Employees',
     icon: Users,
     path: 'employee-management'
   },
@@ -56,7 +56,7 @@ const menuConfig = [
     submenu: [
       { id: 'daily-attendance', label: 'Attendance Log', path: 'attendance' },
       { id: 'location-tracking', label: 'Location Tracking', path: 'location-tracking' },
-      { id: 'employee-requests', label: 'Employee Requests', path: 'employee-requests' }
+      { id: 'employee-requests', label: 'Instructor Requests', path: 'employee-requests' }
     ]
   },
   {
@@ -80,11 +80,11 @@ const menuConfig = [
   },
   {
     id: 'visitor',
-    label: 'Visitor Management',
+    label: 'Visitors',
     icon: UserCheck,
     submenu: [
       { id: 'manage-request', label: 'Appointment Requests', path: 'manage-request' },
-      { id: 'today-visitors', label: "Today's Visitors", path: 'today-visitors' },
+      { id: 'today-visitors', label: "Visit Management", path: 'today-visitors' },
       { id: 'completed-visits', label: 'Completed Visits', path: 'completed-visits' },
       { id: 'track-visitor', label: 'Visitor Tracking', path: 'track-visitor' },
      
@@ -380,7 +380,7 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
           <div className="lay-brand-identity">
             <div className="lay-brand-copy">
               <span className="lay-brand-name">Uni<span>VITA</span></span>
-              <span className="lay-brand-subtitle">Administration Portal</span>
+              <span className="lay-brand-subtitle">HCT Academy</span>
             </div>
           </div>
           <button type="button" className="lay-sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation">
@@ -388,7 +388,6 @@ const Layout = ({ children, currentView, setView, title, showBack, onBack, onLog
           </button>
         </div>
 
-        <div className="lay-navigation-heading">WORKSPACE</div>
         <nav className="lay-nav-container" aria-label="Administrative modules">
           {filteredMenu.map(item => (
             <SidebarMenuItem

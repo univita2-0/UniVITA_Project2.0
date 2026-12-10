@@ -14,12 +14,22 @@
   font-family: Inter, system-ui, -apple-system, sans-serif;
   font-size: 13px;
 }
+:where(html[data-uv-app]) .em4-page {
+  --em4-teal: var(--uvx-action);
+  --em4-teal-dark: var(--uvx-action);
+  --em4-ink: var(--uvx-text);
+  --em4-muted: var(--uvx-muted);
+  --em4-line: var(--uvx-border);
+  --em4-surface: var(--uvx-surface);
+}
 .em4-page *, .em4-page *::before, .em4-page *::after { box-sizing: border-box; }
 
 .em4-header-copy { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 5px; }
 .em4-header h1 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
 .em4-header p, .em4-dialog-head p { margin: 0; font-size: 12.5px; color: var(--em4-muted); line-height: 1.5; }
 .em4-access-text { display: inline-block; color: #64748b; font-size: 11px; font-weight: 600; line-height: 1.4; }
+:where(html[data-uv-app]) .em4-access-text { color: var(--uvx-muted);
+}
 .em4-header-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 /* 02. Global page actions */
@@ -37,13 +47,24 @@
 }
 .em4-primary, .em4-secondary { min-height: 34px; padding: 7px 12px; font-size: 12px; }
 .em4-primary { background: var(--em4-teal); color: white; border: 1px solid var(--em4-teal); }
+:where(html[data-uv-app]) .em4-primary { background: var(--uvx-action); border: 1px solid var(--uvx-accent);
+}
 .em4-primary:hover:not(:disabled) { background: var(--em4-teal-dark); border-color: var(--em4-teal-dark); }
+:where(html[data-uv-app]) .em4-primary:hover:not(:disabled) { background: var(--uvx-action); border-color: var(--uvx-accent);
+}
 .em4-secondary { background: white; color: #334155; border: 1px solid #cbd5e1; }
+:where(html[data-uv-app]) .em4-secondary { background: var(--uvx-surface); color: var(--uvx-text); border: 1px solid var(--uvx-border);
+}
 .em4-secondary:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+:where(html[data-uv-app]) .em4-secondary:hover:not(:disabled) { background: var(--uvx-surface); border-color: var(--uvx-border);
+}
 .em4-page button:disabled { opacity: .5; cursor: not-allowed; }
 .em4-page input:focus-visible, .em4-page select:focus-visible,
 .em4-page textarea:focus-visible, .em4-page button:focus-visible {
   outline: 2px solid var(--em4-teal); outline-offset: 2px;
+}
+:where(html[data-uv-app]) .em4-page input:focus-visible, :where(html[data-uv-app]) .em4-page select:focus-visible, :where(html[data-uv-app]) .em4-page textarea:focus-visible, :where(html[data-uv-app]) .em4-page button:focus-visible {
+  outline: 2px solid var(--uvx-accent);
 }
 
 /* 03. Personnel summary */
@@ -54,11 +75,17 @@
   background: var(--em4-surface); border: 1px solid var(--em4-line);
   border-radius: 6px; color: var(--em4-teal-dark);
 }
+:where(html[data-uv-app]) .em4-stat { color: var(--uvx-accent);
+}
 .em4-stat span { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--em4-muted); }
 .em4-stat strong { font-size: 23px; line-height: 1.1; color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
+:where(html[data-uv-app]) .em4-stat strong { color: var(--uvx-text);
+}
 
 /* 04. Directory workspace, tabs, search, filter */
 .em4-panel { background: #fff; border: 1px solid var(--em4-line); border-radius: 7px; overflow: hidden; }
+:where(html[data-uv-app]) .em4-panel { background: var(--uvx-surface);
+}
 .em4-panel-heading {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 14px 16px 10px;
@@ -68,13 +95,19 @@
 .em4-panel-heading span { font-size: 11.5px; color: var(--em4-muted); }
 .em4-panel-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .em4-category { display: flex; align-items: stretch; flex-wrap: wrap; gap: 18px; padding: 0 16px; border-bottom: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .em4-category { border-bottom: 1px solid var(--uvx-border);
+}
 .em4-category button {
   min-height: 38px; padding: 8px 1px 9px; background: none;
   border: 0; border-bottom: 2px solid transparent; color: var(--em4-muted);
   font: 600 12px Inter, system-ui, sans-serif; cursor: pointer;
 }
 .em4-category button:hover { color: var(--em4-teal-dark); }
+:where(html[data-uv-app]) .em4-category button:hover { color: var(--uvx-accent);
+}
 .em4-category button.selected { color: var(--em4-teal-dark); border-bottom-color: var(--em4-teal); }
+:where(html[data-uv-app]) .em4-category button.selected { color: var(--uvx-accent); border-bottom-color: var(--uvx-accent);
+}
 .em4-toolbar {
   display: flex;
   align-items: center;
@@ -83,6 +116,9 @@
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid #e6edf1;
+}
+:where(html[data-uv-app]) .em4-toolbar {
+  border-bottom: 1px solid var(--uvx-border);
 }
 
 /* Compact, professional search field */
@@ -106,10 +142,19 @@
   transition: border-color 0.15s ease,
               box-shadow 0.15s ease;
 }
+:where(html[data-uv-app]) .em4-search {
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+  color: var(--uvx-muted);
+}
 
 .em4-search:focus-within {
   border-color: #0d9488;
   box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.08);
+}
+
+:where(html[data-uv-app]) .em4-search:focus-within {
+  border-color: var(--uvx-accent);
 }
 
 /* Remove the inner focus border */
@@ -130,9 +175,17 @@
   color: #0f172a;
   font: 400 12px Inter, system-ui, sans-serif;
 }
+:where(html[data-uv-app]) .em4-page .em4-search input, :where(html[data-uv-app]) .em4-page .em4-search input:focus, :where(html[data-uv-app]) .em4-page .em4-search input:focus-visible {
+
+  color: var(--uvx-text);
+}
 
 .em4-search input::placeholder {
   color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .em4-search input::placeholder {
+  color: var(--uvx-muted);
 }
 
 .em4-search svg {
@@ -155,6 +208,13 @@
   color: #334155;
   font: 500 12px Inter, system-ui, sans-serif;
 }
+:where(html[data-uv-app]) .em4-toolbar > select {
+
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+
+  color: var(--uvx-text);
+}
 
 
 /* 05. Data table, status, compact row actions */
@@ -166,17 +226,38 @@
   text-transform: uppercase; white-space: nowrap;
   border-bottom: 1px solid #e2e8f0;
 }
+:where(html[data-uv-app]) .em4-table th {
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+  border-bottom: 1px solid var(--uvx-border);
+}
 .em4-table td { padding: 11px 15px; font-size: 12px; vertical-align: middle; border-bottom: 1px solid #edf1f5; }
+:where(html[data-uv-app]) .em4-table td { border-bottom: 1px solid var(--uvx-border);
+}
 .em4-table tbody tr:last-child td { border-bottom: 0; }
 .em4-table tbody tr:hover td { background: #f8fbfb; }
+:where(html[data-uv-app]) .em4-table tbody tr:hover td { background: var(--uvx-accent-soft);
+}
 .em4-table td strong { display: block; font-size: 12px; font-weight: 650; line-height: 1.4; color: #0f172a; }
+:where(html[data-uv-app]) .em4-table td strong { color: var(--uvx-text);
+}
 .em4-table td small { display: block; margin-top: 3px; color: var(--em4-muted); font-size: 11px; line-height: 1.3; }
 .em4-id { white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; font-weight: 600; color: #526477; }
+:where(html[data-uv-app]) .em4-id { color: var(--uvx-muted);
+}
 .em4-empty { text-align: center; padding: 42px 16px !important; color: #64748b; }
+:where(html[data-uv-app]) .em4-empty { color: var(--uvx-muted);
+}
 .em4-badge { display: inline-flex; align-items: center; border-radius: 4px; padding: 5px 8px; font-size: 10.5px; line-height: 1.2; font-weight: 700; white-space: nowrap; }
 .em4-badge.active { background: #dcfce7; color: #166534; }
+:where(html[data-uv-app]) .em4-badge.active { background: var(--uvx-success-soft); color: var(--uvx-success);
+}
 .em4-badge.separated { background: #f1f5f9; color: #475569; }
+:where(html[data-uv-app]) .em4-badge.separated { background: var(--uvx-surface); color: var(--uvx-muted);
+}
 .em4-badge.legacy { background: #fef3c7; color: #92400e; }
+:where(html[data-uv-app]) .em4-badge.legacy { background: var(--uvx-warning-soft); color: var(--uvx-warning);
+}
 .em4-table th.em4-actions-head, .em4-table td.em4-actions-cell { text-align: right; }
 .em4-actions-cell { min-width: 110px; }
 .em4-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; flex-wrap: nowrap; }
@@ -185,37 +266,74 @@
   background: white; border: 1px solid #d6e0e8; color: #334155;
   font-size: 11px; line-height: 1; font-weight: 600;
 }
+:where(html[data-uv-app]) .em4-table-action {
+  background: var(--uvx-surface); border: 1px solid var(--uvx-border); color: var(--uvx-text);
+}
 .em4-table-action svg { width: 13px; height: 13px; flex: 0 0 auto; }
 .em4-table-action:hover:not(:disabled) { background: #f1f8f7; border-color: #a8ccc6; color: var(--em4-teal-dark); }
+:where(html[data-uv-app]) .em4-table-action:hover:not(:disabled) { background: var(--uvx-accent-soft); border-color: var(--uvx-accent-border); color: var(--uvx-accent);
+}
 .em4-table-action-status { color: #475569; }
+:where(html[data-uv-app]) .em4-table-action-status { color: var(--uvx-muted);
+}
 
 /* 06. Pagination */
 .em4-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 11.5px; }
+:where(html[data-uv-app]) .em4-pagination { border-top: 1px solid var(--uvx-border); color: var(--uvx-muted);
+}
 .em4-pagination > div { display: flex; align-items: center; gap: 10px; }
 .em4-pagination button { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 29px; border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; cursor: pointer; }
+:where(html[data-uv-app]) .em4-pagination button { border: 1px solid var(--uvx-border); background: var(--uvx-surface);
+}
 
 /* 07. Employee details modal */
 .em4-overlay { position: fixed; inset: 0; z-index: 1200; background: rgba(15,23,42,.56); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .em4-dialog { width: min(940px, 100%); max-height: min(90vh, 900px); display: flex; flex-direction: column; overflow: hidden; background: white; border-radius: 8px; box-shadow: 0 25px 80px rgba(15,23,42,.23); }
+:where(html[data-uv-app]) .em4-dialog { background: var(--uvx-surface);
+}
 .em4-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 17px 20px; border-bottom: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .em4-dialog-head { border-bottom: 1px solid var(--uvx-border);
+}
 .em4-dialog-head h2 { margin: 0 0 5px; font-size: 18px; font-weight: 700; }
 .em4-dialog-head .em4-access-text { margin-top: 6px; }
 .em4-dialog-head > button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; padding: 5px; color: #64748b; background: none; border: 0; cursor: pointer; }
+:where(html[data-uv-app]) .em4-dialog-head > button { color: var(--uvx-muted);
+}
 .em4-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 0 16px; border-bottom: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .em4-tabs { border-bottom: 1px solid var(--uvx-border);
+}
 .em4-tabs button { background: transparent; padding: 12px 11px; border: 0; border-bottom: 2px solid transparent; color: #64748b; font: 600 12px Inter, system-ui, sans-serif; cursor: pointer; }
+:where(html[data-uv-app]) .em4-tabs button { color: var(--uvx-muted);
+}
 .em4-tabs button.selected { color: var(--em4-teal-dark); border-bottom-color: var(--em4-teal); }
+:where(html[data-uv-app]) .em4-tabs button.selected { color: var(--uvx-accent); border-bottom-color: var(--uvx-accent);
+}
 .em4-dialog-body { padding: 20px; overflow-y: auto; }
 .em4-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
 .em4-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #334155; font-weight: 600; }
+:where(html[data-uv-app]) .em4-field { color: var(--uvx-text);
+}
 .em4-field.wide { grid-column: 1 / -1; }
 .em4-field > span { font-size: 11.5px; }
 .em4-field input, .em4-field textarea, .em4-field select { width: 100%; min-width: 0; min-height: 37px; padding: 9px 11px; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; color: #0f172a; font: 400 12px Inter, system-ui, sans-serif; }
+:where(html[data-uv-app]) .em4-field input, :where(html[data-uv-app]) .em4-field textarea, :where(html[data-uv-app]) .em4-field select { background: var(--uvx-surface); border: 1px solid var(--uvx-border); color: var(--uvx-text);
+}
 .em4-field textarea { min-height: 84px; resize: vertical; }
 .em4-display { min-height: 38px; padding: 10px 11px; background: #f8fafc; border: 1px solid #edf1f5; border-radius: 5px; font-weight: 400; overflow-wrap: anywhere; }
+:where(html[data-uv-app]) .em4-display { background: var(--uvx-surface); border: 1px solid var(--uvx-border);
+}
 .em4-upload { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; color: #475569; }
+:where(html[data-uv-app]) .em4-upload { color: var(--uvx-muted);
+}
 .em4-upload a { color: var(--em4-teal-dark); }
+:where(html[data-uv-app]) .em4-upload a { color: var(--uvx-accent);
+}
 .em4-upload p { font-size: 12px; color: #b45309; }
+:where(html[data-uv-app]) .em4-upload p { color: var(--uvx-warning);
+}
 .em4-dialog-footer { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid #e2e8f0; background: white; }
+:where(html[data-uv-app]) .em4-dialog-footer { border-top: 1px solid var(--uvx-border); background: var(--uvx-surface);
+}
 
 /* 08. Responsive adjustments */
 @media (max-width: 980px) {
@@ -248,6 +366,9 @@
   line-height: 1.55;
   color: #64748b;
 }
+:where(html[data-uv-app]) .em4-field-help {
+  color: var(--uvx-muted);
+}
 .em4-field input[list="em4-position-options"] {
   font-weight: 500;
 }
@@ -260,16 +381,30 @@
 .em4-header {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:3px 0 13px;}
 .em4-header-actions {display:flex;align-items:center;gap:8px;}
 .em4-field-help {padding:11px 13px;background:#f0fdfa;border:1px solid #ccfbf1;border-radius:6px;color:#245b56;}
+:where(html[data-uv-app]) .em4-field-help {background:var(--uvx-accent-soft);border:1px solid var(--uvx-accent-border);color:var(--uvx-accent);
+}
 .em4-field select option {color:#0f172a;}
+:where(html[data-uv-app]) .em4-field select option {color:var(--uvx-text);
+}
 .em4-field input:disabled,.em4-field select:disabled {background:#f8fafc;}
+:where(html[data-uv-app]) .em4-field input:disabled, :where(html[data-uv-app]) .em4-field select:disabled {background:var(--uvx-surface);
+}
 @media(max-width:760px){.em4-header{flex-direction:column;align-items:stretch;}.em4-header-actions{justify-content:flex-start;}}
 
 /* HR-requested access role: informational, not a permission grant */
 .em4-role-selection { margin: 0 0 16px; }
 .em4-role-selection > span { color: #334155; font-size: 11.5px; font-weight: 600; }
+:where(html[data-uv-app]) .em4-role-selection > span { color: var(--uvx-text);
+}
 .em4-role-selection select { width: 100%; min-height: 37px; padding: 9px 11px; background: #fff; border: 1px solid #cbd5e1; border-radius: 5px; color: #0f172a; font: 400 12px Inter, system-ui, sans-serif; }
+:where(html[data-uv-app]) .em4-role-selection select { background: var(--uvx-surface); border: 1px solid var(--uvx-border); color: var(--uvx-text);
+}
 .em4-role-selection select:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+:where(html[data-uv-app]) .em4-role-selection select:focus-visible { outline: 2px solid var(--uvx-accent);
+}
 .em4-role-help { color: #64748b; font-size: 11px; font-weight: 400; line-height: 1.5; }
+:where(html[data-uv-app]) .em4-role-help { color: var(--uvx-muted);
+}
 
 /* Show legacy requested-role details consistently in view/edit modals. */
 .em4-role-selection .em4-display { min-height: 37px; }
@@ -279,7 +414,11 @@
 .em4-separation-dialog { width: min(550px, 100%); }
 .em4-separation-dialog .em4-dialog-body { display: flex; flex-direction: column; gap: 15px; }
 .em4-separation-warning { margin: 0; padding: 10px 12px; border: 1px solid #f3d4a2; border-radius: 5px; background: #fffbeb; color: #92400e; font-size: 12px; line-height: 1.5; }
+:where(html[data-uv-app]) .em4-separation-warning { border: 1px solid var(--uvx-warning-border); background: var(--uvx-warning-soft); color: var(--uvx-warning);
+}
 .em4-separation-dialog .em4-field small { font-size: 10.5px; color: #64748b; align-self: flex-end; }
+:where(html[data-uv-app]) .em4-separation-dialog .em4-field small { color: var(--uvx-muted);
+}
 @media (max-width: 600px) {
   .em4-toolbar {
     align-items: stretch;

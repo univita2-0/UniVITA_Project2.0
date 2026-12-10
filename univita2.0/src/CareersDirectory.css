@@ -1,0 +1,53 @@
+/* Public Careers only. Never targets the landing page header, footer, booking form, course modal or Login. */
+html[data-uv-theme] .ap-landing :is(.ap-careers-directory,.ap-career-dialog) {
+  --career-bg:#F8FAFC;--career-surface:#FFFFFF;--career-secondary:#F1F5F9;--career-ink:#0F172A;--career-muted:#475569;--career-border:#E2E8F0;--career-accent:#0F766E;--career-action:#0F766E;--career-selected:#F0FDFA;--career-danger:#B42332;
+}
+html[data-uv-theme=dark] .ap-landing :is(.ap-careers-directory,.ap-career-dialog) {
+  --career-bg:#0A2025;--career-surface:#102C32;--career-secondary:#173A40;--career-ink:#F8FAFC;--career-muted:#B6CACC;--career-border:#25454B;--career-accent:#2DD4BF;--career-selected:#164E4A;--career-danger:#FFA4AB;color-scheme:dark;
+}
+html[data-uv-theme] .ap-landing .ap-careers-directory {background:var(--career-bg);color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-intro {background:var(--career-surface);border-bottom:1px solid var(--career-border);padding-bottom:24px;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-intro h1 {color:var(--career-ink);font-size:clamp(25px,2.4vw,34px);font-weight:650;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-intro p {color:var(--career-muted);font-size:14px;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-container {max-width:1520px;margin-inline:auto;padding-inline:clamp(16px,3.5vw,48px);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-main {padding-block:24px 40px;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-heading h2 {font-size:20px;color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-filters {padding:14px;background:var(--career-surface);border:1px solid var(--career-border);border-radius:8px;grid-template-columns:minmax(0,1fr) minmax(180px,270px);}
+html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-field,.ap-cd-results,.ap-cd-meta,.ap-cd-description,.ap-cd-salary,.ap-cd-process p,.ap-cd-empty p) {color:var(--career-muted);}
+html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-search,.ap-cd-field select) {background:var(--career-bg);border-color:var(--career-border);color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-search input {color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-search input::placeholder {color:var(--career-muted);}
+html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-search svg,.ap-cd-department,.ap-cd-prc,.ap-cd-text-button) {color:var(--career-accent);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-list {background:var(--career-surface);border-color:var(--career-border);border-radius:8px;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job {grid-template-columns:minmax(0,1fr) minmax(155px,210px) auto;gap:20px;padding:18px 22px;border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job:hover {background:var(--career-bg);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job h3 {color:var(--career-ink);font-size:18px;font-weight:650;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-description {font-size:13px;line-height:1.6;max-width:90ch;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-salary {text-align:right;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-salary strong {color:var(--career-ink);font-size:15px;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-secondary,html[data-uv-theme] .ap-landing .ap-career-dialog .btn-ap-cancel {background:var(--career-surface);color:var(--career-ink);border:1px solid var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-secondary:hover,html[data-uv-theme] .ap-landing .ap-career-dialog .btn-ap-cancel:hover {background:var(--career-secondary);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-primary,html[data-uv-theme] .ap-landing .ap-career-dialog .btn-ap-primary {background:var(--career-action);color:#fff;border-color:var(--career-action);box-shadow:none;}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-primary:hover,html[data-uv-theme] .ap-landing .ap-career-dialog .btn-ap-primary:hover:not(:disabled) {background:#115E59;}
+html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-empty h3,.ap-cd-process h2,.ap-cd-process ol) {color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-skeleton-row,.ap-cd-process) {border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-skeleton-row i {background:var(--career-secondary);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-process {margin-top:24px;padding:18px;border:1px solid var(--career-border);border-radius:8px;background:var(--career-surface);}
+html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-process li::marker {color:var(--career-accent);}
+/* Wider application/details dialogs, with the existing field order, submission and focus handling intact. */
+html[data-uv-theme] .ap-landing .ap-career-dialog {max-width:720px;background:var(--career-surface);border-color:var(--career-border);color:var(--career-ink);border-radius:9px;}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(.ap-job-modal-header-formal,.ap-job-modal-footer,.ap-modal-header,.ap-modal-footer) {background:var(--career-surface);border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(h2,h3,.ap-stat-val,.ap-form-group label) {color:var(--career-ink);}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(.ap-job-meta-light,.ap-stat-label,.ap-job-section p,.ap-cd-application-position,.ap-applicant-consent,.ap-file-text) {color:var(--career-muted);}
+html[data-uv-theme] .ap-landing .ap-career-dialog .ap-job-stats-grid {gap:1px;background:var(--career-border);border:1px solid var(--career-border);border-radius:7px;overflow:hidden;}
+html[data-uv-theme] .ap-landing .ap-career-dialog .ap-stat-box {background:var(--career-bg);border:0;border-radius:0;}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(.ap-btn-close,.ap-job-meta-light span) {background:var(--career-secondary);color:var(--career-muted);border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(.ap-job-prc-inline-notice,.ap-job-prc-badge) {background:var(--career-selected);color:var(--career-accent);border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-career-dialog .ap-form-group :is(input:not([type=file]),textarea) {background:var(--career-bg);color:var(--career-ink);border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(input,textarea)::placeholder {color:var(--career-muted);}
+html[data-uv-theme] .ap-landing .ap-career-dialog .ap-file-upload-box {background:var(--career-bg);border-color:var(--career-border);}
+html[data-uv-theme] .ap-landing .ap-career-dialog :is(.ap-cd-attach,.ap-file-name-success) {color:var(--career-accent);}
+html[data-uv-theme] .ap-landing .ap-career-dialog .ap-form-error {color:var(--career-danger);}
+html[data-uv-theme] .ap-landing :is(.ap-careers-directory,.ap-career-dialog) :is(button,input,select,textarea,a):focus-visible {outline:2px solid var(--career-accent);outline-offset:2px;}
+@media(max-width:760px){html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:16px;}html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-salary {text-align:left;}html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job-info {grid-column:1/-1;}html[data-uv-theme] .ap-landing .ap-career-dialog {max-width:calc(100vw - 28px);}}
+@media(max-width:520px){html[data-uv-theme] .ap-landing .ap-careers-directory :is(.ap-cd-filters,.ap-cd-job) {grid-template-columns:minmax(0,1fr);}html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-job-info {grid-column:auto;}html[data-uv-theme] .ap-landing .ap-careers-directory .ap-cd-actions {justify-content:stretch;}html[data-uv-theme] .ap-landing .ap-career-application {padding:16px;}}

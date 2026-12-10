@@ -1,5 +1,6 @@
 import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { Search, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
@@ -13,7 +14,7 @@ const getAuthHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('auth_token')}` }
 });
 
-const BLETagsPanel = () => {
+const BLETagsPanel = ({ actionsTarget } = {}) => {
   const currentUserRole = getUserRole();
   const isAdmin = currentUserRole === 'admin';
   const isSecurity = currentUserRole === 'security';
@@ -162,23 +163,17 @@ const BLETagsPanel = () => {
   useEffect(() => { setCurrentPage(page => Math.min(page, Math.max(1, totalPages))); }, [totalPages]);
   const currentTags = filteredTags.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
+  const headerAction = (
+    <button className="expert-btn-primary" onClick={() => setShowAddModal(true)}>
+      Register New Tag
+    </button>
+  );
+
   return (
     <div className="expert-container univita-ble-page uv-compact-visitor uv-device-page">
-      <div className="expert-header">
-        <div className="expert-title-group">
-          <div>
-            
-            <p className="expert-subtitle">Register and manage hardware BLE tags for tracking.</p>
-          </div>
-        </div>
-        <div className="uv-hardware-header-actions">
-        {canWrite && (
-          <button className="expert-btn-primary" onClick={() => setShowAddModal(true)}>
-            Register New Tag
-          </button>
-        )}
-        </div>
-      </div>
+      {canWrite && (actionsTarget
+        ? createPortal(headerAction, actionsTarget)
+        : actionsTarget === undefined ? <div className="expert-header"><div className="uv-hardware-header-actions">{headerAction}</div></div> : null)}
 
       {!canWrite && (
         <p className="expert-readonly-banner" role="note">View-only access</p>

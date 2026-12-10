@@ -31,6 +31,27 @@
   line-height: 1.5;
 }
 
+:where(html[data-uv-app]) .expert-container.univita-ble-page{
+  --bg: var(--uvx-surface);
+  --surface: var(--uvx-surface);
+  --border: var(--uvx-border);
+  --border-soft: var(--uvx-border);
+  --text: var(--uvx-text);
+  --text-2: var(--uvx-muted);
+  --text-muted: var(--uvx-muted);
+  --primary: var(--uvx-action);
+  --primary-hover: var(--uvx-action);
+  --accent: var(--uvx-action);
+  --accent-hover: var(--uvx-action);
+  --accent-soft: var(--uvx-accent-soft);
+  --accent-border: var(--uvx-accent-border);
+  --danger: var(--uvx-danger-solid);
+  --danger-soft: var(--uvx-danger-soft);
+  --danger-border: var(--uvx-danger-border);
+  --shadow-sm: var(--uvx-shadow);
+  --shadow-md: var(--uvx-shadow);
+}
+
 .univita-ble-page .expert-header {
   display: flex;
   justify-content: space-between;
@@ -78,6 +99,12 @@
   margin-bottom: 1.5rem;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-readonly-banner{
+  background: var(--uvx-accent-soft);
+  border: 1px solid var(--uvx-accent-border);
+  color: var(--uvx-accent);
+}
+
 .univita-ble-page .expert-btn-primary, .univita-ble-page .expert-btn-secondary {
   display: inline-flex;
   align-items: center;
@@ -101,17 +128,33 @@
   color: #FFFFFF;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary{
+  background: var(--uvx-action);
+}
+
 .univita-ble-page .expert-btn-primary:hover:not(:disabled) {
   background: var(--primary-hover);
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary:hover:not(:disabled){
+  background: var(--uvx-action);
 }
 
 .univita-ble-page .expert-btn-primary.bg-red {
   background: #EF4444;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary.bg-red{
+  background: var(--uvx-danger-solid);
+}
+
 .univita-ble-page .expert-btn-primary.bg-red:hover:not(:disabled) {
   background: var(--danger);
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary.bg-red:hover:not(:disabled){
+  background: var(--uvx-danger-solid);
 }
 
 .univita-ble-page .expert-btn-primary:disabled {
@@ -126,10 +169,19 @@
   box-shadow: var(--shadow-sm);
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-secondary{
+  border-color: var(--uvx-border);
+}
+
 .univita-ble-page .expert-btn-secondary:hover:not(:disabled) {
   background: #F1F5F9;
   color: var(--text);
   border-color: #94A3B8;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-secondary:hover:not(:disabled){
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .univita-ble-page .expert-btn-secondary:disabled {
@@ -170,10 +222,20 @@
   transition: all 0.15s ease;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-search-input-group{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .univita-ble-page .expert-search-input-group:focus-within {
   border-color: var(--accent);
   background: #FFFFFF;
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-search-input-group:focus-within{
+  border-color: var(--uvx-accent);
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-clean-input {
@@ -197,10 +259,19 @@
   height: 40px;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-clean-input.border{
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .expert-clean-input.border:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
   outline: none;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-clean-input.border:focus{
+  border-color: var(--uvx-accent);
 }
 
 .univita-ble-page .cursor-pointer {
@@ -216,6 +287,10 @@
   font-weight: 500;
   border: 1px solid var(--border);
   white-space: nowrap;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-stats-badge{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-stats-badge strong {
@@ -255,6 +330,10 @@
   white-space: nowrap;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-table th{
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .expert-table td {
   padding: 1rem 1.25rem;
   font-size: 0.9375rem;
@@ -265,6 +344,10 @@
 
 .univita-ble-page .expert-table tr:hover td {
   background: #F8FAFC;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-table tr:hover td{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-table tr:last-child td {
@@ -295,6 +378,10 @@
   color: #EF4444;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .text-danger{
+  color: var(--uvx-danger);
+}
+
 .univita-ble-page .text-center {
   text-align: center;
 }
@@ -313,6 +400,10 @@
   letter-spacing: 0.05em;
   font-weight: 500;
   border: 1px solid var(--border);
+}
+
+:where(html[data-uv-app]) .univita-ble-page .bt-mac-badge{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-action-group {
@@ -343,6 +434,10 @@
   color: var(--text);
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon:hover{
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .expert-btn-icon.danger:hover {
   background: var(--danger-soft);
   border-color: var(--danger-border);
@@ -357,6 +452,10 @@
   border-top: 1px solid var(--border);
   flex-wrap: wrap;
   gap: 1rem;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-pagination{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-page-info {
@@ -387,10 +486,20 @@
   transition: all 0.15s;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-page-btn{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .univita-ble-page .expert-page-btn:hover:not(:disabled) {
   background: #F1F5F9;
   color: var(--text);
   border-color: #94A3B8;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-page-btn:hover:not(:disabled){
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .univita-ble-page .expert-page-btn:disabled {
@@ -434,6 +543,10 @@
   color: var(--accent);
   font-weight: 600;
   font-size: 0.9375rem;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-loading{
+  color: var(--uvx-accent);
 }
 
 .univita-ble-page .expert-form-stack {
@@ -480,6 +593,10 @@
   border: 1px solid var(--border);
   margin-top: 0.5rem;
   width: 100%;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-confirm-note{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-confirm-note p {
@@ -533,6 +650,14 @@
   font-family: 'Inter', system-ui, sans-serif;
 }
 
+:where(html[data-uv-app]) .expert-container.univita-ble-page{
+  --bg: var(--uvx-surface);
+  --primary: var(--uvx-action);
+  --primary-hover: var(--uvx-action);
+  --accent: var(--uvx-action);
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .expert-header {
   margin: 8px 0 14px;
   align-items: center;
@@ -556,6 +681,10 @@
   letter-spacing: .09em;
   font-weight: 700;
   color: #0D9488;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-section-kicker{
+  color: var(--uvx-accent);
 }
 
 .univita-ble-page .uv-hardware-header-actions {
@@ -582,10 +711,19 @@
   box-shadow: 0 1px 2px rgba(15,23,42,.025);
 }
 
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .univita-ble-page .uv-hardware-metric span {
   font-size: 11px;
   font-weight: 650;
   color: #64748B;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric span{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .uv-hardware-metric strong {
@@ -596,9 +734,17 @@
   line-height: 1.2;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric strong{
+  color: var(--uvx-text);
+}
+
 .univita-ble-page .uv-hardware-metric small {
   font-size: 10px;
   color: #8A9AAA;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric small{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .expert-search-card {
@@ -620,6 +766,10 @@
   letter-spacing: .045em;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-table th{
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .expert-table td {
   padding: 11px 13px;
   font-size: 12px;
@@ -636,8 +786,16 @@
   background: #0B3B40;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary{
+  background: var(--uvx-deep);
+}
+
 .univita-ble-page .expert-btn-primary:hover:not(:disabled) {
   background: #07575A;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary:hover:not(:disabled){
+  background: var(--uvx-deep);
 }
 
 .univita-ble-page .expert-btn-icon {
@@ -646,10 +804,18 @@
   padding: 6px;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon{
+  border: 1px solid var(--uvx-border);
+}
+
 .univita-ble-page .expert-search-input-group {
   height: 35px;
   background: white;
   padding: 0 10px;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-search-input-group{
+  background: var(--uvx-surface);
 }
 
 .univita-ble-page .expert-clean-input {
@@ -666,6 +832,10 @@
   background: #fff;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-pagination{
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .uv-search-clear {
   display: inline-flex;
   align-items: center;
@@ -677,13 +847,25 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .uv-search-clear{
+  color: var(--uvx-muted);
+}
+
 .univita-ble-page .uv-search-clear:hover {
   color: #0B3B40;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-search-clear:hover{
+  color: var(--uvx-accent);
 }
 
 .univita-ble-page :is(button,input,select):focus-visible {
   outline: 2px solid #0D9488;
   outline-offset: 2px;
+}
+
+:where(html[data-uv-app]) .univita-ble-page :is(button,input,select):focus-visible{
+  outline: 2px solid var(--uvx-accent);
 }
 
 @media (max-width:700px) {
@@ -718,6 +900,11 @@
   font-size: 13px;
 }
 
+:where(html[data-uv-app]) .expert-container.univita-ble-page{
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+}
+
 .univita-ble-page .expert-readonly-banner {
   display: block;
   padding: 0;
@@ -731,6 +918,10 @@
   line-height: 1.45;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-readonly-banner{
+  color: var(--uvx-muted);
+}
+
 .univita-ble-page .expert-header {
   margin: 4px 0 12px;
   gap: 12px;
@@ -741,6 +932,10 @@
   font-size: 12px;
   line-height: 1.5;
   color: #64748B;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-subtitle{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .uv-hardware-metrics {
@@ -757,10 +952,19 @@
   box-shadow: none;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric{
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page .uv-hardware-metric span {
   color: #64748B;
   font-size: 11px;
   font-weight: 600;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric span{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .uv-hardware-metric strong {
@@ -771,9 +975,17 @@
   letter-spacing: -0.02em;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric strong{
+  color: var(--uvx-text);
+}
+
 .univita-ble-page .uv-hardware-metric small {
   color: #94A3B8;
   font-size: 11px;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .uv-hardware-metric small{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .expert-btn-primary,
@@ -792,10 +1004,20 @@
   border-color: #0D9488;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary{
+  background: var(--uvx-action);
+  border-color: var(--uvx-accent);
+}
+
 .univita-ble-page .expert-btn-primary:hover:not(:disabled) {
   background: #0F766E;
   border-color: #0F766E;
   box-shadow: none;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-primary:hover:not(:disabled){
+  background: var(--uvx-deep);
+  border-color: var(--uvx-accent);
 }
 
 .univita-ble-page .expert-search-card,
@@ -803,6 +1025,10 @@
   border-color: #E2E8F0;
   border-radius: 7px;
   box-shadow: none;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-search-card, :where(html[data-uv-app]) .univita-ble-page .expert-card{
+  border-color: var(--uvx-border);
 }
 
 .univita-ble-page .expert-search-card {
@@ -817,6 +1043,11 @@
   border-radius: 5px;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-search-input-group{
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
+}
+
 .univita-ble-page .expert-stats-badge {
   padding: 0;
   border: 0;
@@ -824,6 +1055,10 @@
   font-size: 12px;
   color: #64748B;
   font-weight: 500;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-stats-badge{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .expert-table th {
@@ -835,11 +1070,20 @@
   letter-spacing: 0.035em;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-table th{
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .univita-ble-page .expert-table td {
   padding: 11px 14px;
   font-size: 13px;
   color: #334155;
   line-height: 1.45;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-table td{
+  color: var(--uvx-text);
 }
 
 .univita-ble-page .expert-action-group {
@@ -868,18 +1112,38 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+  color: var(--uvx-text);
+}
+
 .univita-ble-page .expert-btn-icon:hover {
   background: #F8FAFC;
   border-color: #94A3B8;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon:hover{
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .univita-ble-page .expert-btn-icon.danger {
   color: #B42318;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon.danger{
+  color: var(--uvx-danger);
+}
+
 .univita-ble-page .expert-btn-icon.danger:hover {
   background: #FEF2F2;
   border-color: #FECACA;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-btn-icon.danger:hover{
+  background: var(--uvx-danger-soft);
+  border-color: var(--uvx-danger-border);
 }
 
 .univita-ble-page .expert-form-group label {
@@ -888,6 +1152,10 @@
   color: #475569;
   text-transform: none;
   letter-spacing: 0;
+}
+
+:where(html[data-uv-app]) .univita-ble-page .expert-form-group label{
+  color: var(--uvx-muted);
 }
 
 .univita-ble-page .expert-form-stack {
@@ -923,6 +1191,11 @@
   border-radius: 5px;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-confirm-note{
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
+}
+
 .univita-ble-page .expert-empty {
   padding: 32px 16px;
   gap: 5px;
@@ -941,9 +1214,17 @@
   background: #FFFFFF;
 }
 
+:where(html[data-uv-app]) .univita-ble-page .expert-pagination{
+  background: var(--uvx-surface);
+}
+
 .univita-ble-page :is(button, input, select):focus-visible {
   outline: 2px solid #0D9488;
   outline-offset: 2px;
+}
+
+:where(html[data-uv-app]) .univita-ble-page :is(button, input, select):focus-visible{
+  outline: 2px solid var(--uvx-accent);
 }
 
 @media (max-width: 700px) {
@@ -1001,6 +1282,25 @@
   transition: border-color 0.15s ease,
               box-shadow 0.15s ease !important;
 }
+:where(html[data-uv-app]) :is(
+  .jp-search,
+  .lt-search-input-group,
+  .aa-search-input-group,
+  .ac-search-input-wrapper:not(.date-picker),
+  .ot-search-input-group,
+  .lbm-search-input-group,
+  .lm-page .expert-search-input-group,
+  .vm-search-input-group,
+  .univita-scanner-page .expert-search-input-group,
+  .univita-ble-page .expert-search-input-group,
+  .facility-locations .expert-search-input-group,
+  .mr-search-wrapper,
+  .uv-admin-audit .al-filter-group.search,
+  .pm-search-box
+){
+  background: var(--uvx-surface) !important;
+  border: 1px solid var(--uvx-border) !important;
+}
 
 /* Search text input - never display a second border */
 :is(
@@ -1035,6 +1335,24 @@
   font-size: 13px !important;
   font-weight: 400 !important;
   color: #0F172A !important;
+}
+:where(html[data-uv-app]) :is(
+  .jp-search,
+  .lt-search-input-group,
+  .aa-search-input-group,
+  .ac-search-input-wrapper:not(.date-picker),
+  .ot-search-input-group,
+  .lbm-search-input-group,
+  .lm-page .expert-search-input-group,
+  .vm-search-input-group,
+  .univita-scanner-page .expert-search-input-group,
+  .univita-ble-page .expert-search-input-group,
+  .facility-locations .expert-search-input-group,
+  .mr-search-wrapper,
+  .uv-admin-audit .al-filter-group.search,
+  .pm-search-box
+) > input{
+  color: var(--uvx-text) !important;
 }
 
 /* Remove nested borders on focus */
@@ -1095,6 +1413,24 @@
   border-color: #0D9488 !important;
   box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.10) !important;
 }
+:where(html[data-uv-app]) :is(
+  .jp-search,
+  .lt-search-input-group,
+  .aa-search-input-group,
+  .ac-search-input-wrapper:not(.date-picker),
+  .ot-search-input-group,
+  .lbm-search-input-group,
+  .lm-page .expert-search-input-group,
+  .vm-search-input-group,
+  .univita-scanner-page .expert-search-input-group,
+  .univita-ble-page .expert-search-input-group,
+  .facility-locations .expert-search-input-group,
+  .mr-search-wrapper,
+  .uv-admin-audit .al-filter-group.search,
+  .pm-search-box
+):focus-within{
+  border-color: var(--uvx-accent) !important;
+}
 
 /* Consistent search icon */
 :is(
@@ -1118,6 +1454,24 @@
   height: 17px;
   color: #94A3B8;
 }
+:where(html[data-uv-app]) :is(
+  .jp-search,
+  .lt-search-input-group,
+  .aa-search-input-group,
+  .ac-search-input-wrapper:not(.date-picker),
+  .ot-search-input-group,
+  .lbm-search-input-group,
+  .lm-page .expert-search-input-group,
+  .vm-search-input-group,
+  .univita-scanner-page .expert-search-input-group,
+  .univita-ble-page .expert-search-input-group,
+  .facility-locations .expert-search-input-group,
+  .mr-search-wrapper,
+  .uv-admin-audit .al-filter-group.search,
+  .pm-search-box
+) > svg{
+  color: var(--uvx-muted);
+}
 
 /* Placeholder */
 :is(
@@ -1138,6 +1492,24 @@
 ) > input::placeholder {
   color: #94A3B8 !important;
   opacity: 1;
+}
+:where(html[data-uv-app]) :is(
+  .jp-search,
+  .lt-search-input-group,
+  .aa-search-input-group,
+  .ac-search-input-wrapper:not(.date-picker),
+  .ot-search-input-group,
+  .lbm-search-input-group,
+  .lm-page .expert-search-input-group,
+  .vm-search-input-group,
+  .univita-scanner-page .expert-search-input-group,
+  .univita-ble-page .expert-search-input-group,
+  .facility-locations .expert-search-input-group,
+  .mr-search-wrapper,
+  .uv-admin-audit .al-filter-group.search,
+  .pm-search-box
+) > input::placeholder{
+  color: var(--uvx-muted) !important;
 }
 
 /* Clear button, when available */

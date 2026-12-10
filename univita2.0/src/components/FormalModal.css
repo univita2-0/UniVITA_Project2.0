@@ -24,6 +24,15 @@
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+:where(html[data-uv-app]) .formal-modal-overlay {
+  --fm-ink: var(--uvx-text);
+  --fm-muted: var(--uvx-muted);
+  --fm-border: var(--uvx-border);
+  --fm-teal: var(--uvx-action);
+  --fm-teal-dark: var(--uvx-action);
+  --fm-danger: var(--uvx-danger-solid);
+}
+
 .formal-modal-overlay *,
 .formal-modal-overlay *::before,
 .formal-modal-overlay *::after {
@@ -56,6 +65,11 @@
   animation: fm-dialog-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+:where(html[data-uv-app]) .formal-modal-content {
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .formal-modal-header {
   display: flex;
   flex: 0 0 auto;
@@ -66,6 +80,10 @@
   padding: 17px 24px;
   background: #fff;
   border-bottom: 1px solid var(--fm-border);
+}
+
+:where(html[data-uv-app]) .formal-modal-header {
+  background: var(--uvx-surface);
 }
 
 .formal-modal-title {
@@ -93,10 +111,19 @@
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
+:where(html[data-uv-app]) .formal-close-btn {
+  color: var(--uvx-muted);
+}
+
 .formal-close-btn:hover {
   color: var(--fm-ink);
   background: #f1f5f9;
   border-color: #e2e8f0;
+}
+
+:where(html[data-uv-app]) .formal-close-btn:hover {
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .formal-close-btn:focus-visible,
@@ -106,6 +133,10 @@
 .formal-modal-overlay textarea:focus-visible {
   outline: 2px solid var(--fm-teal);
   outline-offset: 2px;
+}
+
+:where(html[data-uv-app]) .formal-close-btn:focus-visible, :where(html[data-uv-app]) .formal-modal-overlay button:focus-visible, :where(html[data-uv-app]) .formal-modal-overlay input:focus-visible, :where(html[data-uv-app]) .formal-modal-overlay select:focus-visible, :where(html[data-uv-app]) .formal-modal-overlay textarea:focus-visible {
+  outline: 2px solid var(--uvx-accent);
 }
 
 .formal-modal-body {
@@ -118,11 +149,19 @@
   scrollbar-color: #cbd5e1 transparent;
 }
 
+:where(html[data-uv-app]) .formal-modal-body {
+  background: var(--uvx-surface);
+}
+
 .formal-modal-body p {
   margin: 0 0 16px;
   color: #475569;
   font-size: 14px;
   line-height: 1.65;
+}
+
+:where(html[data-uv-app]) .formal-modal-body p {
+  color: var(--uvx-muted);
 }
 
 .formal-modal-body p:last-child {
@@ -142,6 +181,10 @@
   border-top: 1px solid var(--fm-border);
 }
 
+:where(html[data-uv-app]) .formal-modal-footer {
+  background: var(--uvx-surface);
+}
+
 /* Shared form classes retained for existing administrative dialogs. */
 .formal-modal-body .modal-form-group {
   margin-bottom: 18px;
@@ -154,6 +197,10 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
+}
+
+:where(html[data-uv-app]) .formal-modal-body .modal-label {
+  color: var(--uvx-text);
 }
 
 .formal-modal-body .modal-input,
@@ -173,13 +220,26 @@
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
+:where(html[data-uv-app]) .formal-modal-body .modal-input, :where(html[data-uv-app]) .formal-modal-body .modal-select {
+  background-color: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .formal-modal-body .modal-input::placeholder {
   color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .formal-modal-body .modal-input::placeholder {
+  color: var(--uvx-muted);
 }
 
 .formal-modal-body .modal-input:hover,
 .formal-modal-body .modal-select:hover {
   border-color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .formal-modal-body .modal-input:hover, :where(html[data-uv-app]) .formal-modal-body .modal-select:hover {
+  border-color: var(--uvx-border);
 }
 
 .formal-modal-body .modal-input:focus,
@@ -189,11 +249,20 @@
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.12);
 }
 
+:where(html[data-uv-app]) .formal-modal-body .modal-input:focus, :where(html[data-uv-app]) .formal-modal-body .modal-select:focus {
+  border-color: var(--uvx-accent);
+}
+
 .formal-modal-body .modal-input:disabled,
 .formal-modal-body .modal-select:disabled {
   color: #94a3b8;
   background-color: #f1f5f9;
   cursor: not-allowed;
+}
+
+:where(html[data-uv-app]) .formal-modal-body .modal-input:disabled, :where(html[data-uv-app]) .formal-modal-body .modal-select:disabled {
+  color: var(--uvx-muted);
+  background-color: var(--uvx-surface);
 }
 
 .formal-modal-body .modal-select {
@@ -229,10 +298,21 @@
   border-color: #cbd5e1;
 }
 
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-cancel {
+  color: var(--uvx-text);
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
+}
+
 .formal-modal-footer .btn-modal-cancel:hover {
   color: var(--fm-ink);
   background: #f8fafc;
   border-color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-cancel:hover {
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .formal-modal-footer .btn-modal-submit {
@@ -241,9 +321,19 @@
   border-color: var(--fm-teal);
 }
 
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-submit {
+  background: var(--uvx-action);
+  border-color: var(--uvx-accent);
+}
+
 .formal-modal-footer .btn-modal-submit:hover:not(:disabled) {
   background: var(--fm-teal-dark);
   border-color: var(--fm-teal-dark);
+}
+
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-submit:hover:not(:disabled) {
+  background: var(--uvx-action);
+  border-color: var(--uvx-accent);
 }
 
 .formal-modal-footer .btn-modal-submit.danger {
@@ -252,9 +342,19 @@
   border-color: var(--fm-danger);
 }
 
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-submit.danger {
+  background: var(--uvx-danger-solid);
+  border-color: var(--uvx-danger-border);
+}
+
 .formal-modal-footer .btn-modal-submit.danger:hover:not(:disabled) {
   background: #b91c1c;
   border-color: #b91c1c;
+}
+
+:where(html[data-uv-app]) .formal-modal-footer .btn-modal-submit.danger:hover:not(:disabled) {
+  background: var(--uvx-danger-solid);
+  border-color: var(--uvx-danger);
 }
 
 .formal-modal-footer .btn-modal-submit:disabled,

@@ -231,7 +231,7 @@ const LeaveManagement = () => {
         <div className="expert-title-group">
           <div>
            
-            <p className="expert-subtitle">Review leave submissions, process HR decisions, and track request history.</p>
+            <p className="expert-subtitle">Review leave requests.</p>
           </div>
         </div>
         <div className="expert-header-actions">
@@ -251,7 +251,8 @@ const LeaveManagement = () => {
       </section>
 
       {/* STATUS TABS */}
-      <div className="lm-tabs" role="tablist" aria-label="Leave status filter">
+      <div className="uv-request-toolbar">
+<div className="lm-tabs" role="tablist" aria-label="Leave status filter">
         {LEAVE_STATUS_TABS.map(tab => (
           <button
             key={tab.key}
@@ -272,7 +273,7 @@ const LeaveManagement = () => {
             <Search size={18} className="search-icon" />
             <input
               type="text"
-              placeholder="Search by Employee Name, ID, or Leave Type..."
+              placeholder="Search name, ID or leave type"
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               className="expert-clean-input"
@@ -280,10 +281,11 @@ const LeaveManagement = () => {
             {searchTerm && <button type="button" className="lm-input-clear" aria-label="Clear history search" onClick={() => setSearchTerm('')}><X size={15}/></button>}
           </div>
           <div className="expert-meta-stats">
-            Total Records: <strong>{filteredHistory.length}</strong>
+            Records: <strong>{filteredHistory.length}</strong>
           </div>
         </div>
       </div>
+</div>
 
       <div className="expert-card">
         <div className="lm-table-heading"><div><ListChecks size={16}/><strong>Leave request history</strong></div><span>{filteredHistory.length} records</span></div>
@@ -540,7 +542,7 @@ const LeaveManagement = () => {
                         </div>
                       ) : (
                         <div className="lm-minimal-footer" style={{ justifyContent: 'center' }}>
-                          <span style={{ fontSize: '0.75rem', color: '#64748B', fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
+                          <span style={{ fontSize: '0.75rem', color: "var(--uvx-muted)", fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
                         </div>
                       )}
                     </div>

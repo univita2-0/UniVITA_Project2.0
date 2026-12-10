@@ -1,5 +1,5 @@
 import { LoadingPanel } from '../components/WorkspaceLoading';
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { getUserRole, canAccessRoute } from '../permissions';
 
 
@@ -16,6 +16,7 @@ const TABS = [
 ];
 
 export default function EmployeeWorkspace({ currentView = 'employee-management', setView }) {
+  const [employeeActionsTarget, setEmployeeActionsTarget] = useState(null);
   const role = getUserRole();
   const tabs = TABS.filter(tab => canAccessRoute(role, tab.path));
   const selected = tabs.find(tab => tab.path === currentView) || tabs[0];
@@ -23,6 +24,7 @@ export default function EmployeeWorkspace({ currentView = 'employee-management',
   const Content = selected.Component;
   return (
     <section className="uv-employee-workspace" aria-label="Employee Management">
+      <div className="ew-workspace-bar">
       <nav className="ew-primary-tabs" aria-label="Employee Management sections">
         {tabs.map(tab => (
           <button key={tab.path} type="button" aria-current={selected.path === tab.path ? 'page' : undefined}
@@ -31,7 +33,9 @@ export default function EmployeeWorkspace({ currentView = 'employee-management',
           </button>
         ))}
       </nav>
-      <div className="ew-content"><Suspense fallback={<LoadingPanel label="Loading directory"/>}><Content key={selected.path}/></Suspense></div>
+      {selected.path === 'employee-management' && <div className="ew-page-actions" ref={setEmployeeActionsTarget} />}
+      </div>
+      <div className="ew-content"><Suspense fallback={<LoadingPanel label="Loading directory"/>}><Content key={selected.path} {...(selected.path === 'employee-management' ? { actionsTarget: employeeActionsTarget } : {})}/></Suspense></div>
     </section>
   );
 }

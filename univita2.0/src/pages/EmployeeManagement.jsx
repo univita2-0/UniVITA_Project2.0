@@ -1,6 +1,7 @@
 import { TableSkeleton, LoadError } from '../components/WorkspaceLoading';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import axios from 'axios';
+import { createPortal } from 'react-dom';
 import { toast } from 'react-toastify';
 import { Plus, Search, RefreshCw, Eye, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import './EmployeeManagement.css';
@@ -196,7 +197,7 @@ const editKeys = ['first_name', 'last_name', 'middle_initial', 'email', 'phone_n
   'date_of_birth', 'gender', 'emergency_contact_name', 'emergency_contact_phone',
   'street_address', 'city', 'state_province', 'postal_code', 'country'];
 
-const EmployeeManagement = () => {
+const EmployeeManagement = ({ actionsTarget = null }) => {
   const role = getUserRole();
   const isHR = role === 'hr_admin';
   const { ask, confirmation } = useFormalConfirm();
@@ -440,15 +441,8 @@ const EmployeeManagement = () => {
   // ------------------------------------------------------------
   if (!['admin', 'hr_admin'].includes(role)) return null;
 
-  return (
-    <main className="em4-page">
-      {/* Page heading */}
-      <header className="em4-header">
-        <div className="em4-header-copy">
-          
-          <p>Manage employee records.</p>
-        </div>
-        <div className="em4-header-actions">
+  const headerActions = (
+    <div className="em4-header-actions">
           <button type="button" className="em4-secondary" onClick={load} disabled={loading}><RefreshCw size={14} /> Refresh</button>
           {isHR && (
             <button type="button" className="em4-primary" onClick={openAdd}>
@@ -456,7 +450,12 @@ const EmployeeManagement = () => {
             </button>
           )}
         </div>
-      </header>
+  );
+
+  return (
+    <main className="em4-page">
+      {/* Actions share the personnel workspace tabs when mounted there. */}
+      {actionsTarget ? createPortal(headerActions, actionsTarget) : <header className="em4-header">{headerActions}</header>}
 
       {/* Summary */}
       <section className="em4-stats" aria-label="Personnel statistics">
@@ -485,6 +484,7 @@ const EmployeeManagement = () => {
           <span className="em4-panel-count">{shown.length} records</span>
         </div>
 
+        <div className="uv-registry-controls">
         <div className="em4-category ew-status" role="group" aria-label="Employment status">
           {[['active','Active'],['separated','Separated'],['review','Review Required'],['all','All']].map(([key,label]) => <button type="button" key={key} aria-pressed={filter === key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}
         </div>
@@ -519,6 +519,7 @@ const EmployeeManagement = () => {
           </label>
         </div>
 
+        </div>
         <div className="em4-scroll">
           <table className="em4-table">
             <thead>

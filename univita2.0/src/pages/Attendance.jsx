@@ -720,21 +720,7 @@ const statCards = view === 'daily'
 
   return (
     <div className="att-container">
-      <header className="att-header-row">
-        <div className="att-page-heading">
-          
-          <p className="att-page-subtitle">Attendance records and recovery cases.</p>
-        </div>
-        <div className="att-header-actions">
-          <button type="button" className="att-btn-neutral" onClick={retryFetch} disabled={loading}>
-            <RefreshCw size={16} className={loading ? 'att-spinning' : ''} /> Refresh
-          </button>
-          {attendanceTab === 'records' && <button type="button" className="att-btn-export" onClick={handlePrintReport} disabled={loading || !!fetchError}>
-            <Printer size={16} /> Print Report
-          </button>}
-        </div>
-      </header>
-
+      <header className="att-header-row uv-attendance-section-toolbar">
       <div className="att-main-tabs" role="tablist" aria-label="Attendance sections">
         <button type="button" id="att-tab-records" role="tab" aria-controls="att-panel-records"
           aria-selected={attendanceTab === 'records'} className={`att-main-tab ${attendanceTab === 'records' ? 'active' : ''}`}
@@ -748,7 +734,15 @@ const statCards = view === 'daily'
         </button>
 
       </div>
-
+        <div className="att-header-actions">
+          <button type="button" className="att-btn-neutral" onClick={retryFetch} disabled={loading}>
+            <RefreshCw size={16} className={loading ? 'att-spinning' : ''} /> Refresh
+          </button>
+          {attendanceTab === 'records' && <button type="button" className="att-btn-export" onClick={handlePrintReport} disabled={loading || !!fetchError}>
+            <Printer size={16} /> Print Report
+          </button>}
+        </div>
+      </header>
 
       {attendanceTab === 'records' && <div id="att-panel-records" role="tabpanel" aria-labelledby="att-tab-records" className="att-tab-panel">
       <div className="att-stats-row" aria-label="Attendance metrics">
@@ -766,7 +760,8 @@ const statCards = view === 'daily'
 
       <p className="att-period-note">{view === 'daily' ? 'Long shifts are not approved overtime.' : 'Reported hours are not payroll-approved hours.'}</p>
       <section className="att-main-card" aria-label="Attendance records">
-        <div className="att-controls">
+        <div className="uv-attendance-toolbar">
+<div className="att-controls">
           <div className="att-view-toggles" role="group" aria-label="Attendance report period">
             <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily Records</button>
             <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly Summary</button>
@@ -794,6 +789,7 @@ const statCards = view === 'daily'
           <div className="att-filter-spacer" />
           <span className="att-filter-hint">{loading ? "Loading records…" : `Showing ${filteredData.length} of ${attendanceData.length} employees`}</span>
         </div>
+</div>
 
         <div className="att-table-container">
           <table className="att-table">
@@ -845,7 +841,7 @@ const statCards = view === 'daily'
                         <td><span className={`att-status-badge ${row.status?.toLowerCase().replace(' ', '-')}`}>{row.status}</span>{hasApprovedPartialLeave(row) && <span className="att-leave-note">{leaveDurationLabel(row.leave_duration)} approved</span>}</td>
                         <td>{formatTo12Hour(row.time_in)}</td>
                         <td>{formatTo12Hour(row.time_out)}</td>
-                        <td>{row.total_hours} hrs{hasStoredHoursDiscrepancy(row) && <span title="Recorded clock times differ, but stored hours are zero. Verify with HR before payroll use." style={{ display: 'block', color: '#b45309', fontSize: 11 }}>Review hours</span>}</td>
+                        <td>{row.total_hours} hrs{hasStoredHoursDiscrepancy(row) && <span title="Recorded clock times differ, but stored hours are zero. Verify with HR before payroll use." style={{ display: 'block', color: "var(--uvx-warning)", fontSize: 11 }}>Review hours</span>}</td>
                         <td className="text-center">
                           <button
                             className="att-btn-view"
@@ -960,7 +956,7 @@ const statCards = view === 'daily'
               </div>
               <div className="att-detail-field">
                 <span className="att-detail-label">Total Hours</span>
-                <span className="att-detail-value">{selectedRecord.total_hours} hrs{hasStoredHoursDiscrepancy(selectedRecord) && <small style={{ display: 'block', color: '#b45309' }}>Stored hours need review; do not assume payable hours.</small>}</span>
+                <span className="att-detail-value">{selectedRecord.total_hours} hrs{hasStoredHoursDiscrepancy(selectedRecord) && <small style={{ display: 'block', color: "var(--uvx-warning)" }}>Stored hours need review; do not assume payable hours.</small>}</span>
               </div>
               <div className="att-detail-field">
                 <span className="att-detail-label">Clock In</span>

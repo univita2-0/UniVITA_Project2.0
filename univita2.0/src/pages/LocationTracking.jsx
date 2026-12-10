@@ -168,7 +168,7 @@ const Pagination = ({ page, totalPages, onChange, label }) => {
       >
         <ChevronLeft size={16} />
       </button>
-      <span style={{ fontSize: 13, color: '#475569', fontWeight: 500 }}>
+      <span style={{ fontSize: 13, color: "var(--uvx-muted)", fontWeight: 500 }}>
         Page {page} of {totalPages}
       </span>
       <button
@@ -761,14 +761,14 @@ const filteredAlertHistory = useMemo(() => {
         <div className="lt-loading-state" aria-live="polite">Gathering location telemetry...</div>
       ) : error ? (
         <div className="lt-loading-state" role="alert">
-          <span style={{ color: '#B91C1C' }}>{error}</span>{' '}
+          <span style={{ color: "var(--uvx-danger)" }}>{error}</span>{' '}
           <button
             type="button"
             onClick={() => fetchData(selectedDate)}
             style={{
               marginLeft: 8, padding: '6px 12px', borderRadius: 6,
-              border: '1px solid #0D9488', background: '#fff',
-              color: '#0D9488', cursor: 'pointer', fontSize: 13, fontWeight: 600,
+              border: "1px solid var(--uvx-accent)", background: "var(--uvx-surface)",
+              color: "var(--uvx-accent)", cursor: 'pointer', fontSize: 13, fontWeight: 600,
             }}
           >
             Retry
@@ -838,7 +838,8 @@ const filteredAlertHistory = useMemo(() => {
           </div>
 
           <div className="lt-table-card">
-            <div className="lt-table-heading"><strong></strong><span>{filteredInstructors.length} records</span></div>
+            <div className="uv-location-toolbar">
+<div className="lt-table-heading"><span>{filteredInstructors.length} records</span></div>
       <div className="lt-search-card">
         <div className="lt-search-input-group">
           <Search size={18} className="text-muted" />
@@ -871,6 +872,7 @@ const filteredAlertHistory = useMemo(() => {
             aria-label="Tracking date"
           />
       </div>
+</div>
             <div className="lt-table-wrapper">
               <table className="lt-table">
                 <thead>
@@ -989,7 +991,7 @@ const filteredAlertHistory = useMemo(() => {
 
             {filteredInstructors.length > 0 && (
               <div className="lt-page-footer">
-                <span style={{ fontSize: 12, color: '#64748B' }}>
+                <span style={{ fontSize: 12, color: "var(--uvx-muted)" }}>
                   Showing {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredInstructors.length)} of {filteredInstructors.length}
                 </span>
                 <Pagination

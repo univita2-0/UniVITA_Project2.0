@@ -463,8 +463,8 @@ const Schedule = () => {
           
           <p className="sch-subtitle">
             {isAdmin
-              ? 'View instructor assignments.'
-              : 'Manage instructor assignments.'}
+              ? 'View-only access'
+              : ''}
           </p>
         </div>
 
@@ -496,6 +496,7 @@ const Schedule = () => {
       </div>
 
       <div className="sch-card">
+        <div className="uv-schedule-tools">
         <div className="sch-toolbar">
           <div className="sch-toolbar-title"><strong>{mode === "board" ? "Weekly Assignment Board" : "Schedule List"}</strong></div>
           <div className="sch-date-nav">
@@ -532,6 +533,7 @@ const Schedule = () => {
             <select className="sch-input" aria-label="Course" value={filters.course} onChange={e=>setFilters(f=>({...f,course:e.target.value}))}><option value="">All Courses</option>{courses.filter(c=>!filters.program||String(c.program_id)===filters.program).map(c=><option key={c.id} value={c.name}>{c.name}</option>)}</select>
             <button className="btn-sch-outline" type="button" onClick={()=>setFilters({instructor:'',location:'',program:'',course:''})}>Clear</button>
           </div>
+        </div>
         </div>
         {loading ? (
           <LoadingPanel label="Loading schedules"/>

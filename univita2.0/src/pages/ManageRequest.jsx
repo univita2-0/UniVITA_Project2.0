@@ -385,7 +385,7 @@ const ManageRequest = () => {
       <header className="vm-header">
         <div className="vm-title-group">
           
-          <p className="vm-subtitle">Manage appointment submissions, monitor decisions, and maintain accurate visitor schedules.</p>
+          
         </div>
       </header>
 
@@ -786,7 +786,7 @@ const ManageRequest = () => {
           <p className="uv-modal-description">
             Are you sure you want to reject <strong>{selectedRequest?.first_name} {selectedRequest?.last_name}</strong>'s request?
           </p>
-          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: "var(--uvx-muted)", textTransform: 'uppercase', letterSpacing: '0.06em' }}>
             Reason for Rejection *
           </label>
           <textarea

@@ -170,11 +170,11 @@ export default function EmployeeRequests({initialTab='leave', initialView='pendi
   const pending=r&&statusOf(r.status)==='pending';
   const canAct=pending&&(permitted(k,'approved')||permitted(k,'rejected'));
   return <div className="er-page">
-    <div className="er-heading"><div><p>Manage requests and leave credits.</p></div><button type="button" className="er-button" disabled={loading||saving} onClick={load}><RefreshCw size={16} className={loading?'er-spin':''}/> Refresh</button></div>
+   
     <section className="er-summary" aria-label="Request overview">{[
       ['Total Requests',summary.length,ClipboardList,''],['Pending Review',summary.filter(r=>statusOf(r.status)==='pending').length,Clock,'pending'],['Approved',summary.filter(r=>statusOf(r.status)==='approved').length,CheckCircle,'approved'],['Rejected',summary.filter(r=>statusOf(r.status)==='rejected').length,XCircle,'rejected']
     ].map(([title,value,Icon,tone])=><article className="er-summary-card" key={title}><div><span>{title}</span><Icon size={19} className={`er-icon--${tone}`}/></div><strong>{complete&&!dateInvalid?value:'—'}</strong></article>)}</section>
-    <p className="er-summary-note">Totals include cancelled requests.{(from||to)&&<> Date filters apply across request types.</>}</p>
+    
     {Object.keys(issues).length>0&&<div role="alert" className="er-alert">Some requests failed to load. Retry in the affected tab.</div>}
     <section className="er-workspace">
       <nav className="er-type-tabs" aria-label="Request type">{TYPES.map(([id,name])=><button key={id} type="button" disabled={saving} className={kind===id?'active':''} aria-pressed={kind===id} onClick={()=>setType(id)}>{name}{pendingCounts[id]!=null&&<span className="er-count">{pendingCounts[id]}</span>}</button>)}</nav>

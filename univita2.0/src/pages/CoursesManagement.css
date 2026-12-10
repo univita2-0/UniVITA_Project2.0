@@ -32,6 +32,27 @@
   line-height: 1.5;
 }
 
+:where(html[data-uv-app]) .cm-container{
+  --bg: var(--uvx-surface);
+  --surface: var(--uvx-surface);
+  --border: var(--uvx-border);
+  --border-soft: var(--uvx-border);
+  --text: var(--uvx-text);
+  --text-2: var(--uvx-text);
+  --text-muted: var(--uvx-muted);
+  --primary: var(--uvx-action);
+  --primary-hover: var(--uvx-action);
+  --accent: var(--uvx-action);
+  --accent-hover: var(--uvx-action);
+  --accent-soft: var(--uvx-accent-soft);
+  --accent-border: var(--uvx-accent-border);
+  --danger: var(--uvx-danger-solid);
+  --danger-soft: var(--uvx-danger-soft);
+  --danger-border: var(--uvx-danger-border);
+  --shadow-sm: var(--uvx-shadow);
+  --shadow-md: var(--uvx-shadow);
+}
+
 /* HEADER */
 .cm-header {
   display: flex;
@@ -90,10 +111,18 @@
   box-shadow: 0 1px 2px rgba(13, 148, 136, 0.2);
 }
 
+:where(html[data-uv-app]) .cm-btn-primary{
+  background: var(--uvx-action);
+}
+
 .cm-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
   box-shadow: 0 4px 6px -1px rgba(13, 148, 136, 0.3);
   transform: translateY(-1px);
+}
+
+:where(html[data-uv-app]) .cm-btn-primary:hover:not(:disabled){
+  background: var(--uvx-action);
 }
 
 .cm-btn-primary.bg-red {
@@ -101,9 +130,17 @@
   box-shadow: 0 1px 2px rgba(239, 68, 68, 0.2);
 }
 
+:where(html[data-uv-app]) .cm-btn-primary.bg-red{
+  background: var(--uvx-danger-solid);
+}
+
 .cm-btn-primary.bg-red:hover:not(:disabled) {
   background: var(--danger);
   box-shadow: 0 4px 6px -1px rgba(239, 68, 68, 0.3);
+}
+
+:where(html[data-uv-app]) .cm-btn-primary.bg-red:hover:not(:disabled){
+  background: var(--uvx-danger-solid);
 }
 
 .cm-btn-primary:disabled, .cm-btn-outline:disabled {
@@ -123,6 +160,10 @@
   background: var(--bg);
   color: var(--text);
   border-color: #CBD5E1;
+}
+
+:where(html[data-uv-app]) .cm-btn-outline:hover:not(:disabled){
+  border-color: var(--uvx-border);
 }
 
 .mt-4 { margin-top: 1rem; }
@@ -172,6 +213,10 @@
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+:where(html[data-uv-app]) .cm-search-input-group:focus-within{
+  border-color: var(--uvx-accent);
+}
+
 .cm-search-icon {
   color: var(--text-muted);
   flex-shrink: 0;
@@ -201,6 +246,10 @@
 .cm-clean-input.border:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+:where(html[data-uv-app]) .cm-clean-input.border:focus{
+  border-color: var(--uvx-accent);
 }
 
 /* NEW: Style for the Badge Dropdown */
@@ -253,6 +302,10 @@ select.cm-clean-input.border {
   border: 1px solid var(--accent-border);
 }
 
+:where(html[data-uv-app]) .cm-total-count span{
+  color: var(--uvx-accent);
+}
+
 /* TABLE */
 .cm-table-wrapper {
   overflow-x: auto;
@@ -288,6 +341,10 @@ select.cm-clean-input.border {
 
 .cm-table tr:hover td {
   background: #F8FAFC;
+}
+
+:where(html[data-uv-app]) .cm-table tr:hover td{
+  background: var(--uvx-surface);
 }
 
 .cm-table tr:last-child td {
@@ -329,10 +386,20 @@ select.cm-clean-input.border {
   background: var(--accent-soft);
 }
 
+:where(html[data-uv-app]) .cm-action-btn.edit:hover{
+  color: var(--uvx-accent);
+  border-color: var(--uvx-accent);
+}
+
 .cm-action-btn.delete:hover {
   color: var(--danger);
   border-color: var(--danger);
   background: var(--danger-soft);
+}
+
+:where(html[data-uv-app]) .cm-action-btn.delete:hover{
+  color: var(--uvx-danger);
+  border-color: var(--uvx-danger-border);
 }
 
 /* PAGINATION */
@@ -383,6 +450,10 @@ select.cm-clean-input.border {
   color: var(--text);
 }
 
+:where(html[data-uv-app]) .cm-page-btn:hover:not(:disabled){
+  border-color: var(--uvx-border);
+}
+
 .cm-page-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -415,6 +486,10 @@ select.cm-clean-input.border {
   justify-content: center;
   color: #94A3B8;
   margin-bottom: 1rem;
+}
+
+:where(html[data-uv-app]) .cm-empty-icon-wrap{
+  color: var(--uvx-muted);
 }
 
 .cm-empty h3 {
@@ -503,6 +578,10 @@ select.cm-clean-input.border {
   transition: all 0.15s;
 }
 
+:where(html[data-uv-app]) .cm-custom-close-btn{
+  color: var(--uvx-muted);
+}
+
 .cm-custom-close-btn:hover {
   background: var(--bg);
   color: var(--text);
@@ -531,6 +610,10 @@ select.cm-clean-input.border {
   color: var(--danger);
 }
 
+:where(html[data-uv-app]) .text-danger{
+  color: var(--uvx-danger);
+}
+
 .cm-delete-text {
   font-size: 0.9375rem;
   color: var(--text-2);
@@ -557,6 +640,10 @@ select.cm-clean-input.border {
   background: var(--danger-soft);
   border: 1px solid var(--danger-border);
   color: var(--danger);
+}
+
+:where(html[data-uv-app]) .cm-alert-box.danger{
+  color: var(--uvx-danger);
 }
 
 .cm-custom-modal-footer {
@@ -617,6 +704,17 @@ select.cm-clean-input.border {
   font-size: 13px;
 }
 
+:where(html[data-uv-app]) .cm-container.facility-courses, :where(html[data-uv-app]) .cm-container.facility-programs{
+  --accent: var(--uvx-action);
+  --accent-hover: var(--uvx-action);
+  --border: var(--uvx-border);
+  --border-soft: var(--uvx-border);
+  --text: var(--uvx-text);
+  --text-2: var(--uvx-text);
+  --text-muted: var(--uvx-muted);
+  background: var(--uvx-surface);
+}
+
 .cm-container.facility-courses *,
 .cm-container.facility-programs * {
   box-sizing: border-box;
@@ -631,6 +729,9 @@ select.cm-clean-input.border {
   font-weight: 500;
   line-height: 1.5;
 }
+:where(html[data-uv-app]) .facility-courses .facility-view-only, :where(html[data-uv-app]) .facility-programs .facility-view-only{
+  color: var(--uvx-muted);
+}
 
 .facility-courses .facility-page-intro,
 .facility-programs .facility-page-intro {
@@ -643,6 +744,10 @@ select.cm-clean-input.border {
   color: #64748B;
   font-size: 13px;
   line-height: 1.5;
+}
+
+:where(html[data-uv-app]) .facility-courses .facility-page-intro p, :where(html[data-uv-app]) .facility-programs .facility-page-intro p{
+  color: var(--uvx-muted);
 }
 
 /* Compact icon-free statistics */
@@ -666,11 +771,20 @@ select.cm-clean-input.border {
   border-radius: 7px;
 }
 
+:where(html[data-uv-app]) .facility-courses .facility-stat-card, :where(html[data-uv-app]) .facility-programs .facility-stat-card{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .facility-courses .facility-stat-card span,
 .facility-programs .facility-stat-card span {
   color: #64748B;
   font-size: 12px;
   font-weight: 500;
+}
+
+:where(html[data-uv-app]) .facility-courses .facility-stat-card span, :where(html[data-uv-app]) .facility-programs .facility-stat-card span{
+  color: var(--uvx-muted);
 }
 
 .facility-courses .facility-stat-card strong,
@@ -680,6 +794,10 @@ select.cm-clean-input.border {
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+}
+
+:where(html[data-uv-app]) .facility-courses .facility-stat-card strong, :where(html[data-uv-app]) .facility-programs .facility-stat-card strong{
+  color: var(--uvx-text);
 }
 
 /* Page actions and table controls */
@@ -711,6 +829,11 @@ select.cm-clean-input.border {
   background: #0D9488;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-btn-primary, :where(html[data-uv-app]) .facility-programs .cm-btn-primary{
+  border-color: var(--uvx-accent);
+  background: var(--uvx-action);
+}
+
 .facility-courses .cm-btn-primary:hover:not(:disabled),
 .facility-programs .cm-btn-primary:hover:not(:disabled) {
   background: #0F766E;
@@ -719,11 +842,20 @@ select.cm-clean-input.border {
   transform: none;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-btn-primary:hover:not(:disabled), :where(html[data-uv-app]) .facility-programs .cm-btn-primary:hover:not(:disabled){
+  background: var(--uvx-deep);
+  border-color: var(--uvx-accent);
+}
+
 .facility-courses .cm-content-card,
 .facility-programs .cm-content-card {
   border: 1px solid #E2E8F0;
   border-radius: 8px;
   box-shadow: none;
+}
+
+:where(html[data-uv-app]) .facility-courses .cm-content-card, :where(html[data-uv-app]) .facility-programs .cm-content-card{
+  border: 1px solid var(--uvx-border);
 }
 
 .facility-courses .cm-toolbar,
@@ -740,6 +872,11 @@ select.cm-clean-input.border {
   border-radius: 5px;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-search-input-group, :where(html[data-uv-app]) .facility-programs .cm-search-input-group{
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
+}
+
 .facility-courses .cm-clean-input,
 .facility-programs .cm-clean-input {
   font-family: inherit;
@@ -752,6 +889,10 @@ select.cm-clean-input.border {
   color: #64748B;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-total-count, :where(html[data-uv-app]) .facility-programs .cm-total-count{
+  color: var(--uvx-muted);
+}
+
 .facility-courses .cm-total-count span,
 .facility-programs .cm-total-count span {
   padding: 0;
@@ -760,6 +901,10 @@ select.cm-clean-input.border {
   color: #334155;
   font-size: 12px;
   font-weight: 600;
+}
+
+:where(html[data-uv-app]) .facility-courses .cm-total-count span, :where(html[data-uv-app]) .facility-programs .cm-total-count span{
+  color: var(--uvx-text);
 }
 
 .facility-courses .cm-table th,
@@ -772,11 +917,20 @@ select.cm-clean-input.border {
   letter-spacing: 0.035em;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-table th, :where(html[data-uv-app]) .facility-programs .cm-table th{
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .facility-courses .cm-table td,
 .facility-programs .cm-table td {
   padding: 12px 14px;
   color: #334155;
   font-size: 13px;
+}
+
+:where(html[data-uv-app]) .facility-courses .cm-table td, :where(html[data-uv-app]) .facility-programs .cm-table td{
+  color: var(--uvx-text);
 }
 
 .facility-courses .cm-course-name,
@@ -804,9 +958,19 @@ select.cm-clean-input.border {
   font-weight: 600;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-action-btn, :where(html[data-uv-app]) .facility-programs .cm-action-btn{
+  border: 1px solid var(--uvx-border);
+  color: var(--uvx-text);
+  background: var(--uvx-surface);
+}
+
 .facility-courses .cm-action-btn.delete,
 .facility-programs .cm-action-btn.delete {
   color: #B42318;
+}
+
+:where(html[data-uv-app]) .facility-courses .cm-action-btn.delete, :where(html[data-uv-app]) .facility-programs .cm-action-btn.delete{
+  color: var(--uvx-danger);
 }
 
 /* Dialogs and confirmation */
@@ -828,6 +992,10 @@ select.cm-clean-input.border {
   border-bottom: 1px solid #E2E8F0;
 }
 
+:where(html[data-uv-app]) .facility-courses .cm-custom-modal-header, :where(html[data-uv-app]) .facility-programs .cm-custom-modal-header{
+  border-bottom: 1px solid var(--uvx-border);
+}
+
 .facility-courses .cm-custom-modal-header h3,
 .facility-programs .cm-custom-modal-header h3 {
   font-family: 'Inter', sans-serif;
@@ -845,6 +1013,10 @@ select.cm-clean-input.border {
 .facility-programs .cm-custom-modal-footer {
   padding: 12px 18px;
   background: #FFFFFF;
+}
+
+:where(html[data-uv-app]) .facility-courses .cm-custom-modal-footer, :where(html[data-uv-app]) .facility-programs .cm-custom-modal-footer{
+  background: var(--uvx-surface);
 }
 
 .facility-courses .cm-form-group label,

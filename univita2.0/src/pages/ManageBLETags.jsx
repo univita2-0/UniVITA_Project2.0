@@ -9,9 +9,11 @@ const BLETagsPanel = lazy(() => import('./BLETagsPanel'));
 const ManageScanners = lazy(() => import('./ManageScanners'));
 const ManageBLETags = ({initialTab="tags"}) => {
   const [activeTab, setActiveTab] = useState(initialTab === 'scanners' ? 'scanners' : 'tags');
+  const [actionsTarget, setActionsTarget] = useState(null);
 
   return (
     <section className="uv-hardware-root uv-hardware-refined" aria-label="Tracking Devices">
+      <div className="uv-hardware-toolbar">
       <div className="uv-hardware-tabs" role="tablist" aria-label="Hardware type">
         <button
           type="button"
@@ -54,6 +56,8 @@ const ManageBLETags = ({initialTab="tags"}) => {
           <span>Scanners</span>
         </button>
       </div>
+        <div className="uv-hardware-toolbar-actions" ref={setActionsTarget} />
+      </div>
 
       <div
         id="uv-hardware-panel-tags"
@@ -61,7 +65,7 @@ const ManageBLETags = ({initialTab="tags"}) => {
         aria-labelledby="uv-hardware-tab-tags"
         hidden={activeTab !== 'tags'}
       >
-        {activeTab === 'tags' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><BLETagsPanel /></Suspense>}
+        {activeTab === 'tags' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><BLETagsPanel actionsTarget={actionsTarget} /></Suspense>}
       </div>
       <div
         id="uv-hardware-panel-scanners"
@@ -69,7 +73,7 @@ const ManageBLETags = ({initialTab="tags"}) => {
         aria-labelledby="uv-hardware-tab-scanners"
         hidden={activeTab !== 'scanners'}
       >
-        {activeTab === 'scanners' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><ManageScanners /></Suspense>}
+        {activeTab === 'scanners' && <Suspense fallback={<LoadingPanel label="Loading records"/>}><ManageScanners actionsTarget={actionsTarget} /></Suspense>}
       </div>
     </section>
   );

@@ -373,7 +373,7 @@ const ProgramManagement = () => {
             </section>
             <section aria-labelledby="program-description-heading">
               <h4 id="program-description-heading" className="uv-program-section-title">Description</h4>
-              <p className="uv-program-description">{detail.description || 'No description provided.'}</p>
+              <p className="uv-program-description">{detail.description || 'No description.'}</p>
             </section>
             <section aria-labelledby="program-courses-heading" className="uv-program-courses">
               <div className="uv-program-courses-heading">

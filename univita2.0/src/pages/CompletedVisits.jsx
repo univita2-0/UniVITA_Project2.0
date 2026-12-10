@@ -136,7 +136,7 @@ const CompletedVisits = () => {
       <div className="cv-header">
         <div>
           
-          <p className="cv-subtitle">Browse historical visitor records and export for reporting.</p>
+          
         </div>
       </div>
 

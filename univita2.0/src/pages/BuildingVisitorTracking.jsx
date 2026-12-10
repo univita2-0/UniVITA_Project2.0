@@ -413,18 +413,12 @@ const saveDestination = async () => {
 
   return (
     <div className="visitor-tracking-container">
-      <header className="tracking-header">
-        <div className="tracking-heading">
-          
-          <p className="subtitle">Monitor visitor locations, review recorded movements, and assess security observations.</p>
-        </div>
-        <div className="uv-tracking-indicator" role="status"><span className="uv-tracking-dot" /> BLE tracking overview</div>
-      </header>
+      
 
       <nav className="v03-tabs" aria-label="Visitor tracking views">
         <button type="button" className={activeTab === 'live' ? 'selected' : ''} aria-current={activeTab === 'live' ? 'page' : undefined} onClick={() => setActiveTab('live')}> Live Tracking</button>
         <button type="button" className={activeTab === 'history' ? 'selected' : ''} aria-current={activeTab === 'history' ? 'page' : undefined} onClick={openHistoryModal}> Tracking History</button>
-        <button type="button" className={activeTab === 'reviews' ? 'selected' : ''} aria-current={activeTab === 'reviews' ? 'page' : undefined} onClick={() => setActiveTab('reviews')}> Monitoring Alerts & Reviews {activeTab === 'reviews' && pendingReviews > 0 && <span className="v03-tab-count">{pendingReviews}</span>}</button>
+        <button type="button" className={activeTab === 'reviews' ? 'selected' : ''} aria-current={activeTab === 'reviews' ? 'page' : undefined} onClick={() => setActiveTab('reviews')}> Alerts & Reviews {activeTab === 'reviews' && pendingReviews > 0 && <span className="v03-tab-count">{pendingReviews}</span>}</button>
       </nav>
       <div style={{ display: activeTab === 'live' ? undefined : 'none' }}>
       <section className="stats-row" aria-label="Tracking summary">
@@ -486,14 +480,14 @@ const saveDestination = async () => {
                       <div className="detail-row"><span>BLE: {visitor.bleId}</span></div>
                       <div className="detail-row">
                         {visitor.isDisconnected ? (
-                          <span style={{ color: '#DC2626' }}>Last detected zone: <strong>{visitor.currentRoom}</strong></span>
+                          <span style={{ color: "var(--uvx-danger)" }}>Last detected zone: <strong>{visitor.currentRoom}</strong></span>
                         ) : (
                           <span>Detected zone: <strong>{visitor.currentRoom}</strong></span>
                         )}
                       </div>
                       <div className="detail-row"><span>Destination: <strong>{visitor.destination}</strong></span></div>
                       <div className="detail-row last-seen">
-                        <span style={{ color: visitor.isDisconnected ? '#DC2626' : 'inherit', fontWeight: visitor.isDisconnected ? '500' : 'normal' }}>
+                        <span style={{ color: visitor.isDisconnected ? "var(--uvx-danger)" : 'inherit', fontWeight: visitor.isDisconnected ? '500' : 'normal' }}>
                           {visitor.isPendingDetection 
                             ? 'Awaiting scanner...' 
                             : visitor.isDisconnected

@@ -512,13 +512,7 @@ const AccountManagement = () => {
   return (
     <main className="ac4-page">
       {/* Page heading */}
-      <header className="ac4-header">
-        <div>
-         
-        </div>
-
-        
-      </header>
+      
 
       {!isAdmin && (
         <div className="ac4-notice">View-only access</div>
@@ -597,7 +591,7 @@ const AccountManagement = () => {
             <option value="instructors">Instructors</option>
             <option value="staff">Staff</option>
           </select>
-          <select aria-label="Filter role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">All Roles</option>{Object.entries(ROLE_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
+          <select aria-label="Filter role" value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}><option value="all">All roles</option>{Object.entries(ROLE_LABELS).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select>
           <button type="button" className="ac4-button" disabled={loading} onClick={loadAccounts}><RefreshCw size={14}/> Refresh</button>
         </div>
 

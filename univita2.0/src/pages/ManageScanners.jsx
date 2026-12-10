@@ -1,5 +1,6 @@
 import { LoadingPanel, LoadError } from '../components/WorkspaceLoading';
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { Search, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
@@ -16,7 +17,7 @@ const getAuthHeaders = () => ({
 export const FLOOR_3_ROOMS = [ 'Classroom', 'AHA Room', 'Private Room', 'Operating Room', 'Delivery Room', 'NICU', 'ICU', 'Library', 'Breakout Room 1', 'Breakout Room 2', 'Breakout Room 3', 'Faculty Room', 'Main Entrance' ];
 export const FLOOR_5_ROOMS = [ 'Lounge / IV Drip', 'Operating Room', 'Delivery Room', 'ICU', 'Educ Head', 'Executive', 'Conference', 'Creatives', 'Debrief Room', 'Lobby', 'Entrance', 'AHA Room', 'Classroom 1', 'Classroom 2', 'HR / Admin', 'Pantry', 'Toilet' ];
 
-const ManageScanners = () => {
+const ManageScanners = ({ actionsTarget } = {}) => {
   const currentUserRole = getUserRole();
   const isAdmin = currentUserRole === 'admin';
   const isSecurity = currentUserRole === 'security';
@@ -138,23 +139,17 @@ const ManageScanners = () => {
 
   const availableRooms = newAssignedFloor === '3' ? FLOOR_3_ROOMS : FLOOR_5_ROOMS;
 
+  const headerAction = (
+    <button className="expert-btn-primary" onClick={() => { setEditScannerId(null); handleFloorChange('5'); setShowAddModal(true); }}>
+      Assign Scanner
+    </button>
+  );
+
   return (
     <div className="expert-container univita-scanner-page uv-compact-visitor uv-device-page">
-      <div className="expert-header">
-        <div className="expert-title-group">
-          <div>
-            
-            <p className="expert-subtitle">Dynamically configure physical ESP32 scanner boxes and room assignments.</p>
-          </div>
-        </div>
-        <div className="uv-hardware-header-actions">
-        {canWrite && (
-          <button className="expert-btn-primary" onClick={() => { setEditScannerId(null); handleFloorChange('5'); setShowAddModal(true); }}>
-            Assign Scanner
-          </button>
-        )}
-        </div>
-      </div>
+      {canWrite && (actionsTarget
+        ? createPortal(headerAction, actionsTarget)
+        : actionsTarget === undefined ? <div className="expert-header"><div className="uv-hardware-header-actions">{headerAction}</div></div> : null)}
 
       {!canWrite && (
         <p className="expert-readonly-banner" role="note">View-only access</p>

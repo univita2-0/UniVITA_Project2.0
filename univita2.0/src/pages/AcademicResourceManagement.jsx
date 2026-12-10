@@ -34,9 +34,7 @@ const AcademicResourceManagement = ({ initialTab = 'locations' }) => {
   },[]);
   return (
     <section className="arm-workspace" aria-label="Academic Resource Management">
-      <header className="arm-introduction">
-        <p>Manage scheduling reference data.</p>
-      </header>
+      
       <div className="arm-summary">{TABS.map(({id,title,Icon},i)=><div key={id} className="arm-summary-card"><span>{title}</span><Icon size={16}/><strong>{counts?.[i] ?? "—"}</strong></div>)}</div>
       {countError&&<p role="alert">Resource totals unavailable.</p>}
       <div className="arm-tabs" role="tablist" aria-label="Academic resource categories">

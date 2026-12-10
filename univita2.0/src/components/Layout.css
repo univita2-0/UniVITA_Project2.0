@@ -22,6 +22,19 @@
   font-family: "Inter", system-ui, -apple-system, sans-serif;
 }
 
+:where(html[data-uv-app]) .lay-container{
+  --lay-sidebar: var(--uvx-deep);
+  --lay-sidebar-hover: var(--uvx-surface);
+  --lay-sidebar-muted: var(--uvx-muted);
+  --lay-teal: var(--uvx-action);
+  --lay-teal-dark: var(--uvx-action);
+  --lay-surface: var(--uvx-surface);
+  --lay-canvas: var(--uvx-surface);
+  --lay-text: var(--uvx-text);
+  --lay-muted: var(--uvx-muted);
+  --lay-border: var(--uvx-border);
+}
+
 .lay-container, .lay-container *, .lay-container *::before, .lay-container *::after {
   box-sizing: border-box;
 }
@@ -33,6 +46,10 @@
 .lay-container button:focus-visible {
   outline: 2px solid #3acaba;
   outline-offset: 3px;
+}
+
+:where(html[data-uv-app]) .lay-container button:focus-visible{
+  outline: 2px solid var(--uvx-accent);
 }
 
 .lay-sidebar {
@@ -81,6 +98,10 @@
   flex-shrink: 0;
 }
 
+:where(html[data-uv-app]) .lay-brand-mark{
+  background: var(--uvx-action);
+}
+
 .lay-brand-copy {
   display: flex;
   flex-direction: column;
@@ -99,6 +120,10 @@
   color: #39c9bd;
 }
 
+:where(html[data-uv-app]) .lay-brand-name span{
+  color: var(--uvx-accent);
+}
+
 .lay-brand-subtitle {
   font-size: 10px;
   font-weight: 600;
@@ -108,12 +133,20 @@
   white-space: nowrap;
 }
 
+:where(html[data-uv-app]) .lay-brand-subtitle{
+  color: var(--uvx-muted);
+}
+
 .lay-navigation-heading {
   padding: 22px 27px 8px;
   color: #7592a4;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: .11em;
+}
+
+:where(html[data-uv-app]) .lay-navigation-heading{
+  color: var(--uvx-muted);
 }
 
 .lay-nav-container {
@@ -136,6 +169,10 @@
 .lay-nav-container::-webkit-scrollbar-thumb {
   background: #355063;
   border-radius: 6px;
+}
+
+:where(html[data-uv-app]) .lay-nav-container::-webkit-scrollbar-thumb{
+  background: var(--uvx-deep);
 }
 
 .lay-nav-group {
@@ -172,6 +209,10 @@
   font-weight: 650;
 }
 
+:where(html[data-uv-app]) .lay-nav-parent.active:not(.lay-nav-branch){
+  background: var(--uvx-deep);
+}
+
 /* The active page receives the strongest highlight; its parent stays restrained. */
 .lay-nav-parent.lay-nav-branch.active {
   background: rgba(255, 255, 255, .055);
@@ -182,6 +223,10 @@
 
 .lay-nav-parent.active > .lay-nav-icon {
   color: #53d7c7;
+}
+
+:where(html[data-uv-app]) .lay-nav-parent.active > .lay-nav-icon{
+  color: var(--uvx-accent);
 }
 
 .lay-nav-icon {
@@ -214,6 +259,10 @@
   gap: 1px;
 }
 
+:where(html[data-uv-app]) .lay-nav-submenu{
+  border-left: 1px solid var(--uvx-border);
+}
+
 .lay-nav-child {
   width: 100%;
   min-height: 36px;
@@ -232,6 +281,10 @@
   transition: background .15s ease, color .15s ease;
 }
 
+:where(html[data-uv-app]) .lay-nav-child{
+  color: var(--uvx-muted);
+}
+
 .lay-nav-child:hover {
   background: var(--lay-sidebar-hover);
   color: white;
@@ -243,6 +296,10 @@
   font-weight: 650;
 }
 
+:where(html[data-uv-app]) .lay-nav-child.active{
+  color: var(--uvx-accent);
+}
+
 .lay-sidebar-footer {
   flex-shrink: 0;
   border-top: 1px solid rgba(255,255,255,.085);
@@ -251,6 +308,10 @@
 
 .lay-nav-logout {
   color: #f6a3a3;
+}
+
+:where(html[data-uv-app]) .lay-nav-logout{
+  color: var(--uvx-danger);
 }
 
 .lay-nav-logout:hover {
@@ -270,11 +331,19 @@
   font-weight: 500;
 }
 
+:where(html[data-uv-app]) .lay-sidebar-account{
+  color: var(--uvx-muted);
+}
+
 .lay-account-indicator {
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: #34d399;
+}
+
+:where(html[data-uv-app]) .lay-account-indicator{
+  background: var(--uvx-action);
 }
 
 .lay-main-content {
@@ -299,6 +368,10 @@
   gap: 16px;
   background: #fff;
   border-bottom: 1px solid var(--lay-border);
+}
+
+:where(html[data-uv-app]) .lay-top-header{
+  background: var(--uvx-surface);
 }
 
 .lay-header-left, .lay-header-right, .lay-header-heading-row {
@@ -328,9 +401,17 @@
   letter-spacing: .105em;
 }
 
+:where(html[data-uv-app]) .lay-header-context{
+  color: var(--uvx-muted);
+}
+
 .lay-header-context span {
   padding: 0 6px;
   color: #c0cad4;
+}
+
+:where(html[data-uv-app]) .lay-header-context span{
+  color: var(--uvx-muted);
 }
 
 .lay-header-heading-row {
@@ -384,6 +465,11 @@
   flex-shrink: 0;
 }
 
+:where(html[data-uv-app]) .lay-avatar{
+  border: 1px solid var(--uvx-accent-border);
+  background: var(--uvx-deep);
+}
+
 .lay-profile-details {
   display: flex;
   flex-direction: column;
@@ -431,6 +517,11 @@
   color: #415366;
 }
 
+:where(html[data-uv-app]) .lay-hamburger, :where(html[data-uv-app]) .lay-sidebar-close, :where(html[data-uv-app]) .lay-back-btn{
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .lay-hamburger, .lay-sidebar-close {
   display: none;
 }
@@ -438,6 +529,11 @@
 .lay-hamburger:hover, .lay-back-btn:hover {
   background: #f4f7f9;
   border-color: #cbd5df;
+}
+
+:where(html[data-uv-app]) .lay-hamburger:hover, :where(html[data-uv-app]) .lay-back-btn:hover{
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .lay-sidebar-overlay {
@@ -464,6 +560,10 @@
   box-shadow: 0 22px 75px rgba(0,0,0,.24);
 }
 
+:where(html[data-uv-app]) .lay-logout-modal{
+  background: var(--uvx-surface);
+}
+
 .lay-logout-icon-wrapper {
   width: 44px;
   height: 44px;
@@ -473,6 +573,11 @@
   display: grid;
   place-items: center;
   margin-bottom: 18px;
+}
+
+:where(html[data-uv-app]) .lay-logout-icon-wrapper{
+  background: var(--uvx-danger-soft);
+  color: var(--uvx-danger);
 }
 
 .lay-logout-modal h2 {
@@ -511,8 +616,17 @@
   color: #334155;
 }
 
+:where(html[data-uv-app]) .btn-logout-no{
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+}
+
 .btn-logout-no:hover {
   background: #f5f7fa;
+}
+
+:where(html[data-uv-app]) .btn-logout-no:hover{
+  background: var(--uvx-surface);
 }
 
 .btn-logout-yes {
@@ -521,8 +635,17 @@
   color: #fff;
 }
 
+:where(html[data-uv-app]) .btn-logout-yes{
+  background: var(--uvx-danger-solid);
+  border: 1px solid var(--uvx-danger);
+}
+
 .btn-logout-yes:hover {
   background: #aa1e2a;
+}
+
+:where(html[data-uv-app]) .btn-logout-yes:hover{
+  background: var(--uvx-danger-solid);
 }
 
 @media (max-width: 1100px) {
@@ -637,6 +760,8 @@
 .lay-page-wrapper :where(h3) {font-size:14px;}
 .lay-page-wrapper :where(input,select,textarea) {min-width:0;max-width:100%;}
 .lay-page-wrapper :where(button,a,input,select,textarea):focus-visible {outline:2px solid #0d9488;outline-offset:2px;}
+:where(html[data-uv-app]) .lay-page-wrapper :where(button,a,input,select,textarea):focus-visible{outline:2px solid var(--uvx-accent);
+}
 @media(max-width:768px){.lay-container .lay-page-wrapper{padding:12px 12px 20px;}}
 
 /* Consistent registry typography, without changing column widths, overflow,

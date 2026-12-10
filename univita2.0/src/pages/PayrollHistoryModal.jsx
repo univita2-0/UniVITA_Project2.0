@@ -50,7 +50,7 @@ const PayrollHistoryModal = ({ show, onClose }) => {
         This log securely tracks all successful PIN entries and unlocks of the payroll module for auditing purposes.
       </p>
 
-      <div className="pm-table-wrapper" style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
+      <div className="pm-table-wrapper" style={{ maxHeight: '400px', overflowY: 'auto', border: "1px solid var(--uvx-border)", borderRadius: '12px' }}>
         {loading ? (
           <div className="pm-empty-state" style={{ padding: '3rem' }}>
             <ShieldCheck size={32} className="pm-empty-icon animate-pulse" />
@@ -63,7 +63,7 @@ const PayrollHistoryModal = ({ show, onClose }) => {
           </div>
         ) : (
           <table className="pm-table">
-            <thead style={{ position: 'sticky', top: 0, zIndex: 1, backgroundColor: '#F8FAFC' }}>
+            <thead style={{ position: 'sticky', top: 0, zIndex: 1, backgroundColor: "var(--uvx-surface)" }}>
               <tr>
                 <th>Administrator Name</th>
                 <th>Account Email</th>
@@ -76,7 +76,7 @@ const PayrollHistoryModal = ({ show, onClose }) => {
                   <td><strong>{log.full_name}</strong></td>
                   <td><span className="pm-mono-text">{log.email}</span></td>
                   <td className="text-right">
-                    <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 600 }}>
+                    <span style={{ fontSize: '0.85rem', color: "var(--uvx-muted)", fontWeight: 600 }}>
                       {new Date(log.accessed_at).toLocaleString('en-US', {
                         month: 'short', day: 'numeric', year: 'numeric',
                         hour: 'numeric', minute: '2-digit', hour12: true

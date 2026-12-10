@@ -1,5 +1,6 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import axios from 'axios';
+import { clearLocalStoragePreservingAppearance } from '../components/AppearanceControl';
 
 const AuthContext = createContext();
 
@@ -33,7 +34,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
-    localStorage.clear();
+    clearLocalStoragePreservingAppearance();
     delete axios.defaults.headers.common['Authorization'];
     setUser(null);
     setPermissions([]);

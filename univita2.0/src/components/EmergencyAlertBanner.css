@@ -40,6 +40,9 @@
   display: flex;
   flex-direction: column;
 }
+:where(html[data-uv-app]) .ap-emergency-banner{
+  background: var(--uvx-surface);
+}
 
 @keyframes apPopIn {
   from { transform: scale(0.95); opacity: 0; }
@@ -48,16 +51,36 @@
 
 /* Severity Themes */
 .ap-severity-critical { border-top-color: #DC2626; }
+:where(html[data-uv-app]) .ap-severity-critical{ border-top-color: var(--uvx-danger);
+}
 .ap-severity-critical .ap-banner-icon-wrapper { color: #DC2626; }
+:where(html[data-uv-app]) .ap-severity-critical .ap-banner-icon-wrapper{ color: var(--uvx-danger);
+}
 .ap-severity-critical .ap-banner-title { color: #DC2626; }
+:where(html[data-uv-app]) .ap-severity-critical .ap-banner-title{ color: var(--uvx-danger);
+}
 
 .ap-severity-warning { border-top-color: #D97706; }
+
+:where(html[data-uv-app]) .ap-severity-warning{ border-top-color: var(--uvx-warning);
+}
 .ap-severity-warning .ap-banner-icon-wrapper { color: #D97706; }
+:where(html[data-uv-app]) .ap-severity-warning .ap-banner-icon-wrapper{ color: var(--uvx-warning);
+}
 .ap-severity-warning .ap-banner-title { color: #D97706; }
+:where(html[data-uv-app]) .ap-severity-warning .ap-banner-title{ color: var(--uvx-warning);
+}
 
 .ap-severity-info { border-top-color: #2563EB; }
+
+:where(html[data-uv-app]) .ap-severity-info{ border-top-color: var(--uvx-info);
+}
 .ap-severity-info .ap-banner-icon-wrapper { color: #2563EB; }
+:where(html[data-uv-app]) .ap-severity-info .ap-banner-icon-wrapper{ color: var(--uvx-info);
+}
 .ap-severity-info .ap-banner-title { color: #2563EB; }
+:where(html[data-uv-app]) .ap-severity-info .ap-banner-title{ color: var(--uvx-info);
+}
 
 /* Header (Icon + Title + Close Button) */
 .ap-banner-header {
@@ -100,9 +123,18 @@
   transition: all 0.2s ease;
 }
 
+:where(html[data-uv-app]) .ap-banner-dismiss-btn{
+  color: var(--uvx-muted);
+}
+
 .ap-banner-dismiss-btn:hover {
   background: #F1F5F9;
   color: #0F172A;
+}
+
+:where(html[data-uv-app]) .ap-banner-dismiss-btn:hover{
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
 }
 
 /* Body (Subject + Message) */
@@ -117,6 +149,10 @@
   color: #0F172A;
 }
 
+:where(html[data-uv-app]) .ap-alert-subject{
+  color: var(--uvx-text);
+}
+
 .ap-banner-message {
   margin: 0;
   font-size: 0.95rem;
@@ -126,6 +162,10 @@
   white-space: pre-wrap; 
 }
 
+:where(html[data-uv-app]) .ap-banner-message{
+  color: var(--uvx-muted);
+}
+
 /* Footer (Acknowledge Button) */
 .ap-banner-footer {
   padding: 1rem 1.5rem;
@@ -133,6 +173,10 @@
   border-top: 1px solid #E2E8F0;
   display: flex;
   justify-content: flex-end;
+}
+:where(html[data-uv-app]) .ap-banner-footer{
+  background: var(--uvx-surface);
+  border-top: 1px solid var(--uvx-border);
 }
 
 .ap-btn-acknowledge {
@@ -148,10 +192,18 @@
   transition: all 0.2s ease;
 }
 
+:where(html[data-uv-app]) .ap-btn-acknowledge{
+  background: var(--uvx-deep);
+}
+
 .ap-btn-acknowledge:hover {
   background: #334155;
   transform: translateY(-1px);
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+:where(html[data-uv-app]) .ap-btn-acknowledge:hover{
+  background: var(--uvx-deep);
 }
 
 /* Responsive */

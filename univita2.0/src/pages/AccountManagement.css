@@ -7,6 +7,10 @@
   font: 13px/1.5 Inter, system-ui, sans-serif;
 }
 
+:where(html[data-uv-app]) .ac4-page {
+  color: var(--uvx-text);
+}
+
 .ac4-page *,
 .ac4-page *::before,
 .ac4-page *::after {
@@ -23,6 +27,15 @@
   color: #64748b;
   font-size: 12px;
   font-weight: 600;
+}
+
+
+
+
+
+
+:where(html[data-uv-app]) .ac4-notice {
+  color: var(--uvx-muted);
 }
 
 /* 2. Reusable buttons */
@@ -43,10 +56,20 @@
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
+:where(html[data-uv-app]) .ac4-button, :where(html[data-uv-app]) .ac4-primary {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+}
 
 .ac4-button:hover:not(:disabled) {
   background: #f8fafc;
   border-color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .ac4-button:hover:not(:disabled) {
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .ac4-primary {
@@ -55,9 +78,19 @@
   color: #fff;
 }
 
+:where(html[data-uv-app]) .ac4-primary {
+  border-color: var(--uvx-accent);
+  background: var(--uvx-action);
+}
+
 .ac4-primary:hover:not(:disabled) {
   background: #0f766e;
   border-color: #0f766e;
+}
+
+:where(html[data-uv-app]) .ac4-primary:hover:not(:disabled) {
+  background: var(--uvx-deep);
+  border-color: var(--uvx-accent);
 }
 
 .ac4-page button:disabled,
@@ -85,6 +118,11 @@
   background: #fff;
 }
 
+:where(html[data-uv-app]) .ac4-stats > div {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+}
+
 .ac4-stats strong {
   font-size: 24px;
   font-weight: 700;
@@ -97,12 +135,20 @@
   font-size: 11.5px;
 }
 
+:where(html[data-uv-app]) .ac4-stats span {
+  color: var(--uvx-muted);
+}
+
 /* 4. Directory panel, category tabs, and filters */
 .ac4-panel {
   overflow: hidden;
   border: 1px solid #dfe7ec;
   border-radius: 7px;
   background: #fff;
+}
+:where(html[data-uv-app]) .ac4-panel {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
 }
 
 .ac4-directory-heading {
@@ -125,12 +171,20 @@
   white-space: nowrap;
 }
 
+:where(html[data-uv-app]) .ac4-directory-heading > span {
+  color: var(--uvx-muted);
+}
+
 .ac4-directory-tabs {
   display: flex;
   align-items: stretch;
   gap: 20px;
   padding: 0 18px;
   border-bottom: 1px solid #e2e8f0;
+}
+
+:where(html[data-uv-app]) .ac4-directory-tabs {
+  border-bottom: 1px solid var(--uvx-border);
 }
 
 .ac4-directory-tab {
@@ -149,13 +203,26 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .ac4-directory-tab {
+  color: var(--uvx-muted);
+}
+
 .ac4-directory-tab:hover {
   color: #0f766e;
+}
+
+:where(html[data-uv-app]) .ac4-directory-tab:hover {
+  color: var(--uvx-accent);
 }
 
 .ac4-directory-tab.active {
   border-bottom-color: #0d9488;
   color: #0f766e;
+}
+
+:where(html[data-uv-app]) .ac4-directory-tab.active {
+  border-bottom-color: var(--uvx-accent);
+  color: var(--uvx-accent);
 }
 
 .ac4-tab-count {
@@ -172,6 +239,10 @@
   border-bottom: 1px solid #e2e8f0;
 }
 
+:where(html[data-uv-app]) .ac4-toolbar {
+  border-bottom: 1px solid var(--uvx-border);
+}
+
 .ac4-search {
   display: flex;
   align-items: center;
@@ -184,6 +255,12 @@
   border-radius: 5px;
   color: #94a3b8;
   background: #fff;
+}
+
+:where(html[data-uv-app]) .ac4-search {
+  border: 1px solid var(--uvx-border);
+  color: var(--uvx-muted);
+  background: var(--uvx-surface);
 }
 
 .ac4-search input {
@@ -199,8 +276,16 @@
   font: inherit;
 }
 
+:where(html[data-uv-app]) .ac4-search input {
+  color: var(--uvx-text);
+}
+
 .ac4-search input::placeholder {
   color: #94a3b8;
+}
+
+:where(html[data-uv-app]) .ac4-search input::placeholder {
+  color: var(--uvx-muted);
 }
 
 .ac4-toolbar select {
@@ -213,6 +298,12 @@
   background: #fff;
   color: #334155;
   font: inherit;
+}
+
+:where(html[data-uv-app]) .ac4-toolbar select {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
 }
 
 /* 5. Account table */
@@ -240,6 +331,12 @@
   white-space: nowrap;
 }
 
+:where(html[data-uv-app]) .ac4-table th {
+  border-bottom: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .ac4-table td {
   padding: 12px 16px;
   border-bottom: 1px solid #edf1f5;
@@ -248,12 +345,21 @@
   vertical-align: middle;
 }
 
+:where(html[data-uv-app]) .ac4-table td {
+  border-bottom: 1px solid var(--uvx-border);
+  color: var(--uvx-text);
+}
+
 .ac4-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
 .ac4-table tbody tr:hover td {
   background: #f8fbfa;
+}
+
+:where(html[data-uv-app]) .ac4-table tbody tr:hover td {
+  background: var(--uvx-accent-soft);
 }
 
 .ac4-table td strong,
@@ -271,6 +377,10 @@
   font-weight: 650;
 }
 
+:where(html[data-uv-app]) .ac4-employee-cell strong {
+  color: var(--uvx-text);
+}
+
 .ac4-employee-cell small {
   margin-top: 3px;
   color: #64748b;
@@ -278,10 +388,18 @@
   overflow-wrap: anywhere;
 }
 
+:where(html[data-uv-app]) .ac4-employee-cell small {
+  color: var(--uvx-muted);
+}
+
 .ac4-code {
   color: #52677d !important;
   font: 600 12px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace !important;
   white-space: nowrap;
+}
+
+:where(html[data-uv-app]) .ac4-code {
+  color: var(--uvx-muted) !important;
 }
 
 .ac4-pill {
@@ -300,9 +418,19 @@
   color: #166534;
 }
 
+:where(html[data-uv-app]) .ac4-pill.active {
+  background: var(--uvx-success-soft);
+  color: var(--uvx-success);
+}
+
 .ac4-pill.pending {
   background: #fef3c7;
   color: #92400e;
+}
+
+:where(html[data-uv-app]) .ac4-pill.pending {
+  background: var(--uvx-warning-soft);
+  color: var(--uvx-warning);
 }
 
 .ac4-pill.muted {
@@ -310,10 +438,19 @@
   color: #475569;
 }
 
+:where(html[data-uv-app]) .ac4-pill.muted {
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .ac4-empty {
   padding: 35px 16px !important;
   color: #64748b !important;
   text-align: center;
+}
+
+:where(html[data-uv-app]) .ac4-empty {
+  color: var(--uvx-muted) !important;
 }
 
 /* 6. Minimalist actions menu (portal mounted at document.body) */
@@ -338,11 +475,23 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .ac4-action-trigger {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .ac4-action-trigger:hover,
 .ac4-action-trigger[aria-expanded='true'] {
   border-color: #99c9c2;
   background: #f0fdfa;
   color: #0f766e;
+}
+
+:where(html[data-uv-app]) .ac4-action-trigger:hover, :where(html[data-uv-app]) .ac4-action-trigger[aria-expanded='true'] {
+  border-color: var(--uvx-accent-border);
+  background: var(--uvx-accent-soft);
+  color: var(--uvx-accent);
 }
 
 .ac4-action-menu {
@@ -357,6 +506,11 @@
   border-radius: 6px;
   background: #fff;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+:where(html[data-uv-app]) .ac4-action-menu {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
 }
 
 .ac4-action-menu button {
@@ -375,16 +529,32 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .ac4-action-menu button {
+  color: var(--uvx-text);
+}
+
 .ac4-action-menu button:hover:not(:disabled) {
   background: #f1f5f9;
+}
+
+:where(html[data-uv-app]) .ac4-action-menu button:hover:not(:disabled) {
+  background: var(--uvx-surface);
 }
 
 .ac4-action-menu .ac4-action-danger {
   color: #b91c1c;
 }
 
+:where(html[data-uv-app]) .ac4-action-menu .ac4-action-danger {
+  color: var(--uvx-danger);
+}
+
 .ac4-action-menu .ac4-action-danger:hover:not(:disabled) {
   background: #fef2f2;
+}
+
+:where(html[data-uv-app]) .ac4-action-menu .ac4-action-danger:hover:not(:disabled) {
+  background: var(--uvx-danger-soft);
 }
 
 /* 7. Pagination */
@@ -397,6 +567,10 @@
   border-top: 1px solid #e2e8f0;
   color: #64748b;
   font-size: 11.5px;
+}
+:where(html[data-uv-app]) .ac4-pagination {
+  border-top: 1px solid var(--uvx-border);
+  color: var(--uvx-muted);
 }
 
 .ac4-pagination > div {
@@ -419,8 +593,18 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .ac4-pagination button {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+}
+
 .ac4-pagination button:hover:not(:disabled) {
   background: #f8fafc;
+}
+
+:where(html[data-uv-app]) .ac4-pagination button:hover:not(:disabled) {
+  background: var(--uvx-surface);
 }
 
 /* 8. Details and credential dialogs */
@@ -444,6 +628,10 @@
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.24);
 }
 
+:where(html[data-uv-app]) .ac4-dialog {
+  background: var(--uvx-surface);
+}
+
 .ac4-dialog header,
 .ac4-dialog footer {
   display: flex;
@@ -452,6 +640,10 @@
   gap: 12px;
   padding: 16px 20px;
   border-bottom: 1px solid #e2e8f0;
+}
+
+:where(html[data-uv-app]) .ac4-dialog header, :where(html[data-uv-app]) .ac4-dialog footer {
+  border-bottom: 1px solid var(--uvx-border);
 }
 
 .ac4-dialog header h2 {
@@ -466,6 +658,10 @@
   font-size: 12px;
 }
 
+:where(html[data-uv-app]) .ac4-dialog header p {
+  color: var(--uvx-muted);
+}
+
 .ac4-dialog header button {
   display: inline-flex;
   padding: 6px;
@@ -473,6 +669,10 @@
   background: transparent;
   color: #64748b;
   cursor: pointer;
+}
+
+:where(html[data-uv-app]) .ac4-dialog header button {
+  color: var(--uvx-muted);
 }
 
 .ac4-dialog-body {
@@ -491,8 +691,16 @@
   border-bottom: 1px solid #f1f5f9;
 }
 
+:where(html[data-uv-app]) .ac4-detail {
+  border-bottom: 1px solid var(--uvx-border);
+}
+
 .ac4-detail span {
   color: #64748b;
+}
+
+:where(html[data-uv-app]) .ac4-detail span {
+  color: var(--uvx-muted);
 }
 
 .ac4-detail strong {
@@ -503,6 +711,10 @@
   overflow-wrap: anywhere;
 }
 
+:where(html[data-uv-app]) .ac4-detail strong {
+  color: var(--uvx-text);
+}
+
 .ac4-hint {
   margin: 5px 0;
   padding: 10px 11px;
@@ -510,6 +722,11 @@
   background: #f8fafc;
   color: #475569;
   font-size: 12px;
+}
+
+:where(html[data-uv-app]) .ac4-hint {
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
 }
 
 .ac4-field {
@@ -525,6 +742,10 @@
   min-height: 39px;
   border: 1px solid #cbd5e1;
   border-radius: 5px;
+}
+
+:where(html[data-uv-app]) .ac4-field > input, :where(html[data-uv-app]) .ac4-password {
+  border: 1px solid var(--uvx-border);
 }
 
 .ac4-field > input {
@@ -555,15 +776,27 @@
   cursor: pointer;
 }
 
+:where(html[data-uv-app]) .ac4-password button {
+  color: var(--uvx-muted);
+}
+
 .ac4-dialog-body > small {
   color: #64748b;
   font-size: 11px;
+}
+
+:where(html[data-uv-app]) .ac4-dialog-body > small {
+  color: var(--uvx-muted);
 }
 
 .ac4-dialog footer {
   justify-content: flex-end;
   border-top: 1px solid #e2e8f0;
   border-bottom: 0;
+}
+
+:where(html[data-uv-app]) .ac4-dialog footer {
+  border-top: 1px solid var(--uvx-border);
 }
 
 /* 9. Focus and responsive layouts */
@@ -573,6 +806,9 @@
 .ac4-action-menu button:focus-visible {
   outline: 2px solid #0d9488;
   outline-offset: 2px;
+}
+:where(html[data-uv-app]) .ac4-page button:focus-visible, :where(html[data-uv-app]) .ac4-page input:focus-visible, :where(html[data-uv-app]) .ac4-page select:focus-visible, :where(html[data-uv-app]) .ac4-action-menu button:focus-visible {
+  outline: 2px solid var(--uvx-accent);
 }
 
 @media (max-width: 850px) {
@@ -649,7 +885,11 @@
 /* Optional secure password generation during account provisioning */
 .ac4-generate-row { display: flex; justify-content: flex-start; margin: 2px 0 6px; }
 .ac4-generate-row .ac4-button { min-height: 35px; border-color: #99c9c2; color: #0f766e; background: #f0fdfa; }
+:where(html[data-uv-app]) .ac4-generate-row .ac4-button { border-color: var(--uvx-accent-border); color: var(--uvx-accent); background: var(--uvx-accent-soft);
+}
 .ac4-generate-row .ac4-button:hover:not(:disabled) { background: #ccfbf1; }
+:where(html[data-uv-app]) .ac4-generate-row .ac4-button:hover:not(:disabled) { background: var(--uvx-accent-soft);
+}
 
 /* Generated temporary credential guidance */
 .ac4-temporary-hint {
@@ -658,18 +898,33 @@
   font-size: 11px;
   line-height: 1.5;
 }
+:where(html[data-uv-app]) .ac4-temporary-hint {
+  color: var(--uvx-muted);
+}
 
 /* Account lifecycle tabs and separation review */
 .ac4-page { padding: 5px 10px 10px; }
 .ac4-status-tabs { display: flex; flex-wrap: wrap; gap: 18px; padding: 0 18px; border-bottom: 1px solid #dfe7ec; }
+:where(html[data-uv-app]) .ac4-status-tabs { border-bottom: 1px solid var(--uvx-border);
+}
 .ac4-status-tab { background: transparent; border: 0; border-bottom: 2px solid transparent; min-height: 43px; padding: 9px 2px; color: #64748b; font: 600 12px Inter, sans-serif; cursor: pointer; }
+:where(html[data-uv-app]) .ac4-status-tab { color: var(--uvx-muted);
+}
 .ac4-status-tab.active { color: #0f766e; border-bottom-color: #0d9488; }
+:where(html[data-uv-app]) .ac4-status-tab.active { color: var(--uvx-accent); border-bottom-color: var(--uvx-accent);
+}
 .ac4-status-tab:hover { color: #0f766e; }
+:where(html[data-uv-app]) .ac4-status-tab:hover { color: var(--uvx-accent);
+}
 .ac4-deactivation-alert { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 15px; margin-bottom: 13px; border: 1px solid #f3d4a2; border-radius: 6px; background: #fffbeb; color: #92400e; }
+:where(html[data-uv-app]) .ac4-deactivation-alert { border: 1px solid var(--uvx-warning-border); background: var(--uvx-warning-soft); color: var(--uvx-warning);
+}
 .ac4-deactivation-alert > div { flex: 1 1 320px; }
 .ac4-deactivation-alert strong { font-size: 12.5px; }
 .ac4-deactivation-alert p { margin: 3px 0 0; font-size: 11.5px; line-height: 1.5; }
 .ac4-review-text { color: #b45309 !important; font-weight: 700; }
+:where(html[data-uv-app]) .ac4-review-text { color: var(--uvx-warning) !important;
+}
 @media(max-width:600px) { .ac4-status-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 16px; padding-inline: 12px; } .ac4-status-tab { white-space: nowrap; } }
 
 /* Streamlined account lifecycle directory and single-outline input controls */
@@ -684,7 +939,13 @@
   background: #fff; box-shadow: none; gap: 9px;
   transition: border-color .15s, box-shadow .15s;
 }
+:where(html[data-uv-app]) .ac4-page .ac4-search {
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+}
 .ac4-page .ac4-search:focus-within { border-color: #0d9488; box-shadow: 0 0 0 2px rgba(13,148,136,.08); }
+:where(html[data-uv-app]) .ac4-page .ac4-search:focus-within { border-color: var(--uvx-accent);
+}
 .ac4-page .ac4-search input,
 .ac4-page .ac4-search input:focus,
 .ac4-page .ac4-search input:focus-visible {
@@ -700,7 +961,11 @@
   border-radius: 6px; font-size: 12px;
 }
 .ac4-tab-guidance { margin: 0; padding: 10px 18px; border-bottom: 1px solid #edf1f5; background: #fafcfd; font-size: 11.5px; color: #64748b; }
+:where(html[data-uv-app]) .ac4-tab-guidance { border-bottom: 1px solid var(--uvx-border); background: var(--uvx-surface); color: var(--uvx-muted);
+}
 .ac4-next-step { color: #0f766e !important; font-weight: 600; }
+:where(html[data-uv-app]) .ac4-next-step { color: var(--uvx-accent) !important;
+}
 @media (max-width:600px) {
   .ac4-page .ac4-search { flex: 1 1 100%; width: 100%; max-width: none; min-width: 0; }
   .ac4-page .ac4-toolbar > select { flex: 1 1 100%; width: 100%; }
@@ -709,19 +974,35 @@
 /* Formal account lifecycle confirmation */
 .ac4-confirm-dialog { width: min(500px,100%); }
 .ac4-confirm-person { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; }
+:where(html[data-uv-app]) .ac4-confirm-person { border: 1px solid var(--uvx-border); background: var(--uvx-surface);
+}
 .ac4-confirm-person strong { font-size: 13px; }
 .ac4-confirm-person span { color: #64748b; font-size: 11.5px; overflow-wrap: anywhere; }
+:where(html[data-uv-app]) .ac4-confirm-person span { color: var(--uvx-muted);
+}
 .ac4-confirm-note { margin: 3px 0 0; padding: 11px 12px; border: 1px solid #ccfbf1; border-radius: 6px; background: #f0fdfa; color: #115e59; font-size: 11.5px; }
+:where(html[data-uv-app]) .ac4-confirm-note { border: 1px solid var(--uvx-accent-border); background: var(--uvx-accent-soft); color: var(--uvx-accent);
+}
 .ac4-confirm-caution { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+:where(html[data-uv-app]) .ac4-confirm-caution { border-color: var(--uvx-warning-border); background: var(--uvx-warning-soft); color: var(--uvx-warning);
+}
 .ac4-dialog footer .ac4-confirm-danger { border-color: #b91c1c; background: #b91c1c; }
+:where(html[data-uv-app]) .ac4-dialog footer .ac4-confirm-danger { border-color: var(--uvx-danger); background: var(--uvx-danger-solid);
+}
 .ac4-dialog footer .ac4-confirm-danger:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; }
+:where(html[data-uv-app]) .ac4-dialog footer .ac4-confirm-danger:hover:not(:disabled) { background: var(--uvx-danger-solid); border-color: var(--uvx-danger);
+}
 
 /* Device recovery: same compact account workspace. */
 .ac4-device-table td {overflow-wrap:anywhere;}
 .ac4-device-table .ac4-pill {text-transform:capitalize;}
 .ac4-device-explanation {padding:10px 12px;border:1px solid #e2e8f0;border-radius:5px;background:#f8fafc;overflow-wrap:anywhere;}
+:where(html[data-uv-app]) .ac4-device-explanation {border:1px solid var(--uvx-border);background:var(--uvx-surface);
+}
 .ac4-device-explanation p {margin:5px 0 0;white-space:pre-wrap;font-size:12px;}
 .ac4-device-check {display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.5;}
 .ac4-device-check input {accent-color:#0f766e;flex:none;margin-top:3px;}
 .ac4-field textarea {width:100%;border:1px solid #cbd5e1;border-radius:5px;padding:9px 11px;resize:vertical;font:inherit;color:#334155;min-height:72px;}
+:where(html[data-uv-app]) .ac4-field textarea {border:1px solid var(--uvx-border);color:var(--uvx-text);
+}
 .ac4-dialog footer {flex-wrap:wrap;}

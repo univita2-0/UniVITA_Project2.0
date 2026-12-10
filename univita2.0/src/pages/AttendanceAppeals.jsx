@@ -290,7 +290,7 @@ const AttendanceAppeals = () => {
       <header className="aa-header">
         <div className="aa-title-group">
           
-          <p className="aa-subtitle">Review employee disputes, supporting evidence, and finalized decisions.</p>
+          <p className="aa-subtitle">Review attendance appeals and evidence.</p>
         </div>
         <button type="button" className="aa-btn-secondary aa-review-cta" onClick={() => { setShowPendingModal(true); fetchPendingAppeals(); }}>
           Pending requests
@@ -304,10 +304,11 @@ const AttendanceAppeals = () => {
         <div className="aa-summary-item"><span>Approved</span><strong>{historyAppeals.filter(a => a.status?.toLowerCase() === 'approved').length}</strong></div>
         <div className="aa-summary-item"><span>Rejected</span><strong>{historyAppeals.filter(a => a.status?.toLowerCase() === 'rejected').length}</strong></div>
       </section>
-      <div className="aa-section-intro"><div><p>Filter and inspect submitted attendance appeals.</p></div><span>{filteredHistory.length} records</span></div>
+      <div className="aa-section-intro"><div></div><span>{filteredHistory.length} records</span></div>
 
       {/* STATUS TABS */}
-      <div className="aa-tabs" role="tablist" aria-label="Appeal status filter">
+      <div className="uv-request-toolbar">
+<div className="aa-tabs" role="tablist" aria-label="Appeal status filter">
         {STATUS_TABS.map(tab => (
           <button
             key={tab.key}
@@ -328,7 +329,7 @@ const AttendanceAppeals = () => {
             <Search size={18} className="text-muted" />
             <input
               type="text"
-              placeholder="Search Name or Employee ID..."
+              placeholder="Search name or ID"
               value={searchQuery}
               maxLength={100}
               onChange={e => setSearchQuery(e.target.value)}
@@ -338,6 +339,7 @@ const AttendanceAppeals = () => {
           </div>
         </div>
       </div>
+</div>
 
       <div className="aa-card">
         {loadingHistory ? (
@@ -479,7 +481,7 @@ const AttendanceAppeals = () => {
                 </>
               )}
               {viewingAppeal.status === 'pending' && !canReviewAppeals && (
-                <span style={{ fontSize: '0.8rem', color: '#64748B', fontStyle: 'italic', marginRight: 'auto' }}>
+                <span style={{ fontSize: '0.8rem', color: "var(--uvx-muted)", fontStyle: 'italic', marginRight: 'auto' }}>
                   Read-only — awaiting HR review
                 </span>
               )}
@@ -572,7 +574,7 @@ const AttendanceAppeals = () => {
                         </div>
                       ) : (
                         <div className="aa-minimal-footer" style={{ justifyContent: 'center' }}>
-                          <span style={{ fontSize: '0.75rem', color: '#64748B', fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
+                          <span style={{ fontSize: '0.75rem', color: "var(--uvx-muted)", fontStyle: 'italic' }}>Read-only — awaiting HR review</span>
                         </div>
                       )}
                     </div>
@@ -609,7 +611,7 @@ const AttendanceAppeals = () => {
         </>
       }>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <label style={{ fontSize: '0.75rem', fontWeight: '700', color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Review Remarks {actionType === 'rejected' ? '(Required: 5–500 characters)' : '(Optional, max 500 characters)'}</label>
+          <label style={{ fontSize: '0.75rem', fontWeight: '700', color: "var(--uvx-muted)", textTransform: 'uppercase', letterSpacing: '0.04em' }}>Review Remarks {actionType === 'rejected' ? '(Required: 5–500 characters)' : '(Optional, max 500 characters)'}</label>
           <textarea
             rows="4"
             maxLength={500}
@@ -620,7 +622,7 @@ const AttendanceAppeals = () => {
             className="aa-clean-input border"
             style={{ resize: 'vertical' }}
           />
-          <small style={{ fontSize: '0.7rem', color: adminRemarks.length > 500 ? '#DC2626' : '#64748B' }}>
+          <small style={{ fontSize: '0.7rem', color: adminRemarks.length > 500 ? "var(--uvx-danger)" : "var(--uvx-muted)" }}>
             {adminRemarks.length} / 500
           </small>
         </div>

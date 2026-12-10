@@ -28,7 +28,7 @@ const formatTo12Hour = (timeStr) => {
 
 const renderBatteryValidation = (mV) => {
   if (!mV || isNaN(mV) || mV <= 0) {
-    return <span className="tv-mono-text" style={{ color: '#94A3B8' }}>Awaiting Telemetry...</span>;
+    return <span className="tv-mono-text" style={{ color: "var(--uvx-muted)" }}>Awaiting Telemetry...</span>;
   }
 
   if (mV > 3600 || mV < 2000) {
@@ -288,7 +288,7 @@ const TodayVisitors = () => {
   return (
     <div className="tv-container tv-refined">
       <div className="tv-header-section">
-        <p className="tv-subtitle">Manage approved visits, arrivals, and BLE tag assignments.</p>
+        <p className="tv-subtitle">Approved visits and tag assignments</p>
         <div className="tv-actions">
           <button type="button" className="btn-tv-outline" onClick={() => { fetchBleTags(); setShowTagsModal(true); }}>
             <Info size={14} aria-hidden="true" /> BLE Tag Inventory

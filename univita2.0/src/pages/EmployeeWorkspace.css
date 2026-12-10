@@ -1,9 +1,13 @@
 /* Workspace-only layout. The existing page CSS owns all typography. */
 .uv-employee-workspace { box-sizing: border-box; width: 100%; min-width: 0; padding: 1px 1px 1px; }
 .uv-employee-workspace .ew-primary-tabs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 4px; padding: 0 12px; margin-bottom: 12px; background: #fff; border: 1px solid #e2e8e7; border-radius: 8px; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-primary-tabs { background: var(--uvx-surface); border: 1px solid var(--uvx-border); }
 .uv-employee-workspace .ew-primary-tabs button { appearance: none; font: inherit; color: #526579; border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 13px 16px 11px; cursor: pointer; text-align: left; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-primary-tabs button { color: var(--uvx-muted); }
 .uv-employee-workspace .ew-primary-tabs button.ew-selected { color: #087e75; border-bottom-color: #087e75; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-primary-tabs button.ew-selected { color: var(--uvx-accent); border-bottom-color: var(--uvx-accent); }
 .uv-employee-workspace .ew-primary-tabs button:focus-visible { outline: 2px solid #087e75; outline-offset: -3px; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-primary-tabs button:focus-visible { outline: 2px solid var(--uvx-accent); }
 .uv-employee-workspace .ew-content { min-width: 0; }
 .uv-employee-workspace .em4-page, .uv-employee-workspace .ac4-page, .uv-employee-workspace .uv-admin-roles { box-sizing: border-box; width: 100%; min-width: 0; max-width: none; margin: 0; padding: 0; }
 .uv-employee-workspace .em4-stats, .uv-employee-workspace .ac4-stats, .uv-employee-workspace .rep-stats-row { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
@@ -24,7 +28,9 @@
 .uv-employee-workspace :is(.em4-dialog-footer,.ac4-dialog > footer,.rm-confirm-footer,.em4-tabs) { flex-wrap: wrap; gap: 10px; }
 .uv-employee-workspace .ew-employee-overview { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
 .uv-employee-workspace .ew-employee-overview > div { display: grid; gap: 6px; padding: 12px; border: 1px solid #e2e8e7; border-radius: 8px; min-width: 0; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-employee-overview > div { border: 1px solid var(--uvx-border); }
 .uv-employee-workspace .ew-employee-overview span { color: #526579; }
+:where(html[data-uv-app]) .uv-employee-workspace .ew-employee-overview span { color: var(--uvx-muted); }
 .uv-employee-workspace .ew-account-actions { display: grid; gap: 10px; margin-top: 16px; }
 .uv-employee-workspace .ew-account-actions button { justify-content: flex-start; padding: 12px; min-width: 0; white-space: normal; }
 .uv-employee-workspace .ew-role-field { display: grid; gap: 8px; margin: 16px 0; }

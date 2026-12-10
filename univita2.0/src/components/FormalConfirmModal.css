@@ -16,19 +16,44 @@
   font: inherit;
   text-align: left;
 }
+:where(html[data-uv-app]) .uv-confirm-dialog {
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+  border: 1px solid var(--uvx-border);
+}
 .uv-confirm-dialog::backdrop { background: rgba(15, 23, 42, .45); }
 .uv-confirm-dialog .uv-confirm-header { padding: 20px 22px 0; }
 .uv-confirm-dialog .uv-confirm-header h2 { margin: 0; color: #172337; font-size: 18px; font-weight: 650; line-height: 1.4; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-header h2 { color: var(--uvx-text);
+}
 .uv-confirm-dialog .uv-confirm-body { padding: 10px 22px 20px; color: #526174; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-body { color: var(--uvx-muted);
+}
 .uv-confirm-dialog .uv-confirm-footer { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 14px 22px; background: #f8fafc; border-top: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-footer { background: var(--uvx-surface); border-top: 1px solid var(--uvx-border);
+}
 .uv-confirm-dialog button { box-sizing: border-box; min-height: 40px; min-width: 88px; padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; cursor: pointer; border-radius: 6px; white-space: normal; }
 .uv-confirm-dialog .uv-confirm-cancel { color: #34445a; background: #fff; border: 1px solid #cbd5e1; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-cancel { color: var(--uvx-text); background: var(--uvx-surface); border: 1px solid var(--uvx-border);
+}
 .uv-confirm-dialog .uv-confirm-cancel:hover { background: #f1f5f9; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-cancel:hover { background: var(--uvx-surface);
+}
 .uv-confirm-dialog .uv-confirm-action { color: #fff; background: #087e75; border: 1px solid #087e75; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-action { background: var(--uvx-deep); border: 1px solid var(--uvx-accent);
+}
 .uv-confirm-dialog .uv-confirm-action:hover { background: #06675f; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-action:hover { background: var(--uvx-deep);
+}
 .uv-confirm-dialog .uv-confirm-danger { background: #b42318; border-color: #b42318; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-danger { background: var(--uvx-danger-solid); border-color: var(--uvx-danger);
+}
 .uv-confirm-dialog .uv-confirm-danger:hover { background: #912018; }
+:where(html[data-uv-app]) .uv-confirm-dialog .uv-confirm-danger:hover { background: var(--uvx-danger-solid);
+}
 .uv-confirm-dialog button:focus-visible { outline: 2px solid #14877d; outline-offset: 3px; }
+:where(html[data-uv-app]) .uv-confirm-dialog button:focus-visible { outline: 2px solid var(--uvx-accent);
+}
 @media (max-width: 380px) { .uv-confirm-dialog .uv-confirm-header { padding-inline: 16px; } .uv-confirm-dialog .uv-confirm-body { padding-inline: 16px; } .uv-confirm-dialog .uv-confirm-footer { padding-inline: 16px; } .uv-confirm-dialog button { flex: 1; min-width: 0; } }
 
 .uv-confirm-dialog .uv-confirm-header{padding:16px 18px 0;}

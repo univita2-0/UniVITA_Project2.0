@@ -1,17 +1,26 @@
 /* Scoped loading states; no global layout resets. */
 .uv-load-panel { width:100%; min-width:0; padding:16px; border:1px solid #e2e8ef; border-radius:8px; background:#fff; color:#526579; font:500 12px/1.5 Inter,system-ui,sans-serif; }
+:where(html[data-uv-app]) .uv-load-panel { border:1px solid var(--uvx-border); background:var(--uvx-surface); color:var(--uvx-muted); }
 .uv-load-standalone { max-width:760px; margin:clamp(24px,8vh,80px) auto; width:calc(100% - 32px); }
 .uv-load-caption { display:block; margin-bottom:12px; }
 .uv-load-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:10px; margin-bottom:14px; }
 .uv-load-metrics>div { border:1px solid #e2e8ef; border-radius:6px; padding:12px; display:grid; gap:10px; }
+:where(html[data-uv-app]) .uv-load-metrics>div { border:1px solid var(--uvx-border); }
 .uv-load-bar { display:block; width:80%; height:9px; border-radius:4px; background:#e5ebf0; animation:uv-load-fade 1.6s ease-in-out infinite alternate; }
+:where(html[data-uv-app]) .uv-load-bar { background:var(--uvx-canvas); }
 .uv-load-short {width:65%;} .uv-load-value {width:35%;height:22px;}
 .uv-load-row {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:13px 4px;border-top:1px solid #edf1f5;}
+:where(html[data-uv-app]) .uv-load-row {border-top:1px solid var(--uvx-border); }
 .uv-load-table-row td {padding-block:12px!important;} .uv-load-table-row td:nth-child(even) .uv-load-bar{width:60%;}
 .uv-load-table-caption td {font-size:12px!important;color:#526579;text-align:left!important;}
+:where(html[data-uv-app]) .uv-load-table-caption td {color:var(--uvx-muted); }
 .uv-load-error {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:24px 14px;min-height:100px;color:#526579;font:400 12px/1.5 Inter,system-ui,sans-serif;text-align:center;}
+:where(html[data-uv-app]) .uv-load-error {color:var(--uvx-muted); }
 .uv-load-error strong {font-size:13px;font-weight:600;color:#172b3d;}
+:where(html[data-uv-app]) .uv-load-error strong {color:var(--uvx-text); }
 .uv-load-retry {min-height:34px;padding:6px 12px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#0f766e;font:600 12px/1.3 Inter,system-ui,sans-serif;cursor:pointer;}
+:where(html[data-uv-app]) .uv-load-retry {border:1px solid var(--uvx-border);background:var(--uvx-surface);color:var(--uvx-accent); }
 .uv-load-retry:hover {background:#f0fdfa;}
+:where(html[data-uv-app]) .uv-load-retry:hover {background:var(--uvx-accent-soft); }
 @keyframes uv-load-fade {from{opacity:.75}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){.uv-load-bar{animation:none}}

@@ -31,6 +31,24 @@
   line-height: 1.5;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles.expert-container{
+  --bg: var(--uvx-surface);
+  --surface: var(--uvx-surface);
+  --border: var(--uvx-border);
+  --border-soft: var(--uvx-border);
+  --text: var(--uvx-text);
+  --text-2: var(--uvx-muted);
+  --text-muted: var(--uvx-muted);
+  --primary: var(--uvx-action);
+  --primary-hover: var(--uvx-action);
+  --accent: var(--uvx-action);
+  --accent-hover: var(--uvx-action);
+  --accent-soft: var(--uvx-accent-soft);
+  --accent-border: var(--uvx-accent-border);
+  --shadow-sm: var(--uvx-shadow);
+  --shadow-md: var(--uvx-shadow);
+}
+
 .uv-admin-roles .expert-header {
   display: flex;
   justify-content: space-between;
@@ -80,6 +98,12 @@
   margin-bottom: 1.5rem;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-readonly-banner{
+  background: var(--uvx-accent-soft);
+  border: 1px solid var(--uvx-accent-border);
+  color: var(--uvx-accent);
+}
+
 .uv-admin-roles .rep-stats-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -109,6 +133,10 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rep-stat-icon{
+  color: var(--uvx-accent);
 }
 
 .uv-admin-roles .rep-stat-info {
@@ -171,10 +199,19 @@
   transition: all 0.15s ease;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-search-group{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .rm-search-group:focus-within {
   border-color: var(--accent);
   background: var(--surface);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-search-group:focus-within{
+  border-color: var(--uvx-accent);
 }
 
 .uv-admin-roles .expert-clean-input {
@@ -209,9 +246,17 @@
   transition: all 0.15s ease;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-select-filter{
+  border: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .rm-select-filter:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-select-filter:focus{
+  border-color: var(--uvx-accent);
 }
 
 .uv-admin-roles .expert-table-wrapper {
@@ -237,6 +282,10 @@
   white-space: nowrap;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-table th{
+  background: var(--uvx-surface);
+}
+
 .uv-admin-roles .expert-table td {
   padding: 1rem 1.25rem;
   font-size: 0.9375rem;
@@ -247,6 +296,10 @@
 
 .uv-admin-roles .expert-table tr:hover td {
   background: #F8FAFC;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-table tr:hover td{
+  background: var(--uvx-surface);
 }
 
 .uv-admin-roles .expert-table tr:last-child td {
@@ -295,10 +348,22 @@
   border: 1px solid #C7D2FE;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-badge-admin{
+  background: var(--uvx-surface);
+  color: var(--uvx-info);
+  border: 1px solid var(--uvx-info-border);
+}
+
 .uv-admin-roles .rm-badge-hr {
   background: #ECFDF5;
   color: #047857;
   border: 1px solid #A7F3D0;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-badge-hr{
+  background: var(--uvx-success-soft);
+  color: var(--uvx-accent);
+  border: 1px solid var(--uvx-success-border);
 }
 
 .uv-admin-roles .rm-badge-security {
@@ -307,16 +372,31 @@
   border: 1px solid #FDE68A;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-badge-security{
+  background: var(--uvx-warning-soft);
+  color: var(--uvx-warning);
+  border: 1px solid var(--uvx-warning-border);
+}
+
 .uv-admin-roles .rm-badge-instructor {
   background: #F1F5F9;
   color: var(--text-2);
   border: 1px solid var(--border);
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-badge-instructor{
+  background: var(--uvx-surface);
+}
+
 .uv-admin-roles .rm-badge-default {
   background: #F8FAFC;
   color: #94A3B8;
   border: 1px solid var(--border);
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-badge-default{
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
 }
 
 .uv-admin-roles .rm-select-wrapper {
@@ -344,15 +424,27 @@
   min-width: 140px;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .rm-select{
+  border: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .rm-select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.1);
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-select:focus{
+  border-color: var(--uvx-accent);
 }
 
 .uv-admin-roles .rm-select:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   background: #F8FAFC;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .rm-select:disabled{
+  background: var(--uvx-surface);
 }
 
 .uv-admin-roles .expert-pagination {
@@ -364,6 +456,10 @@
   border-top: 1px solid var(--border);
   flex-wrap: wrap;
   gap: 1rem;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-pagination{
+  background: var(--uvx-surface);
 }
 
 .uv-admin-roles .expert-page-info {
@@ -394,10 +490,19 @@
   transition: all 0.15s;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-page-btn{
+  border: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .expert-page-btn:hover:not(:disabled) {
   background: #F1F5F9;
   color: var(--text);
   border-color: #94A3B8;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-page-btn:hover:not(:disabled){
+  background: var(--uvx-surface);
+  border-color: var(--uvx-border);
 }
 
 .uv-admin-roles .expert-page-btn:disabled {
@@ -435,6 +540,10 @@
   background-size: 1em 1em;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .al-select-small{
+  border: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .expert-empty {
   padding: 4rem 2rem;
   text-align: center;
@@ -464,6 +573,10 @@
   font-weight: 600;
   background: var(--bg);
   min-height: 100vh;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-loading{
+  color: var(--uvx-accent);
 }
 
 @media (max-width: 768px) {
@@ -499,6 +612,10 @@
   font-family: Inter, system-ui, sans-serif;
   color: #142435;
 }
+:where(html[data-uv-app]) .uv-admin-roles.expert-container{
+  background: var(--uvx-surface);
+  color: var(--uvx-text);
+}
 
 .uv-admin-roles .expert-header {
   display: flex;
@@ -510,6 +627,10 @@
   margin-bottom: 14px;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-header{
+  border-bottom: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .expert-title {
   font-size: 22px;
   line-height: 1.25;
@@ -519,6 +640,10 @@
   color: #142435;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-title{
+  color: var(--uvx-text);
+}
+
 .uv-admin-roles .expert-subtitle {
   font-size: 13px;
   line-height: 1.45;
@@ -526,11 +651,20 @@
   margin: 0;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-subtitle{
+  color: var(--uvx-muted);
+}
+
 .uv-admin-roles .expert-card, .uv-admin-roles .expert-search-card, .uv-admin-roles .rep-stat-box {
   border-radius: 7px;
   border: 1px solid #DFE7EC;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .035);
   background: #fff;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-card, :where(html[data-uv-app]) .uv-admin-roles .expert-search-card, :where(html[data-uv-app]) .uv-admin-roles .rep-stat-box{
+  border: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
 }
 
 .uv-admin-roles .expert-card {
@@ -547,6 +681,11 @@
   margin: 0;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-search-card{
+  border-bottom: 1px solid var(--uvx-border);
+  background: var(--uvx-surface);
+}
+
 .uv-admin-roles .expert-table th {
   background: #F5F8FA;
   color: #475569;
@@ -557,10 +696,20 @@
   border-bottom: 1px solid #E2E8F0;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-table th{
+  background: var(--uvx-surface);
+  color: var(--uvx-muted);
+  border-bottom: 1px solid var(--uvx-border);
+}
+
 .uv-admin-roles .expert-table td {
   padding: 11px 14px;
   font-size: 13px;
   border-bottom: 1px solid #EDF1F5;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-table td{
+  border-bottom: 1px solid var(--uvx-border);
 }
 
 .uv-admin-roles .expert-table tbody tr:last-child td {
@@ -571,12 +720,21 @@
   background: #F8FBFB;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-table tbody tr:hover td{
+  background: var(--uvx-accent-soft);
+}
+
 .uv-admin-roles .expert-pagination {
   padding: 10px 14px;
   background: #FAFCFD;
   border-top: 1px solid #DFE7EC;
   flex-wrap: wrap;
   gap: 10px;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-pagination{
+  background: var(--uvx-surface);
+  border-top: 1px solid var(--uvx-border);
 }
 
 .uv-admin-roles .expert-page-btn, .uv-admin-roles .expert-btn-secondary, .uv-admin-roles .expert-btn-primary {
@@ -588,13 +746,26 @@
   border-color: #0D9488;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .expert-btn-primary{
+  background: var(--uvx-action);
+  border-color: var(--uvx-accent);
+}
+
 .uv-admin-roles .expert-btn-primary:hover:not(:disabled) {
   background: #0F766E;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .expert-btn-primary:hover:not(:disabled){
+  background: var(--uvx-deep);
 }
 
 .uv-admin-roles input:focus-visible, .uv-admin-roles select:focus-visible, .uv-admin-roles button:focus-visible {
   outline: 2px solid #0D9488;
   outline-offset: 2px;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles input:focus-visible, :where(html[data-uv-app]) .uv-admin-roles select:focus-visible, :where(html[data-uv-app]) .uv-admin-roles button:focus-visible{
+  outline: 2px solid var(--uvx-accent);
 }
 
 .uv-admin-roles .uv-admin-section-heading {
@@ -610,10 +781,19 @@
   color: #142435;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .uv-admin-section-heading{
+  border-bottom: 1px solid var(--uvx-border);
+  color: var(--uvx-text);
+}
+
 .uv-admin-roles .uv-admin-section-heading span:last-child {
   font-size: 12px;
   color: #64748B;
   font-weight: 500;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .uv-admin-section-heading span:last-child{
+  color: var(--uvx-muted);
 }
 
 .uv-admin-roles .uv-admin-metadata {
@@ -633,8 +813,18 @@
   color: #475569;
 }
 
+:where(html[data-uv-app]) .uv-admin-roles .uv-admin-metadata span{
+  background: var(--uvx-surface);
+  border: 1px solid var(--uvx-border);
+  color: var(--uvx-muted);
+}
+
 .uv-admin-roles .uv-admin-metadata strong {
   color: #0F766E;
+}
+
+:where(html[data-uv-app]) .uv-admin-roles .uv-admin-metadata strong{
+  color: var(--uvx-accent);
 }
 
 @media (max-width: 680px) {
@@ -666,6 +856,9 @@
   font-size: 12px;
   font-weight: 600;
 }
+:where(html[data-uv-app]) .uv-admin-roles .rm-readonly-banner{
+  color: var(--uvx-muted);
+}
 
 .uv-admin-roles .rm-readonly-banner svg {
   display: none;
@@ -677,12 +870,20 @@
 
 /* Non-authorizing role recommendation */
 .uv-admin-roles .rm-role-suggestion { display: block; margin-top: 5px; color: #64748b; font-size: 10.5px; line-height: 1.4; text-align: left; }
+:where(html[data-uv-app]) .uv-admin-roles .rm-role-suggestion{ color: var(--uvx-muted);
+}
 .uv-admin-roles .rm-select-wrapper { min-width: 150px; }
 
 /* Account lifecycle navigation; deactivated roles are read-only */
 .uv-admin-roles .rm-status-tabs { display: flex; flex-wrap: wrap; gap: 20px; padding: 0 16px; border-bottom: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .uv-admin-roles .rm-status-tabs{ border-bottom: 1px solid var(--uvx-border);
+}
 .uv-admin-roles .rm-status-tab { padding: 11px 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; font: 600 12px Inter, sans-serif; color: #64748b; cursor: pointer; }
+:where(html[data-uv-app]) .uv-admin-roles .rm-status-tab{ color: var(--uvx-muted);
+}
 .uv-admin-roles .rm-status-tab.active { color: #0f766e; border-bottom-color: #0d9488; }
+:where(html[data-uv-app]) .uv-admin-roles .rm-status-tab.active{ color: var(--uvx-accent); border-bottom-color: var(--uvx-accent);
+}
 .uv-admin-roles .rm-status-tab span { margin-left: 6px; font-size: 10.5px; }
 @media(max-width:650px) { .uv-admin-roles .rm-status-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 15px; } .uv-admin-roles .rm-status-tab { white-space: nowrap; } }
 
@@ -695,8 +896,14 @@
   border: 1px solid #cbd5e1; border-radius: 6px; background: #fff;
   box-shadow: none;
 }
+:where(html[data-uv-app]) .uv-admin-roles .rm-search-group{
+  border: 1px solid var(--uvx-border); background: var(--uvx-surface);
+}
 .uv-admin-roles .rm-search-group:focus-within {
   border-color: #0d9488; box-shadow: 0 0 0 2px rgba(13,148,136,.08);
+}
+:where(html[data-uv-app]) .uv-admin-roles .rm-search-group:focus-within{
+  border-color: var(--uvx-accent);
 }
 .uv-admin-roles .rm-search-group .expert-clean-input,
 .uv-admin-roles .rm-search-group .expert-clean-input:focus,
@@ -788,28 +995,60 @@
 /* Formal role-assignment confirmation, aligned with UniVITA account dialogs */
 .rm-confirm-overlay { position: fixed; inset: 0; z-index: 12000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15,23,42,.55); }
 .rm-confirm-dialog { width: min(520px,100%); max-height: min(92vh,760px); overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; box-shadow: 0 24px 64px rgba(15,23,42,.24); font: 12px/1.5 Inter,system-ui,sans-serif; color: #0f172a; }
+:where(html[data-uv-app]) .rm-confirm-dialog{ border: 1px solid var(--uvx-border); background: var(--uvx-surface); color: var(--uvx-text);
+}
 .rm-confirm-dialog * { box-sizing: border-box; }
 .rm-confirm-header { display: flex; justify-content: space-between; gap: 12px; padding: 19px 22px; border-bottom: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .rm-confirm-header{ border-bottom: 1px solid var(--uvx-border);
+}
 .rm-confirm-header h2 { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
 .rm-confirm-header p { margin: 0; color: #64748b; font-size: 12px; }
+:where(html[data-uv-app]) .rm-confirm-header p{ color: var(--uvx-muted);
+}
 .rm-confirm-close { align-self: flex-start; display: inline-flex; border: 0; background: transparent; color: #64748b; cursor: pointer; padding: 4px; }
+:where(html[data-uv-app]) .rm-confirm-close{ color: var(--uvx-muted);
+}
 .rm-confirm-body { padding: 20px 22px; }
 .rm-confirm-person { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
+:where(html[data-uv-app]) .rm-confirm-person{ background: var(--uvx-surface); border: 1px solid var(--uvx-border);
+}
 .rm-confirm-person strong { font-size: 13px; }
 .rm-confirm-person span { color: #64748b; overflow-wrap: anywhere; font-size: 11.5px; }
+:where(html[data-uv-app]) .rm-confirm-person span{ color: var(--uvx-muted);
+}
 .rm-confirm-details { margin: 15px 0; }
 .rm-confirm-details div { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #edf1f5; padding: 10px 0; }
+:where(html[data-uv-app]) .rm-confirm-details div{ border-bottom: 1px solid var(--uvx-border);
+}
 .rm-confirm-details dt { color: #64748b; }
+:where(html[data-uv-app]) .rm-confirm-details dt{ color: var(--uvx-muted);
+}
 .rm-confirm-details dd { margin: 0; text-align: right; font-weight: 650; }
 .rm-confirm-new-role { color: #0f766e; }
+:where(html[data-uv-app]) .rm-confirm-new-role{ color: var(--uvx-accent);
+}
 .rm-confirm-note { margin: 0; padding: 11px 12px; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 6px; color: #115e59; font-size: 11.5px; }
+:where(html[data-uv-app]) .rm-confirm-note{ background: var(--uvx-accent-soft); border: 1px solid var(--uvx-accent-border); color: var(--uvx-accent);
+}
 .rm-confirm-warning { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border: 1px solid #fcd34d; border-radius: 6px; background: #fffbeb; color: #92400e; font-size: 11.5px; }
+:where(html[data-uv-app]) .rm-confirm-warning{ border: 1px solid var(--uvx-warning); background: var(--uvx-warning-soft); color: var(--uvx-warning);
+}
 .rm-confirm-warning svg { flex-shrink: 0; }
 .rm-confirm-footer { display: flex; justify-content: flex-end; gap: 9px; padding: 15px 22px; border-top: 1px solid #e2e8f0; }
+:where(html[data-uv-app]) .rm-confirm-footer{ border-top: 1px solid var(--uvx-border);
+}
 .rm-confirm-footer button { min-height: 35px; padding: 8px 13px; font: 600 12px Inter,system-ui,sans-serif; border-radius: 5px; cursor: pointer; }
 .rm-confirm-cancel { border: 1px solid #cbd5e1; background: #fff; color: #334155; }
+:where(html[data-uv-app]) .rm-confirm-cancel{ border: 1px solid var(--uvx-border); background: var(--uvx-surface); color: var(--uvx-text);
+}
 .rm-confirm-submit { border: 1px solid #0d9488; background: #0d9488; color: white; }
+:where(html[data-uv-app]) .rm-confirm-submit{ border: 1px solid var(--uvx-accent); background: var(--uvx-action);
+}
 .rm-confirm-submit:hover:not(:disabled) { background: #0f766e; }
+:where(html[data-uv-app]) .rm-confirm-submit:hover:not(:disabled){ background: var(--uvx-deep);
+}
 .rm-confirm-footer button:disabled { opacity: .5; cursor: not-allowed; }
 .rm-confirm-dialog button:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+:where(html[data-uv-app]) .rm-confirm-dialog button:focus-visible{ outline: 2px solid var(--uvx-accent);
+}
 @media(max-width:520px) { .rm-confirm-header,.rm-confirm-body,.rm-confirm-footer { padding-inline: 15px; } }

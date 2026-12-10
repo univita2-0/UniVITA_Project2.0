@@ -74,7 +74,7 @@ function PrivacyPolicy() {
             <a className="pp-brand" href="/" aria-label="Return to UniVITA home">
               <span className="pp-brand-name">Uni<span>VITA</span></span><span className="pp-brand-divider" aria-hidden="true"></span><span className="pp-brand-organization">HCT Academy</span>
             </a>
-            <a className="pp-hero-back" href="/">Back to home</a>
+            <div className="uv-privacy-actions"><a className="pp-hero-back" href="/">Back to home</a></div>
           </div>
           <div className="pp-hero-main">
             <span className="pp-eyebrow">Legal &amp; privacy information</span>

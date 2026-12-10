@@ -283,7 +283,7 @@ const CoursesManagement = () => {
                   {currentCourses.map(course => (
                     <tr key={course.id}>
                       <td>
-                        <span style={{ color: '#64748B', fontSize: '0.875rem', fontWeight: '500' }}>
+                        <span style={{ color: "var(--uvx-muted)", fontSize: '0.875rem', fontWeight: '500' }}>
                           {course.program_name || 'Unassigned'}
                         </span>
                       </td>

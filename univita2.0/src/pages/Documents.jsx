@@ -137,7 +137,7 @@ const Documents = () => {
               documents.map(doc => (
                 <tr key={doc.id}>
                   <td>
-                    <FileText size={16} style={{ marginRight: 8, color: '#64748b' }} />
+                    <FileText size={16} style={{ marginRight: 8, color: "var(--uvx-muted)" }} />
                     {doc.title}
                   </td>
                   <td>{new Date(doc.uploaded_at).toLocaleDateString()}</td>

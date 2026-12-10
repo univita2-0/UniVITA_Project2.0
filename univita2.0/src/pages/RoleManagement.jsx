@@ -199,7 +199,8 @@ const RoleManagement = () => {
           <span>Active accounts by role · Directory</span>
           <span>{totalUsers} matching accounts</span>
         </div>
-        <div className="rm-status-tabs" role="tablist" aria-label="Account lifecycle">
+        <div className="uv-role-toolbar">
+<div className="rm-status-tabs" role="tablist" aria-label="Account lifecycle">
           {roleTabs.map(tab => (
             <button type="button" role="tab" key={tab.key}
               aria-selected={accountTab === tab.key}
@@ -236,6 +237,7 @@ const RoleManagement = () => {
             </div>
           </div>
         </div>
+</div>
 
         <div className="expert-table-wrapper">
           <table className="expert-table">
