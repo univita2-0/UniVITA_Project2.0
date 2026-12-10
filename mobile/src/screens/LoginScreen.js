@@ -1,27 +1,62 @@
+import { useTheme } from '../context/ThemeContext';
+import { AppearanceOptions } from './EnterpriseUI';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/LoginScreen.js
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, Alert,
-  ActivityIndicator, Modal, ScrollView, Keyboard, KeyboardAvoidingView, Platform, StatusBar, Animated
+  ActivityIndicator, Modal, ScrollView, Keyboard, KeyboardAvoidingView, Platform, StatusBar, Animated, DeviceEventEmitter
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Notifications from 'expo-notifications';
-import Constants from 'expo-constants';
+import { registerMobilePush, storeSessionMarker } from './MobileSecurity';
 import axios from 'axios';
-import { loginUser, sendOtp, verifyOtp, verifyResetOtp, forgotPassword, resetPassword, API_URL, resetC11SessionNotification } from './api';
+import { loginUser, sendOtp, verifyOtp, verifyResetOtp, forgotPassword, resetPassword, API_URL, resetC11SessionNotification, submitMobileDeviceReset } from './api';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, CheckSquare, Square } from 'lucide-react-native';
+
+const DEVICE_REASONS = [
+  ['lost','Lost'], ['stolen','Stolen'], ['damaged','Damaged'],
+  ['replaced','Replaced'], ['reinstalled','Reinstalled app'], ['other','Other']
+];
 
 export default function LoginScreen({ navigation }) {
   const layout = useMobileLayout();
-  const styles = React.useMemo(() => getLoginStyles(layout), [layout]);
+  const { colors, isDark } = useTheme();
+  const styles = React.useMemo(() => getLoginStyles(layout, colors, !isDark), [layout, colors, isDark]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [stayLoggedIn, setStayLoggedIn] = useState(true);
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [deviceOffer, setDeviceOffer] = useState(null);
+  const [deviceReason, setDeviceReason] = useState('lost');
+  const [deviceDetails, setDeviceDetails] = useState('');
+  const [deviceError, setDeviceError] = useState('');
+  const [deviceSubmitting, setDeviceSubmitting] = useState(false);
+  const deviceSubmitLock = useRef(false);
+  const closeDeviceOffer = () => {
+    if (deviceSubmitLock.current) return;
+    setDeviceOffer(null); setDeviceDetails(''); setDeviceError('');
+  };
+  const submitDeviceRequest = async () => {
+    if (!deviceOffer?.resetToken || deviceSubmitLock.current) return;
+    const details = deviceDetails.trim();
+    if (details.length < 5 || details.length > 500) {
+      setDeviceError('Enter an explanation of 5–500 characters.'); return;
+    }
+    deviceSubmitLock.current = true; setDeviceSubmitting(true); setDeviceError('');
+    try {
+      const result = await submitMobileDeviceReset(deviceOffer.resetToken, deviceReason, details);
+      if (result?.success || result?.code === 'DEVICE_REQUEST_PENDING') {
+        setDeviceOffer({pending:true, message:result.message || 'A request is pending review.'});
+        setDeviceDetails('');
+      } else {
+        setDeviceError(result?.message || 'Unable to submit request.');
+        if (result?.code === 'DEVICE_RESET_EXPIRED') setDeviceOffer(prev => ({...prev, resetToken:null}));
+      }
+    } finally { deviceSubmitLock.current = false; setDeviceSubmitting(false); }
+  };
 
   // --- Custom Animated Toast State ---
   const [toastMessage, setToastMessage] = useState('');
@@ -92,7 +127,7 @@ export default function LoginScreen({ navigation }) {
   const renderToast = () => (
     <Animated.View style={[styles.toastContainer, { 
         transform: [{ translateY: toastAnim }],
-        backgroundColor: toastType === 'error' ? '#EF4444' : '#10B981'
+        backgroundColor: toastType === 'error' ? '#B4232C' : '#166747'
       }]}>
       {toastType === 'error' ? <AlertCircle size={22} color="#FFF" /> : <CheckCircle2 size={22} color="#FFF" />}
       <Text style={styles.toastText}>{toastMessage}</Text>
@@ -113,27 +148,8 @@ export default function LoginScreen({ navigation }) {
     }, 1000);
   };
 
-  const registerDeviceForPushNotifications = async (authToken) => {
-    try {
-      if (typeof Notifications !== 'undefined') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        if (status !== 'granted') return;
-
-        const projectId = Constants?.expoConfig?.extra?.eas?.projectId || Constants?.easConfig?.projectId;
-        const tokenData = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : {});
-        
-        if (tokenData && tokenData.data) {
-          await axios.put(`${API_URL}/users/save-push-token`, { token: tokenData.data }, {
-            headers: { Authorization: `Bearer ${authToken}` }
-          });
-        }
-      }
-    } catch (error) {
-      console.log("Push token registration error after login:", error);
-    }
-  };
-
     const saveSession = async (user, token) => {
+    if (token) await storeSessionMarker(token);
     const storagePromises = [
       AsyncStorage.setItem('user', JSON.stringify({
         id: user.id,
@@ -169,7 +185,7 @@ export default function LoginScreen({ navigation }) {
 
    
     if (token) {
-      registerDeviceForPushNotifications(token).catch(err => console.log(err));
+      registerMobilePush(token, true).catch(() => {});
     }
   };
 
@@ -321,6 +337,18 @@ const handleVerifyOtp = async () => {
       pendingLoginToken
     );
 
+    if (result?.code === 'MOBILE_DEVICE_BOUND' && (result.resetToken || result.resetPending)) {
+      setDeviceOffer({resetToken:result.resetToken || null, pending:!!result.resetPending,
+        message:result.message, previousDecision:result.previousDecision || null});
+      setDeviceReason('lost'); setDeviceDetails(''); setDeviceError('');
+      setPendingLoginToken(''); setOtp(''); setShowOtpModal(false); setPassword('');
+      return;
+    }
+    if (['MOBILE_DEVICE_BOUND','MOBILE_DEVICE_REQUIRED'].includes(result?.code)) {
+      showToast(result.message || 'This account is registered to another device.', 'error');
+      setPendingLoginToken(''); setOtp(''); setShowOtpModal(false); setPassword('');
+      return;
+    }
     if (result?.success && result?.requiresPasswordChange) {
       if (!result.changeToken) {
         showToast('Password setup unavailable. Sign in again.', 'error');
@@ -363,6 +391,7 @@ const handleVerifyOtp = async () => {
         index: 0,
         routes: [{ name: 'Main' }]
       });
+      DeviceEventEmitter.emit('univita:login', result.user.id);
 
     } else {
       showToast(
@@ -610,25 +639,25 @@ const handleResendOtp = async () => {
   if (checkingSession) {
     return (
       <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
-        <StatusBar barStyle="light-content" backgroundColor="#060913" />
-        <ActivityIndicator size="large" color="#2DD4BF" />
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background} />
+        <ActivityIndicator size="large" color={colors.primary} />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor="#060913" />
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background} />
 
-      {!(showOtpModal || showForgotModal || showFirstLoginModal) && renderToast()}
+      {!(showOtpModal || showForgotModal || showFirstLoginModal || deviceOffer) && renderToast()}
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardView}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}><View style={styles.containerInner}>
           
           <View style={styles.header}>
             <Text style={styles.brandTitle}>
-              <Text style={{ color: '#FFFFFF' }}>Uni</Text>
-              <Text style={{ color: '#2DD4BF' }}>VITA</Text>
+              <Text style={{ color: colors.textPrimary }}>Uni</Text>
+              <Text style={{ color: colors.primary }}>VITA</Text>
             </Text>
             <Text style={styles.brandSubtitle}>Instructor Portal</Text>
             <View style={styles.headerDivider} />
@@ -643,11 +672,12 @@ const handleResendOtp = async () => {
                 <TextInput
                   style={styles.input}
                   placeholder="employee@example.com"
-                  placeholderTextColor="#475569"
+                  placeholderTextColor={colors.placeholder}
                   value={email}
                   onChangeText={(text) => setEmail(text)}
                   autoCapitalize="none"
                   keyboardType="email-address"
+                  autoCorrect={false} autoComplete="email" accessibilityLabel="Email"
                 />
               </View>
             </View>
@@ -658,25 +688,26 @@ const handleResendOtp = async () => {
                 <TextInput
                   style={[styles.input, { flex: 1, height: 50, borderWidth: 0, backgroundColor: 'transparent' }]}
                   secureTextEntry={!showPassword}
+                  autoComplete="current-password" accessibilityLabel="Password"
                   placeholder="******"
-                  placeholderTextColor="#475569"
+                  placeholderTextColor={colors.placeholder}
                   value={password}
                   onChangeText={setPassword}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={{ paddingRight: 14 }} activeOpacity={0.7}>
-                  {showPassword ? <EyeOff size={20} color="#64748B" /> : <Eye size={20} color="#64748B" />}
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"} style={{ minWidth:48,minHeight:48,alignItems:"center",justifyContent:"center" }} activeOpacity={0.7}>
+                  {showPassword ? <EyeOff size={20} color={colors.textSecondary} /> : <Eye size={20} color={colors.textSecondary} />}
                 </TouchableOpacity>
               </View>
             </View>
 
             {/* Stay Logged In Checkbox & Forgot Password Row */}
             <View style={styles.rowBetween}>
-              <TouchableOpacity style={styles.checkboxRow} onPress={() => setStayLoggedIn(!stayLoggedIn)} activeOpacity={0.8}>
-                {stayLoggedIn ? <CheckSquare size={18} color="#2DD4BF" /> : <Square size={18} color="#64748B" />}
+              <TouchableOpacity style={styles.checkboxRow} accessibilityRole="checkbox" accessibilityState={{checked:stayLoggedIn}} onPress={() => setStayLoggedIn(!stayLoggedIn)} activeOpacity={0.8}>
+                {stayLoggedIn ? <CheckSquare size={18} color={colors.primary} /> : <Square size={18} color={colors.textSecondary} />}
                 <Text style={styles.checkboxLabel}>Stay logged in</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={() => setShowForgotModal(true)} activeOpacity={0.8}>
+              <TouchableOpacity onPress={() => setShowForgotModal(true)} accessibilityRole="button" style={{minHeight:48,justifyContent:"center"}} activeOpacity={0.8}>
                 <Text style={styles.forgotText}>Forgot Password?</Text>
               </TouchableOpacity>
             </View>
@@ -690,8 +721,45 @@ const handleResendOtp = async () => {
               {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.signInText}>Sign in</Text>}
             </TouchableOpacity>
           </View>
+          <View style={{marginTop:20}}><AppearanceOptions compact /></View>
         </View></ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Verified recovery-only flow; no account session is created. */}
+      <Modal visible={!!deviceOffer} transparent animationType="fade" onRequestClose={closeDeviceOffer}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <View style={[styles.modalCard, {maxWidth:390, maxHeight:'90%'}]}>
+            <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
+              <Text style={styles.modalTitle}>{deviceOffer?.pending ? 'Request pending' : 'Device reset request'}</Text>
+              <Text style={styles.modalSubtitle}>{deviceOffer?.message || 'This account is registered to another device.'}</Text>
+              {deviceOffer?.previousDecision ? <Text style={styles.firstLoginHelp}>Previous request: {deviceOffer.previousDecision}</Text> : null}
+              {!deviceOffer?.pending && !!deviceOffer?.resetToken && <>
+                <Text style={styles.inputLabel}>Reason</Text>
+                <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginBottom:14}}>
+                  {DEVICE_REASONS.map(([value,label]) => <TouchableOpacity key={value} accessibilityRole="radio"
+                    accessibilityState={{checked:deviceReason===value,disabled:deviceSubmitting}} disabled={deviceSubmitting}
+                    onPress={()=>setDeviceReason(value)} style={{paddingHorizontal:12,paddingVertical:12,minHeight:44,borderRadius:6,borderWidth:1,borderColor:deviceReason===value?colors.primary:colors.border,backgroundColor:deviceReason===value?colors.selection:colors.background}}>
+                    <Text style={{color:deviceReason===value?colors.primary:colors.textPrimary,fontSize:13}}>{label}</Text>
+                  </TouchableOpacity>)}
+                </View>
+                <Text style={styles.inputLabel}>Explanation</Text>
+                <TextInput style={[styles.resetInput,{height:96,textAlignVertical:'top',paddingTop:10,marginBottom:8}]} multiline maxLength={500}
+                  editable={!deviceSubmitting} value={deviceDetails} onChangeText={setDeviceDetails}
+                  placeholder="Briefly explain why you need a replacement." placeholderTextColor={colors.placeholder} accessibilityLabel="Reset explanation" />
+                <Text style={styles.firstLoginHelp}>An administrator must approve this phone. Your account records will not be deleted.</Text>
+              </>}
+              {!!deviceError && <Text accessibilityRole="alert" style={styles.firstLoginError}>{deviceError}</Text>}
+              {!deviceOffer?.pending && !!deviceOffer?.resetToken && <TouchableOpacity disabled={deviceSubmitting} onPress={submitDeviceRequest} style={[styles.modalButton,deviceSubmitting&&styles.buttonDisabled]}>
+                {deviceSubmitting ? <ActivityIndicator color="#FFFFFF"/> : <Text style={styles.modalButtonText}>Submit request</Text>}
+              </TouchableOpacity>}
+              <TouchableOpacity disabled={deviceSubmitting} onPress={closeDeviceOffer} style={{minHeight:48,justifyContent:'center',marginTop:4}}>
+                <Text style={styles.cancelText}>Back to sign in</Text>
+              </TouchableOpacity>
+              {deviceOffer?.pending && <Text style={styles.firstLoginHelp}>Check your registered email for the decision. You can also sign in again to check the status.</Text>}
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Login OTP Modal */}
       <Modal visible={showOtpModal} transparent animationType="fade" onRequestClose={() => setShowOtpModal(false)}>
@@ -699,12 +767,12 @@ const handleResendOtp = async () => {
           {renderToast()}
           
           <View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
-            <Text style={styles.modalTitle}>Verification Required</Text>
+            <Text style={styles.modalTitle}>Verify your sign-in</Text>
             <Text style={styles.modalSubtitle}>Enter the 6-digit security code sent to your email.</Text>
             <TextInput
               style={styles.otpInput}
               placeholder="000000"
-              placeholderTextColor="#64748B"
+              placeholderTextColor={colors.placeholder}
               keyboardType="number-pad"
               maxLength={6}
               value={otp}
@@ -741,7 +809,7 @@ const handleResendOtp = async () => {
       <Modal visible={showFirstLoginModal} transparent animationType="fade" onRequestClose={() => {}}>
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
           <View style={[styles.modalCard, { maxWidth: 390 }]}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
-            <Text style={styles.modalTitle}>Create Your Personal Password</Text>
+            <Text style={styles.modalTitle}>Create personal password</Text>
             <Text style={styles.modalSubtitle}>
               Your seven-day temporary password period has ended. Set a personal password to continue using UniVITA.
             </Text>
@@ -749,28 +817,28 @@ const handleResendOtp = async () => {
             <View style={styles.firstLoginPasswordRow}>
               <TextInput style={styles.firstLoginPasswordInput}
                 secureTextEntry={!showFirstLoginPassword}
-                placeholder="Enter new password" placeholderTextColor="#64748B"
+                placeholder="Enter new password" placeholderTextColor={colors.placeholder}
                 value={firstLoginPassword}
                 onChangeText={value => { setFirstLoginPassword(value); setFirstLoginError(''); }}
                 autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
               <TouchableOpacity accessibilityRole="button"
                 accessibilityLabel={showFirstLoginPassword ? 'Hide new password' : 'Show new password'}
                 onPress={() => setShowFirstLoginPassword(value => !value)}>
-                {showFirstLoginPassword ? <EyeOff color="#94A3B8" size={20} /> : <Eye color="#94A3B8" size={20} />}
+                {showFirstLoginPassword ? <EyeOff color={colors.textSecondary} size={20} /> : <Eye color={colors.textSecondary} size={20} />}
               </TouchableOpacity>
             </View>
             <Text style={styles.firstLoginHelp}>Confirm password</Text>
             <View style={styles.firstLoginPasswordRow}>
               <TextInput style={styles.firstLoginPasswordInput}
                 secureTextEntry={!showFirstLoginConfirm}
-                placeholder="Confirm new password" placeholderTextColor="#64748B"
+                placeholder="Confirm new password" placeholderTextColor={colors.placeholder}
                 value={firstLoginConfirm}
                 onChangeText={value => { setFirstLoginConfirm(value); setFirstLoginError(''); }}
                 autoCapitalize="none" autoCorrect={false} textContentType="newPassword" />
               <TouchableOpacity accessibilityRole="button"
                 accessibilityLabel={showFirstLoginConfirm ? 'Hide confirmation password' : 'Show confirmation password'}
                 onPress={() => setShowFirstLoginConfirm(value => !value)}>
-                {showFirstLoginConfirm ? <EyeOff color="#94A3B8" size={20} /> : <Eye color="#94A3B8" size={20} />}
+                {showFirstLoginConfirm ? <EyeOff color={colors.textSecondary} size={20} /> : <Eye color={colors.textSecondary} size={20} />}
               </TouchableOpacity>
             </View>
             <Text style={styles.firstLoginHelp}>
@@ -805,7 +873,7 @@ const handleResendOtp = async () => {
                 <TextInput
                   style={styles.resetInput}
                   placeholder="Enter your Email"
-                  placeholderTextColor="#475569"
+                  placeholderTextColor={colors.placeholder}
                   value={resetEmail}
                   onChangeText={(text) => setResetEmail(text.trim())}
                   autoCapitalize="none"
@@ -820,14 +888,14 @@ const handleResendOtp = async () => {
 
             {resetStep === 'otp' && (
               <>
-                <Text style={styles.modalTitle}>Enter OTP Code</Text>
+                <Text style={styles.modalTitle}>Verify your email</Text>
                 <Text style={styles.modalSubtitle}>
-                  Enter the 6-digit code sent to <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#FFFFFF' }}>{resetEmail}</Text>.
+                  Enter the 6-digit code sent to <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary }}>{resetEmail}</Text>.
                 </Text>
                 <TextInput
                   style={styles.otpInput}
                   placeholder="000000"
-                  placeholderTextColor="#64748B"
+                  placeholderTextColor={colors.placeholder}
                   keyboardType="number-pad"
                   maxLength={6}
                   value={resetOtp}
@@ -853,13 +921,13 @@ const handleResendOtp = async () => {
 
             {resetStep === 'new-password' && (
               <>
-                <Text style={styles.modalTitle}>Create New Password</Text>
+                <Text style={styles.modalTitle}>Create new password</Text>
                 <Text style={styles.modalSubtitle}>Enter and confirm your new secure password.</Text>
                 <TextInput
                   style={styles.resetInput}
                   secureTextEntry
                   placeholder="New password (8+ chars, 1 upper, 1 special)"
-                  placeholderTextColor="#475569"
+                  placeholderTextColor={colors.placeholder}
                   value={resetNewPassword}
                   onChangeText={setResetNewPassword}
                   autoFocus
@@ -868,7 +936,7 @@ const handleResendOtp = async () => {
                   style={styles.resetInput}
                   secureTextEntry
                   placeholder="Confirm new password"
-                  placeholderTextColor="#475569"
+                  placeholderTextColor={colors.placeholder}
                   value={resetConfirmPassword}
                   onChangeText={setResetConfirmPassword}
                 />
@@ -888,7 +956,7 @@ const handleResendOtp = async () => {
   );
 }
 
-const getLoginStyles = (layout) => StyleSheet.create(responsiveMobileStyles({
+const getLoginStyles = (layout, colors, isLight) => StyleSheet.create(responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: '#060913' },
   keyboardView: { flex: 1, justifyContent: 'center' },
   containerInner: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 24 },
@@ -960,4 +1028,4 @@ const getLoginStyles = (layout) => StyleSheet.create(responsiveMobileStyles({
   timerText: { fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: '#94A3B8' },
   resendLink: { fontFamily: 'Inter_18pt-Bold', color: '#FFFFFF', fontSize: 13 },
   cancelText: { fontFamily: 'Inter_18pt-Medium', color: '#94A3B8', fontSize: 13, textAlign: 'center', width: '100%' },
-}, layout, 'LoginScreen'));
+}, layout, 'LoginScreen', colors, isLight));

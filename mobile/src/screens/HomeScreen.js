@@ -1,3 +1,4 @@
+import { rememberLocalShift, clearLocalShift } from './ShiftLocationGate';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/HomeScreen.js
 import React, { useState, useEffect, useCallback, useRef, useContext, useMemo } from 'react';
@@ -1049,6 +1050,11 @@ const result = await clockIn({
   schedule_id: String(todaySchedule.id),
   selfie: selfieUri
 });
+if (result.success || result.queued) {
+  await rememberLocalShift(todaySchedule, user.id, Boolean(result.queued)).catch(() => {});
+  DeviceEventEmitter.emit('univita:shift-changed');
+}
+
 
 
       // Successful online clock-in
@@ -1272,6 +1278,9 @@ const result = await clockOut({
   schedule_id: String(todaySchedule.id),
   selfie: selfieUri
 });
+if (result.success) await clearLocalShift(user.id).catch(() => {});
+if (result.success || result.queued) DeviceEventEmitter.emit('univita:shift-changed');
+
 
 
     // 9. Successful online clock-out
@@ -1469,7 +1478,7 @@ const canClockOutNow =
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
-        <ScrollView contentContainerStyle={styles.scroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.scroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : "#FFFFFF"} />} showsVerticalScrollIndicator={false}>
           
           <View style={styles.heroHeaderRow}>
             <Text style={styles.greeting}>{greeting}</Text>
@@ -1482,11 +1491,11 @@ const canClockOutNow =
           <View style={styles.userHeaderRow}>
             <Text style={styles.userName}>{formatNameForDisplay(user.full_name || user.name)}</Text>
             <TouchableOpacity 
-              style={styles.notificationBtn} 
+              accessibilityRole="button" accessibilityLabel="Notifications" style={styles.notificationBtn} 
               onPress={() => navigation.navigate('Notifications')} 
               activeOpacity={0.7}
             >
-              <Bell size={22} color={isLight ? "#0F172A" : colors.textPrimary} strokeWidth={1.8} />
+              <Bell size={22} color={isLight ? colors.textPrimary : colors.textPrimary} strokeWidth={1.8} />
               {Math.max(notifications.length, c14Unread) > 0 && (
                 <View style={styles.notificationBadge}>
                   <Text style={styles.notificationBadgeText}>{Math.max(notifications.length, c14Unread) > 9 ? '9+' : Math.max(notifications.length, c14Unread)}</Text>
@@ -1508,7 +1517,8 @@ const canClockOutNow =
             <Text style={styles.bannerTimeText}>{formattedTime}</Text>
           </View>
 
-          <View style={styles.card}>
+          <View style={{backgroundColor:colors.surface,borderRadius:16,borderWidth:1,borderColor:colors.border,marginBottom:16,overflow:"hidden"}}>
+          <View style={[styles.card,{borderWidth:0,borderRadius:0,marginBottom:0}]}>
             <View style={styles.cardHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Text style={styles.cardTitle}>Assigned Shift</Text>
@@ -1547,7 +1557,7 @@ const canClockOutNow =
                       <View style={styles.scheduleRow}>
                         
                         <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                          <View style={{ flexDirection: 'row', flexWrap:'wrap', gap:6, justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
                             <Text style={styles.scheduleSubLabel}>Time Window</Text>
                             <View style={[styles.statusBadge, statusBadgeStyle]}>
                               <Text style={[styles.statusBadgeText, { color: statusBadgeTextColor }]}>{shiftStatus}</Text>
@@ -1578,10 +1588,10 @@ const canClockOutNow =
             ) : <View style={styles.emptyState}><Text style={styles.emptyStateText}>{homeLoadError?'Unable to verify schedule.':'No shift scheduled today.'}</Text></View>}
           </View>
 
-          <View style={styles.card}>
+          <View style={[styles.card,{borderWidth:0,borderRadius:0,marginBottom:0,backgroundColor:colors.secondarySurface}]}>
             <View style={styles.cardHeader}><Text style={styles.cardTitle}>Attendance</Text></View>
             <View style={{padding:14, flexDirection:'row', flexWrap:'wrap', gap:12}}>
-              {[['Clock-in', attendanceStatus.todayRecord?.time_in], ['Clock-out', attendanceStatus.todayRecord?.time_out]].map(([label,value]) => <View key={label} style={{flexGrow:1,flexBasis:110,minWidth:0}}><Text style={styles.scheduleSubLabel}>{label}</Text><Text style={styles.scheduleDataText}>{value && value !== '--:--' ? formatTo12H(value) : 'Not recorded'}</Text></View>)}
+              {[['Clock-in', attendanceStatus.todayRecord?.time_in], ['Clock-out', attendanceStatus.todayRecord?.time_out]].map(([label,value]) => <View key={label} style={{flexGrow:1,flexBasis:110,minWidth:0}}><Text style={styles.scheduleSubLabel}>{label}</Text><Text style={[styles.scheduleDataText,{fontSize:value&&value!=='--:--'?19:14,fontVariant:['tabular-nums']}]}>{value && value !== '--:--' ? formatTo12H(value) : 'Not recorded'}</Text></View>)}
             </View>
             {todaySchedule ? <Text style={{color:colors.textSecondary,fontSize:12,paddingHorizontal:14,paddingBottom:8}}>{monitoringLabel}</Text> : null}
             {homeLoadError ? <Text style={{color:colors.textSecondary,fontSize:12,paddingHorizontal:14,paddingBottom:8}}>Unable to verify attendance.</Text> : null}
@@ -1601,6 +1611,7 @@ const canClockOutNow =
           </View>
 
           </View>
+          </View>
 
           {(overdueMissingCount > 0 || c12Recovery.pendingReview > 0 || c12Recovery.waitingSync > 0) && (
             <TouchableOpacity
@@ -1612,7 +1623,7 @@ const canClockOutNow =
             >
               <AlertCircle
                 size={17}
-                color={overdueMissingCount > 0 ? (isLight ? '#B45309' : '#FBBF24') : (isLight ? '#0F766E' : '#5EEAD4')}
+                color={overdueMissingCount > 0 ? (isLight ? colors.warning : colors.warning) : (isLight ? colors.primary : colors.primary)}
                 strokeWidth={1.8}
               />
               <View style={styles.recoveryNoticeContent}>
@@ -1629,7 +1640,7 @@ const canClockOutNow =
                       : `${c12Recovery.pendingReview} attendance request${c12Recovery.pendingReview === 1 ? '' : 's'} awaiting HR review. Do not submit duplicates.`}
                 </Text>
               </View>
-              <ArrowUpRight size={17} color={isLight ? '#64748B' : colors.textSecondary} />
+              <ArrowUpRight size={17} color={isLight ? colors.textSecondary : colors.textSecondary} />
             </TouchableOpacity>
           )}
 
@@ -1658,14 +1669,14 @@ const canClockOutNow =
             <View style={styles.notifModal}>
               <View style={styles.schedModalHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Bell size={18} color={isLight ? "#0D9488" : colors.primary} />
+                  <Bell size={18} color={isLight ? colors.primary : colors.primary} />
                   <Text style={styles.schedModalTitle}>Request Notifications</Text>
                 </View>
                 <TouchableOpacity onPress={() => setShowNotificationsModal(false)}><X size={22} color={colors.textSecondary} /></TouchableOpacity>
               </View>
 
               {loadingNotifications ? (
-                <ActivityIndicator size="small" color="#0D9488" style={{ paddingVertical: 20 }} />
+                <ActivityIndicator size="small" color={colors.primary} style={{ paddingVertical: 20 }} />
               ) : (
                 <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingVertical: 8, maxHeight: 380 }}>
                   {notifications.length === 0 ? (
@@ -1693,7 +1704,7 @@ const canClockOutNow =
               )}
 
               <TouchableOpacity style={styles.btnCloseModal} onPress={() => setShowNotificationsModal(false)}>
-                <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary, fontSize: 13 }}>Close</Text>
+                <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.textPrimary : colors.textPrimary, fontSize: 13 }}>Close</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1708,9 +1719,9 @@ const canClockOutNow =
               </View>
 
               <View style={styles.modalFilterRow}>
-                <Filter size={16} color={isLight ? "#64748B" : colors.textSecondary} />
-                <TextInput style={styles.modalDateFilterInput} placeholder="Filter by Year or Month" placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary} value={modalDateFilter} onChangeText={setModalDateFilter} />
-                {modalDateFilter ? <TouchableOpacity onPress={() => setModalDateFilter('')}><X size={16} color={isLight ? "#64748B" : colors.textSecondary} /></TouchableOpacity> : null}
+                <Filter size={16} color={isLight ? colors.textSecondary : colors.textSecondary} />
+                <TextInput style={styles.modalDateFilterInput} placeholder="Filter by Year or Month" placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary} value={modalDateFilter} onChangeText={setModalDateFilter} />
+                {modalDateFilter ? <TouchableOpacity onPress={() => setModalDateFilter('')}><X size={16} color={isLight ? colors.textSecondary : colors.textSecondary} /></TouchableOpacity> : null}
               </View>
 
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 10 }}>
@@ -1718,15 +1729,15 @@ const canClockOutNow =
                   <TouchableOpacity key={item.monthYear} style={[styles.monthlySummaryCard, selectedMonth === item.monthYear && styles.monthlySummaryCardActive]} onPress={() => { setSelectedMonth(item.monthYear); setShowMonthlyModal(false); }} activeOpacity={0.8}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}><Text style={styles.monthlySummaryTitle}>{formatMonthDisplay(item.monthYear)}</Text><Text style={styles.selectMonthHintText}>{selectedMonth === item.monthYear ? 'Active Cycle' : 'Tap to View'}</Text></View>
                     <View style={styles.monthlySummaryGrid}>
-                      <Text style={styles.monthlySummaryStat}>Present: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#059669' }}>{item.present}</Text></Text>
-                      <Text style={styles.monthlySummaryStat}>Absent: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#DC2626' }}>{item.absent}</Text></Text>
-                      <Text style={styles.monthlySummaryStat}>Late: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#D97706' }}>{item.late}</Text></Text>
+                      <Text style={styles.monthlySummaryStat}>Present: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.success }}>{item.present}</Text></Text>
+                      <Text style={styles.monthlySummaryStat}>Absent: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.danger }}>{item.absent}</Text></Text>
+                      <Text style={styles.monthlySummaryStat}>Late: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.warning }}>{item.late}</Text></Text>
 
                     </View>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <TouchableOpacity style={styles.btnCloseModal} onPress={() => setShowMonthlyModal(false)}><Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary, fontSize: 13 }}>Close</Text></TouchableOpacity>
+              <TouchableOpacity style={styles.btnCloseModal} onPress={() => setShowMonthlyModal(false)}><Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.textPrimary : colors.textPrimary, fontSize: 13 }}>Close</Text></TouchableOpacity>
             </View>
           </View>
         </Modal>
@@ -1751,14 +1762,14 @@ const canClockOutNow =
                         <View style={[styles.statusBadge, { backgroundColor: statusData.bg }]}><Text style={[styles.statusBadgeText, { color: statusData.text }]}>{statusData.label}</Text></View>
                       </View>
                       <View style={styles.schedItemBottom}>
-                        <View style={styles.schedItemDetail}><Clock size={12} color={isLight ? "#64748B" : colors.textSecondary} /><Text style={styles.schedItemText}>{formatTo12H(sched.start_time)} – {formatTo12H(sched.end_time)}</Text></View>
-                        <View style={styles.schedItemDetail}><MapPin size={12} color={isLight ? "#64748B" : colors.textSecondary} /><Text style={styles.schedItemText}>{sched.place}</Text></View>
+                        <View style={styles.schedItemDetail}><Clock size={12} color={isLight ? colors.textSecondary : colors.textSecondary} /><Text style={styles.schedItemText}>{formatTo12H(sched.start_time)} – {formatTo12H(sched.end_time)}</Text></View>
+                        <View style={styles.schedItemDetail}><MapPin size={12} color={isLight ? colors.textSecondary : colors.textSecondary} /><Text style={styles.schedItemText}>{sched.place}</Text></View>
                       </View>
                     </View>
                   );
                 })}
               </ScrollView>
-              <TouchableOpacity style={styles.btnCloseModal} onPress={() => setShowScheduleModal(false)}><Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary, fontSize: 13 }}>Close</Text></TouchableOpacity>
+              <TouchableOpacity style={styles.btnCloseModal} onPress={() => setShowScheduleModal(false)}><Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.textPrimary : colors.textPrimary, fontSize: 13 }}>Close</Text></TouchableOpacity>
             </View>
           </View>
         </Modal>

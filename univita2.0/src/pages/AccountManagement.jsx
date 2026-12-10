@@ -1,5 +1,5 @@
 import { TableSkeleton, LoadError } from '../components/WorkspaceLoading';
-import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef, useContext } from 'react';
 import axios from 'axios';
 import { useFormalConfirm } from '../components/FormalConfirmModal';
 import { toast } from 'react-toastify';
@@ -17,7 +17,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-import { API_BASE } from '../api';
+import { API_BASE, fetchDeviceRequests, reviewDeviceRequest } from '../api';
+import { NotificationContext } from '../contexts/NotificationContext';
 import { getUserRole, decodeJwtPayload } from '../permissions';
 import './AccountManagement.css';
 
@@ -96,6 +97,85 @@ const formatDate = (value) =>
 // Main component
 // ============================================================
 
+const DEVICE_REASON_LABELS = {lost:'Lost',stolen:'Stolen',damaged:'Damaged',replaced:'Replaced',reinstalled:'Reinstalled app',other:'Other'};
+const deviceTime = value => value ? new Date(String(value).replace(' ','T')+'Z').toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}) : '—';
+const deviceStatus = account => account.role !== 'instructor' ? '—' : account.mobile_registered == null ? 'Unavailable' : Number(account.mobile_registered) === 1 ? 'Registered' : 'Not registered';
+
+function DeviceRequestsPanel({onReviewed, initialSearch = ''}) {
+  const [status,setStatus]=useState('pending');
+  const [page,setPage]=useState(1);
+  const [query,setQuery]=useState(initialSearch);
+  const [data,setData]=useState({items:[],total:0,pageSize:20});
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  const [selected,setSelected]=useState(null);
+  const [remarks,setRemarks]=useState('');
+  const [identity,setIdentity]=useState(false);
+  const [attendance,setAttendance]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const busyRef=useRef(false);
+  const requestRef=useRef(null);
+  const {ask,confirmation}=useFormalConfirm();
+  const load=useCallback(async (quiet=false)=>{
+    if(quiet===true && requestRef.current)return;
+    requestRef.current?.abort();const controller=new AbortController();requestRef.current=controller;
+    if(quiet!==true)setLoading(true);
+    try{
+      const result=await fetchDeviceRequests(status,page,controller.signal,query);
+      if(!controller.signal.aborted){if(!Array.isArray(result?.items)||!Number.isFinite(Number(result.total))||!(Number(result.pageSize)>0))throw new Error('Invalid request list response.');setData(result);setError('');}
+    }catch(e){if(!controller.signal.aborted)setError(e.response?.data?.message||'Unable to load device requests.');}
+    finally{if(requestRef.current===controller){requestRef.current=null;if(!controller.signal.aborted)setLoading(false);}}
+  },[status,page,query]);
+  useEffect(()=>{load();const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')load(true);},20000);return()=>{requestRef.current?.abort();requestRef.current=null;window.clearInterval(timer);};},[load]);
+  const pages=Math.max(1,Math.ceil(data.total/data.pageSize));
+  useEffect(()=>{if(!loading && !error && page>pages)setPage(pages);},[page,pages,loading,error]);
+  const open=item=>{setSelected(item);setRemarks('');setIdentity(false);setAttendance(false);};
+  const decide=async decision=>{
+    if(!selected||busyRef.current||selected.status!=='pending')return;
+    if(decision==='approved'&&(!identity||!attendance)){toast.warning('Complete both review checks.');return;}
+    if(decision==='rejected'&&remarks.trim().length<5){toast.warning('Enter rejection remarks (at least 5 characters).');return;}
+    busyRef.current=true;setBusy(true);
+    try{
+      if(!(await ask({title:decision==='approved'?'Approve Device Replacement':'Reject Device Request',message:decision==='approved'?'The current device will lose access. Only the verified replacement will be registered.':'The existing device registration will remain unchanged.',confirmLabel:decision==='approved'?'Approve':'Reject',variant:decision==='rejected'?'danger':'default'})))return;
+      const result=await reviewDeviceRequest(selected.id,{decision,remarks:remarks.trim(),identity_verified:identity,attendance_reviewed:attendance});
+      if(!result?.success)throw new Error(result?.message||'Review failed.');
+      if(result.emailSent===false)toast.warning('Decision saved, but email was not accepted. Notify the instructor securely.');else toast.success('Device request decision saved.');
+      setSelected(null);await load();onReviewed();window.dispatchEvent(new Event('univita:device-requests-changed'));
+    }catch(e){toast.error(e.response?.data?.message||e.message||'Unable to review request.');await load();}
+    finally{busyRef.current=false;setBusy(false);}
+  };
+  return <>
+    <div className="ac4-toolbar ac4-device-toolbar">
+      <label className="ac4-search"><Search size={16}/><input aria-label="Search device requests" placeholder="Search name or ID" value={query} onChange={e=>{setQuery(e.target.value);setPage(1);}}/></label>
+      <select aria-label="Request status" value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>{['pending','approved','rejected','expired','all'].map(v=><option key={v} value={v}>{v[0].toUpperCase()+v.slice(1)}</option>)}</select>
+      <button type="button" className="ac4-button" disabled={loading} onClick={()=>load()}><RefreshCw size={14}/> Refresh</button>
+    </div>
+    <div className="ac4-table-wrap"><table className="ac4-table ac4-device-table"><thead><tr><th>Employee</th><th>Reason</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {loading?<TableSkeleton columns={5} label="Loading device requests"/>:error?<tr><td colSpan={5}><LoadError message={error} onRetry={()=>load()}/></td></tr>:data.items.length===0?<tr><td colSpan={5} className="ac4-empty">No matching device requests.</td></tr>:data.items.map(item=><tr key={item.id}>
+        <td className="ac4-employee-cell"><strong>{item.full_name}</strong><small>{item.employee_id}</small></td>
+        <td>{DEVICE_REASON_LABELS[item.reason]||item.reason}</td><td>{deviceTime(item.submitted_at)}</td>
+        <td><span className={`ac4-pill ${item.status==='pending'?'pending':item.status==='approved'?'active':'muted'}`}>{item.status}</span></td>
+        <td><button className="ac4-button" type="button" disabled={busy} onClick={()=>open(item)}>{item.status==='pending'?'Review':'View'}</button></td>
+      </tr>)}
+    </tbody></table></div>
+    <footer className="ac4-pagination"><span>{data.total} records</span><div><button type="button" aria-label="Previous page" disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button><span>{page} / {pages}</span><button type="button" aria-label="Next page" disabled={page>=pages||loading} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></footer>
+    {selected&&<div className="ac4-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setSelected(null);}}><section className="ac4-dialog" role="dialog" aria-modal="true" aria-label="Device request review">
+      <header><div><h2>Device reset request</h2><p>{selected.full_name} · {selected.employee_id}</p></div><button type="button" aria-label="Close" disabled={busy} onClick={()=>setSelected(null)}><X size={19}/></button></header>
+      <div className="ac4-dialog-body">
+        {[["Email",selected.email],["Reason",DEVICE_REASON_LABELS[selected.reason]||selected.reason],["Submitted",deviceTime(selected.submitted_at)],["Status",selected.status],["Current open attendance today",selected.open_attendance],["Pending corrections",selected.pending_corrections]].map(([k,v])=><div key={k} className="ac4-detail"><span>{k}</span><strong>{v??'—'}</strong></div>)}
+        <div className="ac4-device-explanation"><strong>Explanation</strong><p>{selected.explanation}</p></div>
+        {selected.status==='pending'?<>
+          <p className="ac4-hint">Verify identity independently. Review open attendance with HR; unsynchronized records on the old phone may be unavailable.</p>
+          <label className="ac4-device-check"><input type="checkbox" checked={identity} disabled={busy} onChange={e=>setIdentity(e.target.checked)}/> Identity verified</label>
+          <label className="ac4-device-check"><input type="checkbox" checked={attendance} disabled={busy} onChange={e=>setAttendance(e.target.checked)}/> Attendance reviewed or referred to HR</label>
+          <label className="ac4-field">Remarks (required for rejection)<textarea value={remarks} maxLength={500} disabled={busy} rows={3} onChange={e=>setRemarks(e.target.value)}/></label>
+        </>:<><div className="ac4-detail"><span>Reviewed by</span><strong>{selected.reviewer_name||'—'}</strong></div><div className="ac4-detail"><span>Reviewed</span><strong>{deviceTime(selected.reviewed_at)}</strong></div><div className="ac4-detail"><span>Email decision</span><strong>{selected.email_sent===null?'Not recorded':Number(selected.email_sent)===1?'Accepted by provider':'Not accepted'}</strong></div>{selected.remarks&&<div className="ac4-device-explanation"><strong>Remarks</strong><p>{selected.remarks}</p></div>}</>}
+      </div>
+      <footer><button type="button" className="ac4-button" disabled={busy} onClick={()=>setSelected(null)}>Close</button>{selected.status==='pending'&&<><button type="button" className="ac4-button ac4-action-danger" disabled={busy||remarks.trim().length<5} onClick={()=>decide('rejected')}>Reject</button><button type="button" className="ac4-primary" disabled={busy||!identity||!attendance} onClick={()=>decide('approved')}>{busy?'Saving…':'Approve'}</button></>}</footer>
+    </section></div>}{confirmation}
+  </>;
+}
+
 const AccountManagement = () => {
   // ----------------------------------------------------------
   // Role and authorization context
@@ -120,6 +200,8 @@ const AccountManagement = () => {
   const [personnelType, setPersonnelType] = useState('all');
   const [roleFilter,setRoleFilter] = useState('all');
   const [accountTab, setAccountTab] = useState('active');
+  const [deviceSearch,setDeviceSearch]=useState('');
+  const {deviceRequestCount=0}=useContext(NotificationContext)||{};
   const [currentPage, setCurrentPage] = useState(1);
 
   // ----------------------------------------------------------
@@ -230,7 +312,8 @@ const AccountManagement = () => {
     { key: 'provisioning', label: 'Needs Provision' },
     { key: 'pending_role', label: 'Pending Role' },
     { key: 'deactivated', label: 'Deactivated' },
-    { key: 'all', label: 'All' }
+    { key: 'all', label: 'All' },
+    ...(isAdmin ? [{key:'device_requests',label:'Device Requests'}] : [])
   ];
 
   const tabCounts = useMemo(() => ({
@@ -478,8 +561,8 @@ const AccountManagement = () => {
       <section className="ac4-panel" aria-label="Accounts">
         {/* Account category tabs */}
         <div className="ac4-directory-heading">
-          <h2>Accounts</h2>
-          <span>{filteredAccounts.length} records</span>
+          <h2>{accountTab==='device_requests'?'Device requests':'Accounts'}</h2>
+          <span>{accountTab==='device_requests'?`${deviceRequestCount} pending`:`${filteredAccounts.length} records`}</span>
         </div>
 
         <div className="ac4-status-tabs" role="tablist" aria-label="Account status">
@@ -487,12 +570,13 @@ const AccountManagement = () => {
             <button key={tab.key} type="button" role="tab"
               aria-selected={accountTab === tab.key}
               className={`ac4-status-tab ${accountTab === tab.key ? 'active' : ''}`}
-              onClick={() => { setAccountTab(tab.key); setPersonnelType('all'); setSearchTerm(''); }}>
-              {tab.label} <span className="ac4-tab-count">{tabCounts[tab.key]}</span>
+              onClick={() => { setAccountTab(tab.key); setPersonnelType('all'); setSearchTerm(''); setDeviceSearch(''); }}>
+              {tab.label} <span className="ac4-tab-count">{tab.key==='device_requests'?deviceRequestCount:tabCounts[tab.key]}</span>
             </button>
           ))}
         </div>
 
+        {accountTab==='device_requests' && isAdmin ? <DeviceRequestsPanel initialSearch={deviceSearch} onReviewed={()=>loadAccounts(true)}/> : <>
         <div className="ac4-toolbar">
           <label className="ac4-search">
             <Search size={16} aria-hidden="true" />
@@ -527,16 +611,17 @@ const AccountManagement = () => {
                 <th>Employee</th>
                 <th>Assigned Role</th>
                 <th>Account Status</th>
+                <th>Mobile device</th>
                 <th className="ac4-actions-heading">Actions</th>
               </tr>
             </thead>
 
             <tbody>
               {loading ? (
-                <TableSkeleton columns={5} label="Loading accounts" />
-              ) : loadError ? <tr><td colSpan={5}><LoadError message={loadError} onRetry={loadAccounts}/></td></tr> : displayedAccounts.length === 0 ? (
+                <TableSkeleton columns={6} label="Loading accounts" />
+              ) : loadError ? <tr><td colSpan={6}><LoadError message={loadError} onRetry={loadAccounts}/></td></tr> : displayedAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="ac4-empty">No matching accounts.</td>
+                  <td colSpan={6} className="ac4-empty">No matching accounts.</td>
                 </tr>
               ) : (
                 displayedAccounts.map((account) => {
@@ -564,6 +649,7 @@ const AccountManagement = () => {
                           {getAccountStatusLabel(accountStatus)}
                         </span>
                       </td>
+                      <td>{deviceStatus(account)}</td>
                       <td className="ac4-action-cell">
                         <button type="button" className="ac4-button" disabled={isBusy} onClick={() => openModal(account,'view')}><Eye size={15}/> View</button>
                       </td>
@@ -599,6 +685,7 @@ const AccountManagement = () => {
             </button>
           </div>
         </footer>
+        </>}
       </section>
 
       {/* Account details / provision / password reset modal */}
@@ -647,6 +734,7 @@ const AccountManagement = () => {
                 ['Account status', getAccountStatusLabel(selectedAccount.account_status)],
                 ['Recommended role', getRoleLabel(selectedAccount.requested_role)],
                 ['Assigned role', getRoleLabel(selectedAccount.role)],
+                ...(selectedAccount.role==='instructor' ? [['Mobile device',deviceStatus(selectedAccount)]] : []),
                 ['Password status', selectedAccount.account_status === 'not_provisioned' ? 'Not provisioned' : selectedAccount.must_change_password == null ? 'Not recorded' : Number(selectedAccount.must_change_password) === 1 ? 'Temporary password' : 'Personal password set'],
                 ['Last password change', formatDate(selectedAccount.password_last_changed)],
                 [
@@ -664,6 +752,7 @@ const AccountManagement = () => {
 
               {activeModal === 'view' && isAdmin && <section className="ew-account-actions" aria-label="Account actions">
                 <strong>Account Actions</strong>
+                {selectedAccount.role==='instructor'&&<button type="button" className="ac4-button" disabled={busyId!==null} onClick={()=>{setDeviceSearch(selectedAccount.employee_id||'');setActiveModal(null);setSelectedAccount(null);setAccountTab('device_requests');}}>Review Device Requests</button>}
                 {selectedAccount.employment_status === 'active' && selectedAccount.account_status === 'not_provisioned' && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'provision')}><UserRoundPlus size={15}/> Provision Account</button>}
                 {selectedAccount.employment_status === 'active' && selectedAccount.account_status === 'pending_role' && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'resend')}><KeyRound size={15}/> Regenerate Credentials</button>}
                 {String(selectedAccount.id) !== String(currentUserId) && selectedAccount.employment_status === 'active' && ['active','deactivated'].includes(selectedAccount.account_status) && <button type="button" className="ac4-button" disabled={busyId !== null} onClick={() => openModal(selectedAccount,'reset')}><KeyRound size={15}/> Reset Password</button>}

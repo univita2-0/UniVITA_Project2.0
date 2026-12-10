@@ -1,3 +1,4 @@
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/LeaveBalancesScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback, useRef } from 'react';
@@ -62,7 +63,7 @@ export default function LeaveBalancesScreen({ navigation }) {
     setError('');
     try {
       const token = await AsyncStorage.getItem('auth_token');
-      const res = await fetch(
+      const res = await mobileFetch(
         `${API_URL}/leave-balances/${currentUserId}?year=${currentYear}`,
         { headers: { Authorization: `Bearer ${token || ''}` }, signal: controller.signal }
       );
@@ -142,7 +143,7 @@ export default function LeaveBalancesScreen({ navigation }) {
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <ArrowLeft size={24} color={isLight ? '#0F172A' : colors.textPrimary} />
+            <ArrowLeft size={24} color={isLight ? colors.textPrimary : colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
@@ -152,16 +153,13 @@ export default function LeaveBalancesScreen({ navigation }) {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.heroHeader}>
-            <View style={styles.iconWrapper}>
-              <CalendarDays size={32} color={colors.primary} strokeWidth={1.5} />
-            </View>
-            <Text style={styles.title}>My Leave Balances & CTO</Text>
+            <Text style={styles.title}>Leave balances & CTO</Text>
             <Text style={styles.subtitle}>Fiscal Year {currentYear}</Text>
           </View>
 
           {error ? (
             <View style={styles.errorCard}>
-              <AlertCircle size={28} color="#DC2626" />
+              <AlertCircle size={28} color={colors.danger} />
               <Text style={styles.errorText}>{error}</Text>
               {userId ? (
                 <TouchableOpacity
@@ -206,12 +204,12 @@ export default function LeaveBalancesScreen({ navigation }) {
                 >
                   <View style={styles.cardLeft}>
                     <View style={styles.trendIconWrapper}>
-                      {isCto ? <Award size={22} color="#D97706" /> : <TrendingUp size={22} color={colors.primary} />}
+                      {isCto ? <Award size={22} color={colors.warning} /> : <TrendingUp size={22} color={colors.primary} />}
                     </View>
                   </View>
                   <View style={styles.cardRight}>
                     <Text style={styles.leaveType}>{displayType}</Text>
-                    <Text style={[styles.remaining, isCto && { color: '#D97706' }]}>
+                    <Text style={[styles.remaining, isCto && { color: colors.warning }]}>
                       {remainingText}
                     </Text>
                     <Text style={styles.quota}>{quotaText}</Text>
@@ -223,7 +221,7 @@ export default function LeaveBalancesScreen({ navigation }) {
 
           <View style={styles.noteBox}>
             <Text style={styles.noteText}>
-              📌 Approved overtime under Compensatory Time Off (CTO) automatically converts into your leave credits. Leave requests deduct upon admin approval.
+              Approved overtime under Compensatory Time Off (CTO) automatically converts into your leave credits. Leave requests deduct upon admin approval.
             </Text>
           </View>
         </ScrollView>

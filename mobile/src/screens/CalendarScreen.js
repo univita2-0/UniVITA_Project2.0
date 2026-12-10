@@ -1,3 +1,4 @@
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/CalendarScreen.js
 import React, { useState, useEffect, useCallback, useContext } from 'react';
@@ -31,6 +32,7 @@ export default function CalendarScreen() {
   const [loadError, setLoadError] = useState('');
   const [visibleYear, setVisibleYear] = useState(Number(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).slice(0,4)));
   const [displayDate, setDisplayDate] = useState(getPHDateString());
+  const [visibleMonth, setVisibleMonth] = useState(getPHDateString());
   
   const [showEventsModal, setShowEventsModal] = useState(false);
   const [showHolidaysModal, setShowHolidaysModal] = useState(false);
@@ -60,7 +62,7 @@ const todayStr = getPHDateString();
     try {
       const token = await AsyncStorage.getItem('auth_token');
       if (!token) throw new Error('Not signed in');
-      const response = await fetch(`${API_URL}/events`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const response = await mobileFetch(`${API_URL}/events`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
       if (!response.ok) throw new Error(`Events service returned HTTP ${response.status}`);
       const eventData = await response.json();
       const phHolidays = getPHHolidays(visibleYear);
@@ -85,13 +87,13 @@ const todayStr = getPHDateString();
       // Dynamic thematic today marker
       marks[todayStr] = { 
         selected: false, 
-        selectedColor: isLight ? '#0F172A' : '#FFFFFF', 
-        selectedTextColor: isLight ? '#FFFFFF' : '#060913' 
+        selectedColor: '#08766B', 
+        selectedTextColor: '#FFFFFF' 
       };
 
       cleanEvents.forEach(event => {
         const date = event.date.split('T')[0];
-        marks[date] = { ...marks[date], marked: true, dotColor: isLight ? '#0F172A' : '#FFFFFF' };
+        marks[date] = { ...marks[date], marked: true, dotColor: '#08766B' };
       });
 
       cleanHolidays.forEach(holiday => {
@@ -103,7 +105,7 @@ const todayStr = getPHDateString();
       console.warn('Calendar load failed:', error);
       setLoadError('Unable to load calendar events. Tap Retry to try again.');
     }
-  }, [todayStr, isLight, visibleYear]);
+  }, [todayStr, visibleYear]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -128,12 +130,12 @@ const todayStr = getPHDateString();
     <View style={styles.modalEventCard}>
       <Text style={styles.modalEventTitle}>{item.title || 'Untitled'}</Text>
       <View style={styles.modalDetailRow}>
-        <CalendarIcon size={12} color={isLight ? "#64748B" : colors.textSecondary} />
+        <CalendarIcon size={12} color={isLight ? colors.textSecondary : colors.textSecondary} />
         <Text style={styles.modalDetailText}>{item.date?.split('T')[0] || 'Unknown date'}</Text>
       </View>
       {item.start_time && (
         <View style={styles.modalDetailRow}>
-          <Clock size={12} color={isLight ? "#64748B" : colors.textSecondary} />
+          <Clock size={12} color={isLight ? colors.textSecondary : colors.textSecondary} />
           <Text style={styles.modalDetailText}>
             {item.start_time.substring(0,5)} {item.end_time ? `- ${item.end_time.substring(0,5)}` : ''}
           </Text>
@@ -141,7 +143,7 @@ const todayStr = getPHDateString();
       )}
       {item.place && (
         <View style={styles.modalDetailRow}>
-          <MapPin size={12} color={isLight ? "#64748B" : colors.textSecondary} />
+          <MapPin size={12} color={isLight ? colors.textSecondary : colors.textSecondary} />
           <Text style={styles.modalDetailText}>{item.place}</Text>
         </View>
       )}
@@ -165,7 +167,7 @@ const todayStr = getPHDateString();
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scroll}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : "#FFFFFF"} />}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
@@ -192,16 +194,18 @@ const todayStr = getPHDateString();
 
           <View style={styles.card}>
             <Calendar
-              markedDates={{ ...markedDates, [displayDate]: { ...(markedDates[displayDate] || {}), selected: true, selectedColor: '#0F766E', selectedTextColor: '#FFFFFF' } }}
+              key={isDark ? "dark-calendar" : "light-calendar"}
+              current={visibleMonth}
+              markedDates={{ ...Object.fromEntries(Object.entries(markedDates).map(([date,mark])=>[date,{...mark,dotColor:mark.dotColor==='#EF4444'?colors.danger:colors.primary}])), [displayDate]: { ...(markedDates[displayDate] || {}), dotColor:markedDates[displayDate]?.dotColor==='#EF4444'?colors.danger:colors.primary, selected: true, selectedColor: colors.buttonBg, selectedTextColor: colors.buttonText } }}
               onDayPress={onDayPress}
-              onMonthChange={month => setVisibleYear(month.year)}
+              onMonthChange={month => { setVisibleYear(month.year); setVisibleMonth(month.dateString); }}
               theme={{
                 calendarBackground: 'transparent',
-                todayTextColor: isLight ? '#0F172A' : '#FFFFFF',
-                arrowColor: isLight ? '#0F172A' : '#FFFFFF',
-                dayTextColor: isLight ? '#0F172A' : '#FFFFFF',
-                monthTextColor: isLight ? '#0F172A' : '#FFFFFF',
-                textSectionTitleColor: isLight ? '#64748B' : '#94A3B8',
+                todayTextColor: colors.primary,
+                arrowColor: colors.primary,
+                dayTextColor: colors.textPrimary,
+                monthTextColor: colors.textPrimary,
+                textSectionTitleColor: colors.textSecondary, textDisabledColor: colors.textSecondary,
                 textDayFontFamily: 'Inter_18pt-Medium',
                 textMonthFontFamily: 'Inter_18pt-Bold',
                 textDayHeaderFontFamily: 'Inter_18pt-Medium',
@@ -243,7 +247,7 @@ const todayStr = getPHDateString();
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Upcoming events</Text>
                 <TouchableOpacity onPress={() => setShowEventsModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? "#64748B" : colors.textSecondary} />
+                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               {events.length === 0 ? (
@@ -266,7 +270,7 @@ const todayStr = getPHDateString();
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Reference Holidays</Text>
                 <TouchableOpacity onPress={() => setShowHolidaysModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? "#64748B" : colors.textSecondary} />
+                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               {holidays.length === 0 ? (
@@ -289,7 +293,7 @@ const todayStr = getPHDateString();
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Events on {selectedDate}</Text>
                 <TouchableOpacity onPress={() => setShowDateModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? "#64748B" : colors.textSecondary} />
+                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               <FlatList

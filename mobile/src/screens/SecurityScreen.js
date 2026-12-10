@@ -1,3 +1,4 @@
+import { unregisterMobilePush } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/SecurityScreen.js
 import React, { useState, useContext, useMemo } from 'react';
@@ -74,6 +75,7 @@ export default function SecurityScreen({ navigation }) {
             {
               text: "Sign In",
               onPress: async () => {
+                await unregisterMobilePush();
                 await AsyncStorage.multiRemove(['auth_token', 'user', 'employee_id', 'user_id', 'user_email', 'user_name', 'user_role']);
                 await AsyncStorage.setItem('@stay_logged_in', 'false');
                 DeviceEventEmitter.emit('univita:logout');
@@ -108,73 +110,73 @@ export default function SecurityScreen({ navigation }) {
               <View style={styles.formCard}>
                 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>CURRENT PASSWORD</Text>
+                  <Text style={styles.label}>Current password</Text>
                   <View style={styles.inputWrapper}>
                     
                     <TextInput
                       style={styles.input}
                       secureTextEntry={!showCurrent}
                       placeholder="Enter current password"
-                      placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary}
+                      placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary}
                       value={currentPassword}
                       onChangeText={setCurrentPassword}
                       autoCapitalize="none"
                     />
                     <TouchableOpacity onPress={() => setShowCurrent(!showCurrent)} style={styles.eyeBtn}>
-                      {showCurrent ? <EyeOff size={18} color={isLight ? "#64748B" : colors.textSecondary} /> : <Eye size={18} color={isLight ? "#64748B" : colors.textSecondary} />}
+                      {showCurrent ? <EyeOff size={18} color={isLight ? colors.textSecondary : colors.textSecondary} /> : <Eye size={18} color={isLight ? colors.textSecondary : colors.textSecondary} />}
                     </TouchableOpacity>
                   </View>
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>NEW PASSWORD</Text>
+                  <Text style={styles.label}>New password</Text>
                   <View style={styles.inputWrapper}>
                     
                     <TextInput
                       style={styles.input}
                       secureTextEntry={!showNew}
                       placeholder="Enter new secure password"
-                      placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary}
+                      placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary}
                       value={newPassword}
                       onChangeText={setNewPassword}
                       autoCapitalize="none"
                     />
                     <TouchableOpacity onPress={() => setShowNew(!showNew)} style={styles.eyeBtn}>
-                      {showNew ? <EyeOff size={18} color={isLight ? "#64748B" : colors.textSecondary} /> : <Eye size={18} color={isLight ? "#64748B" : colors.textSecondary} />}
+                      {showNew ? <EyeOff size={18} color={isLight ? colors.textSecondary : colors.textSecondary} /> : <Eye size={18} color={isLight ? colors.textSecondary : colors.textSecondary} />}
                     </TouchableOpacity>
                   </View>
                 </View>
 
                 <View style={styles.checklistContainer}>
                   <View style={styles.checkItem}>
-                    {hasLength ? <Check size={14} color="#059669" /> : <X size={14} color="#94A3B8" />}
+                    {hasLength ? <Check size={14} color={colors.success} /> : <X size={14} color={colors.textSecondary} />}
                     <Text style={[styles.checkText, hasLength && styles.checkTextPassed]}>Minimum 8 characters</Text>
                   </View>
                   <View style={styles.checkItem}>
-                    {hasUppercase ? <Check size={14} color="#059669" /> : <X size={14} color="#94A3B8" />}
+                    {hasUppercase ? <Check size={14} color={colors.success} /> : <X size={14} color={colors.textSecondary} />}
                     <Text style={[styles.checkText, hasUppercase && styles.checkTextPassed]}>At least 1 uppercase letter</Text>
                   </View>
                   <View style={styles.checkItem}>
-                    {hasSpecial ? <Check size={14} color="#059669" /> : <X size={14} color="#94A3B8" />}
+                    {hasSpecial ? <Check size={14} color={colors.success} /> : <X size={14} color={colors.textSecondary} />}
                     <Text style={[styles.checkText, hasSpecial && styles.checkTextPassed]}>At least 1 special character (!@#$%^&*...)</Text>
                   </View>
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>CONFIRM NEW PASSWORD</Text>
+                  <Text style={styles.label}>Confirm new password</Text>
                   <View style={styles.inputWrapper}>
                     
                     <TextInput
                       style={styles.input}
                       secureTextEntry={!showConfirm}
                       placeholder="Re-enter new password"
-                      placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary}
+                      placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary}
                       value={confirmPassword}
                       onChangeText={setConfirmPassword}
                       autoCapitalize="none"
                     />
                     <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)} style={styles.eyeBtn}>
-                      {showConfirm ? <EyeOff size={18} color={isLight ? "#64748B" : colors.textSecondary} /> : <Eye size={18} color={isLight ? "#64748B" : colors.textSecondary} />}
+                      {showConfirm ? <EyeOff size={18} color={isLight ? colors.textSecondary : colors.textSecondary} /> : <Eye size={18} color={isLight ? colors.textSecondary : colors.textSecondary} />}
                     </TouchableOpacity>
                   </View>
                   {confirmPassword.length > 0 && (

@@ -250,7 +250,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
       if (item.hasValidTimeOut) {
         return <Text style={styles.timeVal}>{clockIn} – {formatTime(item.time_out)}</Text>;
       }
-      return <Text style={[styles.timeVal, { color: '#DC2626' }]}>{clockIn} – ---</Text>;
+      return <Text style={[styles.timeVal, { color: colors.danger }]}>{clockIn} – ---</Text>;
     }
     return <Text style={[styles.timeVal, { color: colors.textSecondary }]}>No logs recorded</Text>;
   };
@@ -264,7 +264,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
     <SafeAreaView style={[styles.safeArea, { paddingTop: topInsetPadding }]}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
-        backgroundColor={isLight ? '#F8FAFC' : colors.background}
+        backgroundColor={isLight ? colors.background : colors.background}
         translucent={Platform.OS === 'android'}
       />
       
@@ -308,8 +308,8 @@ export default function AttendanceHistoryScreen({ navigation }) {
                 style={[styles.filterPill, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]} 
                 onPress={() => setSelectedDate(null)}
               >
-                <X size={14} color="#DC2626" style={{ marginRight: 6 }} />
-                <Text style={[styles.filterText, { color: '#DC2626', fontFamily: 'Inter_18pt-Bold' }]}>Clear</Text>
+                <X size={14} color={colors.danger} style={{ marginRight: 6 }} />
+                <Text style={[styles.filterText, { color: colors.danger, fontFamily: 'Inter_18pt-Bold' }]}>Clear</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -319,6 +319,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
       {/* 👈 Native Date Picker Logic */}
       {showDatePicker && (
         <DateTimePicker
+          themeVariant={isDark ? "dark" : "light"}
           value={selectedDate || new Date()}
           mode="date"
           display="default"
@@ -335,12 +336,12 @@ export default function AttendanceHistoryScreen({ navigation }) {
 
       {loadError ? <TouchableOpacity onPress={()=>setRetry(n=>n+1)} style={{padding:12}}><Text style={{color:colors.textPrimary}}>{loadError}</Text><Text style={{color:colors.primary}}>Retry</Text></TouchableOpacity>:null}
       {filtersOpen && !loading && history.length>0 && <View style={{gap:8,marginBottom:12}}><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>String(r.date||'').slice(0,7)).filter(Boolean))].map(m=><TouchableOpacity key={m} style={[styles.filterPill,monthFilter===m&&styles.filterPillActive]} onPress={()=>{setSelectedDate(null);setMonthFilter(m);}}><Text style={[styles.filterText,monthFilter===m&&styles.filterTextActive]}>{m==='all'?'All months':m}</Text></TouchableOpacity>)}</View><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>r.computedStatus))].map(st=><TouchableOpacity key={st} style={[styles.filterPill,statusFilter===st&&styles.filterPillActive]} onPress={()=>setStatusFilter(st)}><Text style={[styles.filterText,statusFilter===st&&styles.filterTextActive]}>{st==='all'?'All statuses':st.replaceAll('_',' ')}</Text></TouchableOpacity>)}</View></View>}
-      {c12Warning ? <Text style={{ color: '#B45309', marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>{c12Warning}</Text> : null}
+      {c12Warning ? <Text style={{ color: colors.warning, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>{c12Warning}</Text> : null}
       {c12OfflineEvents.length ? <Text style={{ color: colors.textSecondary, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>
         {c12OfflineEvents.length} attendance event(s) saved on this device, waiting to sync. These are not yet HR-approved.
       </Text> : null}
         {loading ? (
-          <ActivityIndicator size="large" color="#0D9488" style={{ marginTop: 40 }} />
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
         ) : loadError && !history.length ? null : filteredHistory.length === 0 ? ( 
           <View style={styles.emptyState}>
             <CalendarDays size={48} color={colors.textSecondary} opacity={0.5} />

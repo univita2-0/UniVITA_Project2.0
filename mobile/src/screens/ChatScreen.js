@@ -1,3 +1,4 @@
+import { mobileFetch, getInstallationKey } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/ChatScreen.js
 import React, { useState, useEffect, useRef, useContext, useMemo, useCallback } from 'react';
@@ -29,8 +30,7 @@ const getInitials = (name) => {
 };
 
 export default function ChatScreen({ onClose }) {
-  let insets = { top: 0, bottom: 0, left: 0, right: 0 };
-  try { insets = useSafeAreaInsets(); } catch (e) {}
+  const insets = useSafeAreaInsets();
 
   const themeContext = useContext(ThemeContext) || {};
   const isDark = themeContext.isDark || false;
@@ -91,7 +91,7 @@ export default function ChatScreen({ onClose }) {
 
   const fetchRooms = async (authToken) => {
     try {
-      const res = await fetch(`${API_URL}/chat/rooms`, { headers: { Authorization: `Bearer ${authToken}` } });
+      const res = await mobileFetch(`${API_URL}/chat/rooms`, { headers: { Authorization: `Bearer ${authToken}` } });
       if (!res.ok) throw new Error('Unable to load conversations');
       const data = await res.json();
       setRooms(Array.isArray(data) ? data : []);
@@ -100,7 +100,7 @@ export default function ChatScreen({ onClose }) {
 
   const fetchAllUsers = async (authToken) => {
     try {
-      const res = await fetch(`${API_URL}/employees`, { headers: { Authorization: `Bearer ${authToken}` } });
+      const res = await mobileFetch(`${API_URL}/employees`, { headers: { Authorization: `Bearer ${authToken}` } });
       if (!res.ok) throw new Error('Unable to load colleague directory');
       const data = await res.json();
       setAllUsers(Array.isArray(data) ? data : []);
@@ -109,7 +109,7 @@ export default function ChatScreen({ onClose }) {
 
   const fetchUnreadCounts = async (authToken) => {
     try {
-      const res = await fetch(`${API_URL}/chat/unread-counts`, { headers: { Authorization: `Bearer ${authToken}` } });
+      const res = await mobileFetch(`${API_URL}/chat/unread-counts`, { headers: { Authorization: `Bearer ${authToken}` } });
       if (!res.ok) return;
       const data = await res.json();
       const counts = {};
@@ -121,7 +121,7 @@ export default function ChatScreen({ onClose }) {
   const markRoomRead = useCallback(async (roomId) => {
     if (!token || !roomId) return;
     try {
-      const response = await fetch(`${API_URL}/chat/read/${roomId}`, {
+      const response = await mobileFetch(`${API_URL}/chat/read/${roomId}`, {
         method: 'POST', headers: { Authorization: `Bearer ${token}` }
       });
       if (!response.ok) throw new Error('Read update failed');
@@ -139,7 +139,7 @@ export default function ChatScreen({ onClose }) {
     setChatError('');
     setHistoryLoading(true);
     try {
-      const res = await fetch(`${API_URL}/chat/history/${activeRoom.id}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await mobileFetch(`${API_URL}/chat/history/${activeRoom.id}`, { headers: { Authorization: `Bearer ${token}` } });
       const data = await res.json();
       if (requestId !== historyRequestIdRef.current) return;
       if (res.ok && Array.isArray(data)) {
@@ -167,9 +167,13 @@ export default function ChatScreen({ onClose }) {
     const WS_URL = getWsUrl(API_URL);
     if (!WS_URL) return;
 
+    let cancelled = false;
+    const connect = async () => {
     try {
       setConnectionState('connecting');
-      const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+      const key = await getInstallationKey();
+      if (cancelled) return;
+      const ws = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`, [], { headers: { 'X-UniVITA-Device': key } });
       wsRef.current = ws;
 
       ws.onopen = () => setConnectionState('online');
@@ -218,7 +222,10 @@ export default function ChatScreen({ onClose }) {
       setChatError('Could not connect to chat. Please try again.');
     }
 
+    };
+    connect();
     return () => {
+      cancelled = true;
       if (wsRef.current) {
         const current = wsRef.current;
         wsRef.current = null;
@@ -283,7 +290,7 @@ export default function ChatScreen({ onClose }) {
         setChatError('Choose a valid colleague to start a conversation.');
         return;
       }
-      const dmRes = await fetch(`${API_URL}/chat/dm-room`, {
+      const dmRes = await mobileFetch(`${API_URL}/chat/dm-room`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ partnerUserId: partner.id })
       });
       const dmData = await dmRes.json();
@@ -313,7 +320,7 @@ export default function ChatScreen({ onClose }) {
     setIsCreatingGroup(true);
     setGroupError('');
     try {
-      const res = await fetch(`${API_URL}/chat/group-room`, {
+      const res = await mobileFetch(`${API_URL}/chat/group-room`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ name: groupName.trim(), memberIds: selectedUsers.map(u => u.id) })
       });
       const data = await res.json();
@@ -333,7 +340,7 @@ export default function ChatScreen({ onClose }) {
 
   const leaveRoom = async (roomId) => {
     try {
-      const response = await fetch(`${API_URL}/chat/rooms/${roomId}/leave`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const response = await mobileFetch(`${API_URL}/chat/rooms/${roomId}/leave`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error('Server did not confirm leaving the group');
       setRooms(prev => prev.filter(r => Number(r.id) !== Number(roomId)));
       if (Number(activeRoom?.id) === Number(roomId)) setActiveRoom(null);
@@ -342,7 +349,7 @@ export default function ChatScreen({ onClose }) {
 
   const deleteRoom = async (roomId) => {
     try {
-      const response = await fetch(`${API_URL}/chat/rooms/${roomId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const response = await mobileFetch(`${API_URL}/chat/rooms/${roomId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
       if (!response.ok) throw new Error('Server did not confirm deletion');
       setRooms(prev => prev.filter(r => Number(r.id) !== Number(roomId)));
       if (Number(activeRoom?.id) === Number(roomId)) setActiveRoom(null);
@@ -423,11 +430,11 @@ export default function ChatScreen({ onClose }) {
 
             <View style={styles.listHeaderRow}>
               <View style={styles.searchBar}>
-                <Search size={18} color={isLight ? "#94A3B8" : colors.textSecondary} style={{ marginRight: 8 }} />
+                <Search size={18} color={isLight ? colors.textSecondary : colors.textSecondary} style={{ marginRight: 8 }} />
                 <TextInput
                   style={styles.searchInput}
                   placeholder="Search colleagues..."
-                  placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary}
+                  placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary}
                   value={searchTerm} onChangeText={setSearchTerm}
                    onFocus={() => searchTerm.length > 0 && setShowUserList(true)}
                 />
@@ -461,7 +468,7 @@ export default function ChatScreen({ onClose }) {
               contentContainerStyle={{ paddingBottom: 20 }}
               ListEmptyComponent={
                 <View style={styles.emptyState}>
-                  <MessageCircle size={44} color={isLight ? "#CBD5E1" : colors.border} />
+                  <MessageCircle size={44} color={isLight ? colors.border : colors.border} />
                   <Text style={styles.emptyText}>No conversations yet</Text>
                   <Text style={styles.emptySubtext}>Search for a colleague above to start chatting.</Text>
                 </View>
@@ -504,7 +511,7 @@ export default function ChatScreen({ onClose }) {
                 maxLength={2000}
                 onChangeText={(value) => { setNewMsg(value); setChatError(''); }}
                 placeholder="Type a message..."
-                placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary}
+                placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary}
                 onSubmitEditing={handleSend} returnKeyType="send" editable={!isSending}
                 accessibilityLabel="Chat message"
               />

@@ -1,3 +1,4 @@
+import { mobileFetch, mobileUpload, API_URL as SECURE_API_URL } from './MobileSecurity';
 // src/screens/api.js
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -11,11 +12,7 @@ try {
   FileSystem = require('expo-file-system');
 }
 
-const LOCAL_IP = "192.168.86.5"; 
-const USE_REMOTE = true;
-const REMOTE_URL = "https://api.univitahct.tech"; 
-
-export const API_URL = USE_REMOTE ? `${REMOTE_URL}/api` : `http://${LOCAL_IP}:5000/api`;
+export const API_URL = SECURE_API_URL;
 
 export const OFFLINE_QUEUE_KEY = '@attendance_queue';
 
@@ -106,7 +103,7 @@ const fetchWithTimeout = async (resource, options = {}) => {
   const id = setTimeout(() => controller.abort(), timeout);
 
   try {
-    const response = await fetch(resource, {
+    const response = await mobileFetch(resource, {
       ...options,
       signal: controller.signal
     });
@@ -144,7 +141,7 @@ const apiFetch = async (url, options = {}, retries = 3, backoff = 1000) => {
 
 const uploadWithTimeout = async (url, fileUri, options = {}) => {
   return Promise.race([
-    FileSystem.uploadAsync(url, fileUri, options),
+    mobileUpload(FileSystem, url, fileUri, options),
     new Promise((_, reject) =>
       setTimeout(() => reject(new Error('Upload timeout exceeded')), UPLOAD_TIMEOUT_MS)
     )
@@ -1485,4 +1482,18 @@ export const markC14AttendanceNotificationRead = async id => {
   const data = await handleResponse(response);
   if (!response.ok || !data?.success) throw new Error(data?.message || 'Unable to mark notification as read.');
   return data;
+};
+
+// Recovery-only credential: never saved as a normal authenticated session.
+export const submitMobileDeviceReset = async (resetToken, reason, explanation) => {
+  try {
+    const response = await apiFetch(`${API_URL}/auth/mobile-device-reset-requests`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', Authorization: `Bearer ${resetToken}`},
+      body: JSON.stringify({reason, explanation})
+    }, 0);
+    return await handleResponse(response);
+  } catch (_) {
+    return {success:false, message:'Unable to reach UniVITA. Try again.'};
+  }
 };

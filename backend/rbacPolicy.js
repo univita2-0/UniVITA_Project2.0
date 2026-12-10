@@ -48,6 +48,7 @@ const ACTION_ROLES = Object.freeze({
 
   'roles:assign':             ['admin'],
   'accounts:reset-password':  ['admin'],
+  'accounts:device-review':   ['admin'],
 
   'system:config':            ['admin'],
   'system:landing-cms':       ['admin'],

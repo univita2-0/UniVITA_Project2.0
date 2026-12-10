@@ -1,3 +1,5 @@
+import { FormSectionHeading } from './EnterpriseUI';
+import { mobileFetch, mobileUpload } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { phDate, shiftPHDate } from './MobileLayout';
 // src/screens/RequestsScreen.js
@@ -49,7 +51,7 @@ const uploadRequestWithFile = async (url, token, fieldName, fileObj, parameters 
       return acc;
     }, {});
 
-  const uploadResult = await FileSystem.uploadAsync(url, fileUri, {
+  const uploadResult = await mobileUpload(FileSystem, url, fileUri, {
     httpMethod: 'POST',
     uploadType: FileSystem.FileSystemUploadType.MULTIPART,
     fieldName,
@@ -187,7 +189,7 @@ export default function RequestsScreen({ navigation, route }) {
       const emp=encodeURIComponent(id);
       const sources=[['Leave','LeaveHistory',`/leave-requests/history/${emp}`],['Correction','CorrectionHistory',`/attendance/corrections/user/${emp}`],['Appeal','AppealHistory',`/attendance-appeals/user/${emp}`],['Overtime','OvertimeHistory','/overtime-requests']];
       const results=await Promise.allSettled(sources.map(async([kind,screen,path])=>{
-        const res=await fetch(API_URL+path,{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'}});
+        const res=await mobileFetch(API_URL+path,{headers:{Authorization:`Bearer ${token}`,Accept:'application/json'}});
         if(!res.ok) throw Error(kind+' history unavailable');
         const rows=await res.json(); if(!Array.isArray(rows)) throw Error('Invalid history response');
         return rows.map(r=>({key:`${kind}_${r.id}`,id:r.id,kind,screen,status:String(r.status||'').toLowerCase(),date:String(r.request_date||r.attendance_date||r.date||r.created_at||r.submitted_at||'').slice(0,10)}));
@@ -285,7 +287,7 @@ export default function RequestsScreen({ navigation, route }) {
       const userId = await AsyncStorage.getItem('user_id');
       const year = Number(phDate().slice(0,4));
 
-      const resTypes = await fetch(`${API_URL}/leave-types`, {
+      const resTypes = await mobileFetch(`${API_URL}/leave-types`, {
         headers: { Authorization: `Bearer ${token || ''}` }
       });
       const dataTypes = await resTypes.json();
@@ -298,7 +300,7 @@ export default function RequestsScreen({ navigation, route }) {
       }
 
       if (userId) {
-        const resBal = await fetch(`${API_URL}/leave-balances/${userId}?year=${year}`, {
+        const resBal = await mobileFetch(`${API_URL}/leave-balances/${userId}?year=${year}`, {
           headers: { Authorization: `Bearer ${token || ''}` }
         });
         const dataBal = await resBal.json();
@@ -321,7 +323,7 @@ export default function RequestsScreen({ navigation, route }) {
     const url = kind === 'corrections'
       ? `${API_URL}/attendance/corrections/user/${empId}`
       : `${API_URL}/attendance-appeals/user/${empId}`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token || ''}` } });
+    const res = await mobileFetch(url, { headers: { Authorization: `Bearer ${token || ''}` } });
     if (!res.ok) return null;
     const data = await res.json();
     return Array.isArray(data) ? data : null;
@@ -349,7 +351,7 @@ export default function RequestsScreen({ navigation, route }) {
         try { employeeId = JSON.parse(userStr).employee_id; } catch (_) {}
       }
       if (!employeeId) throw new Error('Instructor account unavailable.');
-      const response = await fetch(`${API_URL}/schedules/${employeeId}`, {
+      const response = await mobileFetch(`${API_URL}/schedules/${employeeId}`, {
         headers: { Authorization: `Bearer ${token || ''}` }
       });
       if (!response.ok) throw new Error('Unable to retrieve assigned shifts.');
@@ -408,7 +410,7 @@ export default function RequestsScreen({ navigation, route }) {
         }
         if (!employeeId) throw new Error('Instructor account not available.');
 
-        const res = await fetch(`${API_URL}/schedules/${employeeId}`, {
+        const res = await mobileFetch(`${API_URL}/schedules/${employeeId}`, {
           headers: { Authorization: `Bearer ${token || ''}` }
         });
         if (!res.ok) throw new Error('Unable to retrieve assigned shifts.');
@@ -478,7 +480,7 @@ export default function RequestsScreen({ navigation, route }) {
     setOvertimeHistoryLoading(true);setOvertimeLoadError(false);
     try {
       const token = await AsyncStorage.getItem('auth_token');
-      const res = await fetch(`${API_URL}/overtime-requests`, {
+      const res = await mobileFetch(`${API_URL}/overtime-requests`, {
         headers: { Authorization: `Bearer ${token || ''}` }
       });
       const data = await res.json();
@@ -508,9 +510,9 @@ export default function RequestsScreen({ navigation, route }) {
   };
 
   const renderShiftOptions = (shifts, selectedId, loading, onSelect, kind) => (
-    <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: isLight ? '#F1F5F9' : colors.iconBg }}>
+    <View style={{ padding: 12, marginBottom: 12, borderRadius: 12, backgroundColor: isLight ? colors.secondarySurface : colors.iconBg }}>
       {loading ? <Text style={{ color: colors.textSecondary }}>Checking assigned shifts...</Text> :
-       !shifts.length ? <Text style={{ color: '#EF4444' }}>{shiftErrors[String(kind).toLowerCase()] || 'No assigned shift found for this date.'}</Text> : (
+       !shifts.length ? <Text style={{ color: colors.danger }}>{shiftErrors[String(kind).toLowerCase()] || 'No assigned shift found for this date.'}</Text> : (
         <>
           <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary, marginBottom: 8 }}>
             {shifts.length > 1 ? `Select Shift for ${kind} (Required)` : `Assigned Shift for ${kind}`}
@@ -521,8 +523,8 @@ export default function RequestsScreen({ navigation, route }) {
               <TouchableOpacity key={String(shift.id)} accessibilityRole="radio"
                 accessibilityState={{ selected }} onPress={() => onSelect(shift)}
                 style={{ padding: 11, marginBottom: 7, borderRadius: 9, borderWidth: 1,
-                  borderColor: selected ? '#00897B' : colors.border,
-                  backgroundColor: selected ? (isLight ? '#E0F2F1' : colors.surface) : colors.surface }}>
+                  borderColor: selected ? colors.primary : colors.border,
+                  backgroundColor: selected ? (isLight ? colors.selection : colors.surface) : colors.surface }}>
                 <Text style={{ fontFamily: selected ? 'Inter_18pt-Bold' : 'Inter_18pt-Medium', color: colors.textPrimary }}>
                   {selected ? '◉' : '○'} Shift {index + 1}: {formatTo12Hour(shift.start_time)} – {formatTo12Hour(shift.end_time)}
                 </Text>
@@ -531,7 +533,7 @@ export default function RequestsScreen({ navigation, route }) {
               </TouchableOpacity>
             );
           })}
-          {shifts.length > 1 && !selectedId && <Text style={{ color: '#B45309', fontSize: 12 }}>Select the affected shift to continue.</Text>}
+          {shifts.length > 1 && !selectedId && <Text style={{ color: colors.warning, fontSize: 12 }}>Select the affected shift to continue.</Text>}
         </>
       )}
     </View>
@@ -575,7 +577,7 @@ export default function RequestsScreen({ navigation, route }) {
       const year = Number(phDate().slice(0,4));
       
       
-      const res = await fetch(`${API_URL}/leave-balances/${userId}?year=${year}`, {
+      const res = await mobileFetch(`${API_URL}/leave-balances/${userId}?year=${year}`, {
         headers: { Authorization: `Bearer ${token || ''}` }
       });
       
@@ -720,7 +722,7 @@ export default function RequestsScreen({ navigation, route }) {
       if (userStr) { try { empId = JSON.parse(userStr).employee_id; } catch {} }
 
       if (empId) {
-        const res = await fetch(`${API_URL}/leave-requests/user/${empId}`, {
+        const res = await mobileFetch(`${API_URL}/leave-requests/user/${empId}`, {
           headers: { Authorization: `Bearer ${token || ''}` },
         });
         const allLeaves = await res.json();
@@ -1286,16 +1288,16 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
         </View>
         <Calendar
           onDayPress={(day) => { setDate(day.dateString); setShow(false); }}
-          markedDates={{ [date]: { selected: true, selectedColor: '#00897B' } }}
+          markedDates={{ [date]: { selected: true, selectedColor: colors.buttonBg, selectedTextColor:colors.buttonText } }}
           minDate={minDate}
           maxDate={maxDate || undefined}
           theme={{
             calendarBackground: 'transparent',
             textDayFontFamily: 'Inter_18pt-Medium',
             textMonthFontFamily: 'Inter_18pt-Bold',
-            selectedDayBackgroundColor: '#00897B',
-            todayTextColor: '#00897B',
-            arrowColor: '#00897B',
+            selectedDayBackgroundColor: colors.buttonBg, selectedDayTextColor:colors.buttonText,
+            todayTextColor: colors.primary,
+            arrowColor: colors.primary,
             monthTextColor: colors.textPrimary,
             dayTextColor: colors.textPrimary
           }}
@@ -1311,7 +1313,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
         <View style={styles.header}>
           <TouchableOpacity onPress={handleBackPress} style={styles.backButton}>
-            <ArrowLeft size={24} color={isLight ? '#0F172A' : colors.textPrimary} />
+            <ArrowLeft size={24} color={isLight ? colors.textPrimary : colors.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>{({overview:'My Requests',leave:'Leave Request',correction:'Attendance Correction',appeal:'Attendance Appeal',overtime:'Overtime Request'})[activeTab] || 'My Requests'}</Text>
           <View style={{ width: 40 }} />
@@ -1320,15 +1322,14 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
         {activeTab !== 'overview' && <View style={{paddingHorizontal:layout.gutter,paddingVertical:6,backgroundColor:colors.surface,borderBottomWidth:1,borderBottomColor:colors.border}}><TouchableOpacity accessibilityRole="button" disabled={submittingLeave||submittingCorrection||submittingAppeal||submittingOvertime} onPress={()=>handleTabSwitch('overview')} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:colors.primary,fontSize:13,fontFamily:'Inter_18pt-Medium'}}>All requests</Text></TouchableOpacity></View>}
 
         <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {activeTab==='overview' && <View style={{gap:12}}>
-            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Overview</Text>
-            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:10,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:10,backgroundColor:colors.surface}}><Text style={{fontSize:20,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewLoading||overviewError?'—':overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
+          {activeTab==='overview' && <View style={{gap:14}}>
+            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>New request</Text>
+            <View style={{borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,borderRadius:14,overflow:'hidden'}}>{[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0,borderWidth:0,borderRadius:0,borderBottomWidth:1,borderBottomColor:colors.border,minHeight:54,paddingHorizontal:14}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text><Text style={{color:colors.primary,fontSize:16}}>›</Text></TouchableOpacity>)}</View>
+            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Request status</Text>
+            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:12,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:12,backgroundColor:overviewFilter===status?colors.selection:colors.surface}}><Text style={{fontSize:20,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewLoading||overviewError?'—':overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
             <TouchableOpacity style={styles.balancesButton} onPress={fetchLeaveBalances}><Text style={styles.balancesButtonText}>View Leave Balances</Text></TouchableOpacity>
-            <Text style={[styles.label,{marginTop:0}]}>New Request</Text>
-            <View style={{borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,borderRadius:8,overflow:'hidden'}}>{[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0,borderWidth:0,borderRadius:0,borderBottomWidth:1,borderBottomColor:colors.border}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text><Text style={{color:colors.primary,fontSize:16}}>›</Text></TouchableOpacity>)}</View>
-            <Text style={styles.label}>Request History</Text>
+            <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:8}}><Text style={[styles.label,{marginTop:0,marginBottom:0,fontSize:16}]}>Request history</Text><TouchableOpacity accessibilityRole="button" onPress={loadOverview} style={{minHeight:48,justifyContent:"center",paddingHorizontal:8}}><Text style={{color:colors.primary,fontSize:13,fontWeight:"600"}}>Refresh</Text></TouchableOpacity></View>
             <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all','Leave','Correction','Appeal','Overtime'].map(kind=><TouchableOpacity key={kind} onPress={()=>setOverviewType(kind)} style={[styles.typeChip,overviewType===kind&&styles.typeChipActive]}><Text style={[styles.typeChipText,overviewType===kind&&styles.typeChipTextActive]}>{kind==='all'?'All types':kind}</Text></TouchableOpacity>)}</View>
-            <TouchableOpacity style={styles.historyButton} onPress={loadOverview}><Text style={styles.historyButtonText}>Refresh</Text></TouchableOpacity>
             {overviewError ? <Text style={{color:colors.textSecondary}}>{overviewError}</Text>:null}
             {overviewLoading?<ActivityIndicator color={colors.primary}/>:overviewRows.filter(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType)).map(r=><TouchableOpacity key={r.key} style={[styles.reviewBox,{marginBottom:0}]} onPress={()=>navigation.navigate(r.screen,{targetId:String(r.id)})}><Text style={styles.reviewLabel}>{r.kind} Request · #{r.id}</Text><Text style={{fontSize:13,color:colors.textPrimary,textTransform:'capitalize'}}>{r.date||'Date unavailable'} · {r.status||'Status unavailable'}</Text><Text style={{fontSize:12,color:colors.primary,marginTop:6}}>View details</Text></TouchableOpacity>)}
             {!overviewLoading&&!overviewRows.some(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType))&&!overviewError&&<Text style={styles.emptyText}>No matching requests.</Text>}
@@ -1348,6 +1349,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <Text style={styles.balancesButtonText}>View Leave Balances & CTO</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Leave details</FormSectionHeading>
                   <View style={styles.rangeToggle}>
                     <TouchableOpacity style={[styles.rangeButton, !isRange && styles.rangeButtonActive]} onPress={() => setIsRange(false)}>
                       <Text style={[styles.rangeButtonText, !isRange && styles.rangeButtonTextActive]}>Single Day</Text>
@@ -1359,7 +1361,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>{isRange ? 'From Date' : 'Date'}</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => setShowLeaveCalendarFrom(true)}>
-                    <CalendarIcon size={20} color="#00897B" />
+                    <CalendarIcon size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{leaveDateFrom || 'Select date'}</Text>
                   </TouchableOpacity>
                   {renderCalendar(showLeaveCalendarFrom, setShowLeaveCalendarFrom, leaveDateFrom, setLeaveDateFrom, minDateForLeave, getPHDateOffsetIn(180))}
@@ -1368,7 +1370,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <>
                       <Text style={styles.label}>To Date</Text>
                       <TouchableOpacity style={styles.datePicker} onPress={() => setShowLeaveCalendarTo(true)}>
-                        <CalendarIcon size={20} color="#00897B" />
+                        <CalendarIcon size={20} color={colors.primary} />
                         <Text style={styles.dateText}>{leaveDateTo || 'Select date'}</Text>
                       </TouchableOpacity>
                       {renderCalendar(showLeaveCalendarTo, setShowLeaveCalendarTo, leaveDateTo, setLeaveDateTo, leaveDateFrom || minDateForLeave, getPHDateOffsetIn(180) )}
@@ -1379,7 +1381,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <Text style={[styles.label, { marginVertical: 0 }]}>Leave Type</Text>
                     <Text style={[
                       styles.balanceIndicatorText,
-                      { color: currentSelectedBalance > 0 ? '#00897B' : '#EF4444' }
+                      { color: currentSelectedBalance > 0 ? colors.primary : colors.danger }
                     ]}>
                       Available: {currentSelectedBalance.toFixed(2)} day(s) left
                     </Text>
@@ -1397,6 +1399,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     ))}
                   </View>
 
+                  <FormSectionHeading>Supporting information</FormSectionHeading>
                   <Text style={styles.label}>Reason (10–500 characters)</Text>
                   <TextInput
                     style={[styles.input, styles.textArea]}
@@ -1410,7 +1413,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Attachment (Required - PDF, DOC, JPG up to 5MB)</Text>
                   <TouchableOpacity style={styles.uploadBtn} onPress={() => pickDocument(setLeaveImage, leaveImage)}>
-                    <Upload size={18} color="#00897B" />
+                    <Upload size={18} color={colors.primary} />
                     <Text style={styles.uploadText}>{leaveImage ? (leaveImage.name || 'File Attached') : 'Upload Proof'}</Text>
                   </TouchableOpacity>
 
@@ -1430,8 +1433,8 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                   {leaveBreakdown.map((item, index) => (
                     <View key={item.date} style={styles.reviewBox}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
-                        <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary }}>{item.date}</Text>
-                        <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#059669' }}>
+                        <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.textPrimary : colors.textPrimary }}>{item.date}</Text>
+                        <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.success }}>
                           Approved Balance Deductible
                         </Text>
                       </View>
@@ -1473,7 +1476,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                     <View style={styles.reviewRow}>
                       <Text style={styles.reviewLabel}>Available Quota</Text>
-                      <Text style={[styles.reviewValue, { color: '#00897B' }]}>{currentSelectedBalance.toFixed(2)} days</Text>
+                      <Text style={[styles.reviewValue, { color: colors.primary }]}>{currentSelectedBalance.toFixed(2)} days</Text>
                     </View>
                     <View style={styles.reviewDivider} />
 
@@ -1493,8 +1496,8 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                       <Text style={[styles.reviewLabel, { marginBottom: 8 }]}>Requested Dates ({leaveBreakdown.length} day{leaveBreakdown.length > 1 ? 's' : ''}):</Text>
                       {leaveBreakdown.map((item) => (
                         <View key={item.date} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 }}>
-                          <Text style={{ fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: isLight ? '#334155' : colors.textPrimary }}>• {item.date} ({item.duration})</Text>
-                          <Text style={{ fontFamily: 'Inter_18pt-Bold', fontSize: 13, color: '#059669' }}>Quota Deductible</Text>
+                          <Text style={{ fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: isLight ? colors.border : colors.textPrimary }}>• {item.date} ({item.duration})</Text>
+                          <Text style={{ fontFamily: 'Inter_18pt-Bold', fontSize: 13, color: colors.success }}>Quota Deductible</Text>
                         </View>
                       ))}
                     </View>
@@ -1524,9 +1527,10 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <Text style={styles.historyButtonText}>View Appeal History</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Attendance details</FormSectionHeading>
                   <Text style={styles.label}>Date (last 30 days only)</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => setShowAppealCalendar(true)}>
-                    <CalendarIcon size={20} color="#00897B" />
+                    <CalendarIcon size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{appealDate || 'Select date'}</Text>
                   </TouchableOpacity>
                   {renderCalendar(showAppealCalendar, setShowAppealCalendar, appealDate, setAppealDate, thirtyDaysAgoStr, todayStr)}
@@ -1535,16 +1539,17 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Time In (optional)</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => { setTimePickerMode('appealIn'); setShowTimePicker(true); }}>
-                    <Clock size={20} color="#00897B" />
+                    <Clock size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{appealTimeIn ? formatTo12Hour(appealTimeIn) : 'Select time in'}</Text>
                   </TouchableOpacity>
 
                   <Text style={styles.label}>Time Out (optional)</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => { setTimePickerMode('appealOut'); setShowTimePicker(true); }}>
-                    <Clock size={20} color="#00897B" />
+                    <Clock size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{appealTimeOut ? formatTo12Hour(appealTimeOut) : 'Select time out'}</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Supporting information</FormSectionHeading>
                   <Text style={styles.label}>Reason (10–500 characters)</Text>
                   <TextInput
                     style={[styles.input, styles.textArea]}
@@ -1558,7 +1563,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Proof (Required - PDF, DOC, JPG up to 5MB)</Text>
                   <TouchableOpacity style={styles.uploadBtn} onPress={() => pickDocument(setAppealImage, appealImage)}>
-                    <Upload size={18} color="#00897B" />
+                    <Upload size={18} color={colors.primary} />
                     <Text style={styles.uploadText}>{appealImage ? (appealImage.name || 'File Attached') : 'Upload Proof'}</Text>
                   </TouchableOpacity>
 
@@ -1626,9 +1631,10 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <Text style={styles.historyButtonText}>View Correction History</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Attendance details</FormSectionHeading>
                   <Text style={styles.label}>Date (last 30 days only)</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => setShowCorrectionCalendar(true)}>
-                    <CalendarIcon size={20} color="#00897B" />
+                    <CalendarIcon size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{correctionDate || 'Select date'}</Text>
                   </TouchableOpacity>
                   {renderCalendar(showCorrectionCalendar, setShowCorrectionCalendar, correctionDate, setCorrectionDate, thirtyDaysAgoStr, todayStr)}
@@ -1652,10 +1658,10 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                   {scheduleForCorrection && (
                     <View style={{
                       padding: 10, marginBottom: 6, borderRadius: 10,
-                      backgroundColor: isLight ? '#F1F5F9' : colors.iconBg
+                      backgroundColor: isLight ? colors.secondarySurface : colors.iconBg
                     }}>
-                      <Text style={{ fontSize: 12, color: isLight ? '#475569' : colors.textSecondary, fontFamily: 'Inter_18pt-Medium' }}>
-                        Shift: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: '#00897B' }}>
+                      <Text style={{ fontSize: 12, color: isLight ? colors.textSecondary : colors.textSecondary, fontFamily: 'Inter_18pt-Medium' }}>
+                        Shift: <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.primary }}>
                           {formatTo12Hour(scheduleForCorrection.start_time)} – {formatTo12Hour(scheduleForCorrection.end_time)}
                         </Text>
                         {'  '}(pick a time inside this window)
@@ -1665,10 +1671,11 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Time</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => { setTimePickerMode('correctionTime'); setShowTimePicker(true); }}>
-                    <Clock size={20} color="#00897B" />
+                    <Clock size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{correctionTime ? formatTo12Hour(correctionTime) : 'Select time'}</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Supporting information</FormSectionHeading>
                   <Text style={styles.label}>Reason (5–500 characters)</Text>
                   <TextInput
                     style={[styles.input, styles.textArea]}
@@ -1682,7 +1689,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Attachment (Required - PDF, DOC, JPG up to 5MB)</Text>
                   <TouchableOpacity style={styles.uploadBtn} onPress={() => pickDocument(setCorrectionAttachment, correctionAttachment)}>
-                    <Upload size={18} color="#00897B" />
+                    <Upload size={18} color={colors.primary} />
                     <Text style={styles.uploadText}>{correctionAttachment ? (correctionAttachment.name || 'File Attached') : 'Upload Proof'}</Text>
                   </TouchableOpacity>
 
@@ -1752,12 +1759,13 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     <Text style={styles.historyButtonText}>View Overtime History</Text>
                   </TouchableOpacity>
 
+                  <FormSectionHeading>Overtime details</FormSectionHeading>
                   <Text style={styles.label}>Date</Text>
                   <Text style={{ color: colors.textSecondary, fontSize: 12, marginBottom: 8 }}>
                     Future scheduled dates are allowed. Your request stays Pending until the overtime period ends and HR verifies evidence.
                   </Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => setShowOvertimeCalendar(true)}>
-                    <CalendarIcon size={20} color="#00897B" />
+                    <CalendarIcon size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{overtimeDate || 'Select date'}</Text>
                   </TouchableOpacity>
                   {renderCalendar(
@@ -1797,16 +1805,16 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                    {/* Explicit shift selection for dates with multiple assignments. */}
                    {overtimeDate && (
-                     <View style={{ marginBottom: 16, padding: 12, backgroundColor: isLight ? '#F1F5F9' : colors.iconBg, borderRadius: 12 }}>
+                     <View style={{ marginBottom: 16, padding: 12, backgroundColor: isLight ? colors.secondarySurface : colors.iconBg, borderRadius: 12 }}>
                        {loadingSchedule ? (
                          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Checking your assigned shifts...</Text>
                        ) : overtimeShifts.length === 0 ? (
-                         <Text style={{ color: '#EF4444', fontSize: 12 }}>
+                         <Text style={{ color: colors.danger, fontSize: 12 }}>
                            {shiftErrors.overtime || 'No assigned shift found for this date. An assigned shift is required.'}
                          </Text>
                        ) : (
                          <>
-                           <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#334155' : colors.textPrimary, marginBottom: 8 }}>
+                           <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.border : colors.textPrimary, marginBottom: 8 }}>
                              {overtimeShifts.length > 1 ? 'Select Assigned Shift (Required)' : 'Assigned Shift'}
                            </Text>
                            {overtimeShifts.map((shift, index) => {
@@ -1818,10 +1826,10 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                                  accessibilityState={{ selected }}
                                  onPress={() => selectOvertimeShift(shift)}
                                  style={{ padding: 12, marginBottom: 7, borderRadius: 9, borderWidth: 1,
-                                   borderColor: selected ? '#00897B' : colors.border,
-                                   backgroundColor: selected ? (isLight ? '#E0F2F1' : colors.surface) : colors.surface }}
+                                   borderColor: selected ? colors.primary : colors.border,
+                                   backgroundColor: selected ? (isLight ? colors.selection : colors.surface) : colors.surface }}
                                >
-                                 <Text style={{ fontFamily: selected ? 'Inter_18pt-Bold' : 'Inter_18pt-Medium', color: isLight ? '#0F172A' : colors.textPrimary }}>
+                                 <Text style={{ fontFamily: selected ? 'Inter_18pt-Bold' : 'Inter_18pt-Medium', color: isLight ? colors.textPrimary : colors.textPrimary }}>
                                    {selected ? '◉' : '○'} Shift {index + 1}: {formatTo12Hour(shift.start_time)} – {formatTo12Hour(shift.end_time)}
                                  </Text>
                                  {!!shift.course && <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 3 }}>{shift.course}</Text>}
@@ -1829,7 +1837,7 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                              );
                            })}
                            {overtimeShifts.length > 1 && !scheduleForOTDate && (
-                             <Text style={{ color: '#B45309', fontSize: 12 }}>Choose the shift your requested overtime relates to.</Text>
+                             <Text style={{ color: colors.warning, fontSize: 12 }}>Choose the shift your requested overtime relates to.</Text>
                            )}
                          </>
                        )}
@@ -1838,32 +1846,33 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
                   <Text style={styles.label}>Start Time</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => { setTimePickerMode('overtimeStart'); setShowTimePicker(true); }}>
-                    <Clock size={20} color="#00897B" />
+                    <Clock size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{overtimeStart ? formatTo12Hour(overtimeStart) : 'Select start time'}</Text>
                   </TouchableOpacity>
 
                   <Text style={styles.label}>End Time</Text>
                   <TouchableOpacity style={styles.datePicker} onPress={() => { setTimePickerMode('overtimeEnd'); setShowTimePicker(true); }}>
-                    <Clock size={20} color="#00897B" />
+                    <Clock size={20} color={colors.primary} />
                     <Text style={styles.dateText}>{overtimeEnd ? formatTo12Hour(overtimeEnd) : 'Select end time'}</Text>
                   </TouchableOpacity>
 
                   {overtimeStart && overtimeEnd && toMinutes(overtimeStart) !== null && toMinutes(overtimeEnd) !== null && (
                     (() => {
                       const d = toMinutes(overtimeEnd) - toMinutes(overtimeStart);
-if (d <= 0) return <Text style={{ color: '#EF4444', fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>End time must be after start time.</Text>;
+if (d <= 0) return <Text style={{ color: colors.danger, fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>End time must be after start time.</Text>;
 if (overtimeType === 'Compensatory Time Off (CTO)' && d < 60) {
-  return <Text style={{ color: '#EF4444', fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>
+  return <Text style={{ color: colors.danger, fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>
     CTO requires at least 1 hour ({d} min selected).
   </Text>;
 }
-if (d < 30) return <Text style={{ color: '#EF4444', fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Minimum 30 minutes required ({d} min).</Text>;
-if (d > 720) return <Text style={{ color: '#EF4444', fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Maximum 12 hours per request.</Text>;
+if (d < 30) return <Text style={{ color: colors.danger, fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Minimum 30 minutes required ({d} min).</Text>;
+if (d > 720) return <Text style={{ color: colors.danger, fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Maximum 12 hours per request.</Text>;
 const h = Math.floor(d / 60), m = d % 60;
-return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Duration: {h}h {m}m</Text>;
+return <Text style={{ color: colors.success, fontFamily: 'Inter_18pt-Medium', fontSize: 12, marginBottom: 8 }}>Duration: {h}h {m}m</Text>;
                     })()
                   )}
 
+                  <FormSectionHeading>Supporting information</FormSectionHeading>
                   <Text style={styles.label}>Reason / Task (5–500 characters)</Text>
                   <TextInput
                     style={[styles.input, styles.textArea]}
@@ -1877,7 +1886,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
 
                   <Text style={styles.label}>Supporting Proof (Required - PDF, DOC, JPG up to 5MB)</Text>
                   <TouchableOpacity style={styles.uploadBtn} onPress={() => pickDocument(setOvertimeImage, overtimeImage)}>
-                    <Upload size={18} color="#00897B" />
+                    <Upload size={18} color={colors.primary} />
                     <Text style={styles.uploadText}>{overtimeImage ? (overtimeImage.name || 'File Attached') : 'Upload Proof'}</Text>
                   </TouchableOpacity>
 
@@ -1949,6 +1958,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
 
         {showTimePicker && (
           <DateTimePicker
+            themeVariant={isDark ? "dark" : "light"}
             value={tempDate}
             mode="time"
             is24Hour={false}
@@ -1967,7 +1977,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
                 <TouchableOpacity onPress={() => setShowBalancesModal(false)}><X size={22} color={colors.textSecondary} /></TouchableOpacity>
               </View>
               <ScrollView keyboardShouldPersistTaps="handled">{loadingBalances ? (
-                <ActivityIndicator size="small" color="#00897B" style={{ marginVertical: 20 }} />
+                <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 20 }} />
               ) : leaveBalances.length === 0 ? (
                 <Text style={styles.emptyText}>No balances found.</Text>
               ) : (
@@ -1979,7 +1989,7 @@ return <Text style={{ color: '#059669', fontFamily: 'Inter_18pt-Medium', fontSiz
                 ))
               )}
               </ScrollView><TouchableOpacity style={styles.closeBalancesBtn} onPress={() => setShowBalancesModal(false)}>
-                <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? '#0F172A' : colors.textPrimary }}>Close</Text>
+                <Text style={{ fontFamily: 'Inter_18pt-Bold', color: isLight ? colors.textPrimary : colors.textPrimary }}>Close</Text>
               </TouchableOpacity>
             </View>
           </View>

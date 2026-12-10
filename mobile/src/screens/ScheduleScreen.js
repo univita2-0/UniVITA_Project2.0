@@ -1,3 +1,4 @@
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { phDate } from './MobileLayout';
 // src/screens/ScheduleScreen.js
@@ -70,7 +71,7 @@ export default function ScheduleScreen() {
         if (!user.employee_id) throw new Error('Employee identifier is unavailable.');
         const token = await AsyncStorage.getItem('auth_token');
         if (!token) throw new Error('Please sign in to view your schedule.');
-        const response = await fetch(`${API_URL}/schedules/${encodeURIComponent(user.employee_id)}`, {
+        const response = await mobileFetch(`${API_URL}/schedules/${encodeURIComponent(user.employee_id)}`, {
           headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
         });
         if (!response.ok) throw new Error(`Schedule service returned HTTP ${response.status}`);
@@ -216,7 +217,7 @@ export default function ScheduleScreen() {
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
         <ScrollView
           contentContainerStyle={styles.scroll}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : "#FFFFFF"} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : "#FFFFFF"} />}
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
@@ -233,20 +234,20 @@ export default function ScheduleScreen() {
           {/* Week Navigator */}
           <View style={styles.weekNavigator}>
             <TouchableOpacity onPress={() => changeWeek(-7)} style={styles.navButton} activeOpacity={0.7}>
-              <ChevronLeft size={20} color={isLight ? "#0F172A" : colors.textPrimary} />
+              <ChevronLeft size={20} color={isLight ? colors.textPrimary : colors.textPrimary} />
             </TouchableOpacity>
             <View style={styles.weekRangeContainer}>
               <Text style={styles.weekRangeText}>{getWeekRange()}</Text>
             </View>
             <TouchableOpacity onPress={() => changeWeek(7)} style={styles.navButton} activeOpacity={0.7}>
-              <ChevronRight size={20} color={isLight ? "#0F172A" : colors.textPrimary} />
+              <ChevronRight size={20} color={isLight ? colors.textPrimary : colors.textPrimary} />
             </TouchableOpacity>
           </View>
 
           <TouchableOpacity onPress={() => { setCurrentDate(new Date(phDate()+"T12:00:00Z")); setSelectedDay(null); }} accessibilityRole="button" style={{ alignSelf: 'flex-end', marginBottom: 14, paddingVertical: 6, paddingHorizontal: 10 }}>
             <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.primary }}>Current week</Text>
           </TouchableOpacity>
-          <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{flexGrow:1,flexBasis:layout.narrow?56:Math.max(34,Math.floor((Math.min(layout.width,layout.maxContent)-2*layout.gutter-42)/8)),paddingHorizontal:6,minHeight:44,borderRadius:6,borderWidth:1,alignItems:'center',justifyContent:'center',backgroundColor:selectedDay===(i===0?null:i-1)?(isLight?'#E6F3F1':'#163C3B'):colors.surface,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</View>
+          <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{flexGrow:1,flexBasis:layout.narrow?56:Math.max(34,Math.floor((Math.min(layout.width,layout.maxContent)-2*layout.gutter-42)/8)),paddingHorizontal:6,minHeight:44,borderRadius:6,borderWidth:1,alignItems:'center',justifyContent:'center',backgroundColor:selectedDay===(i===0?null:i-1)?(isLight?colors.selection:colors.selection):colors.surface,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</View>
           {/* Daily Cards */}
           {weekDays.map((dayName, index) => {
             if (selectedDay!==null && index!==selectedDay) return null;
@@ -320,7 +321,7 @@ export default function ScheduleScreen() {
               <View style={styles.modalHeader}>
                 <Text style={styles.modalHeaderTitle}>{activeDayTitle}</Text>
                 <TouchableOpacity onPress={() => setModalVisible(false)} style={styles.modalCloseBtn}>
-                  <X size={20} color={isLight ? "#0F172A" : colors.textPrimary} />
+                  <X size={20} color={isLight ? colors.textPrimary : colors.textPrimary} />
                 </TouchableOpacity>
               </View>
 

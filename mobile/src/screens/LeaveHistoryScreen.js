@@ -1,3 +1,4 @@
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/LeaveHistoryScreen.js
 import React, { useState, useEffect, useContext, useMemo } from 'react';
@@ -84,10 +85,11 @@ const formatDateTime = (dateStr) => {
 
 const getStatusTheme = (status, isLight) => {
   const s = status?.toLowerCase();
-  if (s === 'approved') return { bg: isLight ? '#D1FAE5' : 'rgba(52, 211, 153, 0.15)', text: isLight ? '#059669' : '#34D399' };
-  if (s === 'rejected') return { bg: isLight ? '#FEE2E2' : 'rgba(248, 113, 113, 0.15)', text: isLight ? '#DC2626' : '#F87171' };
-  if (s === 'cancelled') return { bg: isLight ? '#F1F5F9' : 'rgba(148, 163, 184, 0.15)', text: isLight ? '#64748B' : '#94A3B8' };
-  return { bg: isLight ? '#FEF3C7' : 'rgba(251, 191, 36, 0.15)', text: isLight ? '#D97706' : '#FBBF24' };
+  const palette = isLight ? themeColors.light : themeColors.dark;
+  if (s === 'approved') return { bg: palette.successSurface, text: palette.success };
+  if (s === 'rejected') return { bg: palette.dangerSurface, text: palette.danger };
+  if (s === 'cancelled') return { bg: palette.secondarySurface, text: palette.textSecondary };
+  return { bg: palette.warningSurface, text: palette.warning };
 };
 
 const ITEMS_PER_PAGE = 10;
@@ -223,7 +225,7 @@ export default function LeaveHistoryScreen({ navigation }) {
       const idsToCancel = Array.isArray(selectedRequestId) ? selectedRequestId : [selectedRequestId];
 
       // 🚨 NEW: Single request to the batch-cancel endpoint
-      const res = await fetch(`${API_URL}/leave-requests/batch-cancel`, {
+      const res = await mobileFetch(`${API_URL}/leave-requests/batch-cancel`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -315,7 +317,7 @@ export default function LeaveHistoryScreen({ navigation }) {
 
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-            <ArrowLeft size={24} color={isLight ? '#0F172A' : colors.textPrimary} />
+            <ArrowLeft size={24} color={isLight ? colors.textPrimary : colors.textPrimary} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Leave History</Text>
           <View style={{ width: 40 }} />
@@ -332,14 +334,14 @@ export default function LeaveHistoryScreen({ navigation }) {
 
         <View style={styles.filterNavigator}>
           <TouchableOpacity onPress={() => changeMonth(-1)} style={styles.navButton} activeOpacity={0.7}>
-            <ChevronLeft size={20} color={isLight ? '#0F172A' : colors.textPrimary} />
+            <ChevronLeft size={20} color={isLight ? colors.textPrimary : colors.textPrimary} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.dateRangeContainer} onPress={() => setShowCalendarModal(true)} activeOpacity={0.7}>
             <CalendarIcon size={16} color={colors.primary} />
             <Text style={styles.dateRangeText}>{monthYearString}</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => changeMonth(1)} style={styles.navButton} activeOpacity={0.7}>
-            <ChevronRight size={20} color={isLight ? '#0F172A' : colors.textPrimary} />
+            <ChevronRight size={20} color={isLight ? colors.textPrimary : colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
@@ -351,7 +353,7 @@ export default function LeaveHistoryScreen({ navigation }) {
           data={paginatedHistory}
           keyExtractor={(item) => String(item.id || item.start_date || `row-${item.groupedIds?.[0] || ''}`)}
           contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? '#0F172A' : '#FFFFFF'} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : '#FFFFFF'} />}
           renderItem={({ item }) => {
             const statusTheme = getStatusTheme(item.status, isLight);
             const isRange = item.days > 1;
@@ -372,7 +374,7 @@ export default function LeaveHistoryScreen({ navigation }) {
                       <Text style={[styles.statusText, { color: statusTheme.text }]}>{item.status?.toUpperCase() || 'PENDING'}</Text>
                     </View>
                     <TouchableOpacity onPress={() => toggleExpand(item.id)} style={styles.eyeBtn}>
-                      {isExpanded ? <EyeOff size={20} color={colors.primary} /> : <Eye size={20} color={isLight ? '#94A3B8' : colors.textSecondary} />}
+                      {isExpanded ? <EyeOff size={20} color={colors.primary} /> : <Eye size={20} color={isLight ? colors.textSecondary : colors.textSecondary} />}
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -464,7 +466,7 @@ export default function LeaveHistoryScreen({ navigation }) {
               <View style={styles.modalHeaderRow}>
                 <Text style={styles.modalTitle}>Select Month</Text>
                 <TouchableOpacity onPress={() => setShowCalendarModal(false)}>
-                  <X size={22} color={isLight ? '#64748B' : colors.textSecondary} />
+                  <X size={22} color={isLight ? colors.textSecondary : colors.textSecondary} />
                 </TouchableOpacity>
               </View>
               <RNCalendar
@@ -481,12 +483,12 @@ export default function LeaveHistoryScreen({ navigation }) {
                   textDayFontFamily: 'Inter_18pt-Medium',
                   textMonthFontFamily: 'Inter_18pt-Bold',
                   textDayHeaderFontFamily: 'Inter_18pt-Bold',
-                  selectedDayBackgroundColor: colors.primary,
+                  selectedDayBackgroundColor: colors.buttonBg, selectedDayTextColor:colors.buttonText,
                   todayTextColor: colors.primary,
                   arrowColor: colors.primary,
                   monthTextColor: colors.textPrimary,
                   dayTextColor: colors.textPrimary,
-                  textSectionTitleColor: isLight ? '#64748B' : '#94A3B8',
+                  textSectionTitleColor: colors.textSecondary, textDisabledColor:colors.textSecondary,
                 }}
               />
             </View>
@@ -502,19 +504,19 @@ export default function LeaveHistoryScreen({ navigation }) {
           <View style={styles.modalOverlay}>
             <View style={styles.calendarModalContent}>
               <Text style={[styles.modalTitle, { marginBottom: 10 }]}>Cancel Request</Text>
-              <Text style={{ fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: isLight ? '#475569' : colors.textSecondary, marginBottom: 10 }}>
+              <Text style={{ fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: isLight ? colors.textSecondary : colors.textSecondary, marginBottom: 10 }}>
                 Cancellation reason (optional):
               </Text>
               <TextInput
                 style={{
                   fontFamily: 'Inter_18pt-Medium',
                   borderWidth: 1,
-                  borderColor: cancelError ? '#EF4444' : (isLight ? '#E2E8F0' : colors.border),
+                  borderColor: cancelError ? '#EF4444' : (isLight ? colors.border : colors.border),
                   borderRadius: 12,
                   padding: 12,
                   fontSize: 14,
-                  color: isLight ? '#0F172A' : colors.textPrimary,
-                  backgroundColor: isLight ? '#FFFFFF' : colors.surface,
+                  color: isLight ? colors.textPrimary : colors.textPrimary,
+                  backgroundColor: isLight ? colors.surface : colors.surface,
                   height: 100,
                   textAlignVertical: 'top',
                 }}

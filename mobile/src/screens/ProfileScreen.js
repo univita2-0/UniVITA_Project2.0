@@ -1,16 +1,18 @@
+import { AppearanceOptions } from './EnterpriseUI';
+import { unregisterMobilePush, registerMobilePush } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useMemo, useContext, useCallback, useRef } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, TouchableOpacity, 
-  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter, AppState 
+  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter, AppState, Linking 
 } from 'react-native';
 import { Image } from 'expo-image'; // 👈 Using expo-image for better rendering
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { 
   User, Shield, ChevronRight, LogOut, ArrowLeft, Sun, Moon, Lock, Check, X, 
-  Eye, EyeOff, Camera, FileText, CreditCard, Briefcase, MapPin, ShieldCheck, HelpCircle
+  Eye, EyeOff, Camera, FileText, CreditCard, Briefcase, MapPin, ShieldCheck, HelpCircle, Bell
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -83,7 +85,7 @@ const getPasswordExpiryInfo = (employee, now = Date.now()) => {
 };
 
 export default function ProfileScreen({ navigation }) {
-  const { isDark, toggleTheme } = useContext(ThemeContext);
+  const { isDark } = useContext(ThemeContext);
   const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
   const layout = useMobileLayout();
@@ -117,7 +119,8 @@ export default function ProfileScreen({ navigation }) {
       'Your temporary password period has ended. Sign in again to create your personal password.',
       [{ text: 'Sign In', onPress: async () => {
         try {
-          await AsyncStorage.multiRemove(['auth_token', 'user', 'employee_id', 'user_id', 'user_email', 'user_name', 'user_role']);
+          await unregisterMobilePush();
+                  await AsyncStorage.multiRemove(['auth_token', 'user', 'employee_id', 'user_id', 'user_email', 'user_name', 'user_role']);
           await AsyncStorage.setItem('@stay_logged_in', 'false');
           DeviceEventEmitter.emit('univita:logout');
         } catch {
@@ -384,7 +387,8 @@ export default function ProfileScreen({ navigation }) {
           {
             text: "Sign In",
             onPress: async () => {
-              await AsyncStorage.multiRemove([
+              await unregisterMobilePush();
+                  await AsyncStorage.multiRemove([
                 'auth_token', 'user', 'employee_id', 'user_id',
                 'user_email', 'user_name', 'user_role'
               ]);
@@ -411,12 +415,12 @@ export default function ProfileScreen({ navigation }) {
 
   const MenuItem = ({ icon: Icon, title, subtitle, onPress }) => (
     <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.iconBox}><Icon size={20} color={isLight ? "#334155" : colors.primary} /></View>
+      <View style={styles.iconBox}><Icon size={20} color={isLight ? colors.border : colors.primary} /></View>
       <View style={styles.menuTextContainer}>
         <Text style={styles.menuTitle}>{title}</Text>
         {subtitle ? <Text style={styles.menuSub}>{subtitle}</Text> : null}
       </View>
-      <ChevronRight size={18} color={isLight ? "#94A3B8" : colors.textSecondary} />
+      <ChevronRight size={18} color={isLight ? colors.textSecondary : colors.textSecondary} />
     </TouchableOpacity>
   );
 
@@ -428,9 +432,6 @@ export default function ProfileScreen({ navigation }) {
           
           <View style={styles.topBar}>
             <Text style={{color:colors.textPrimary,fontFamily:'Inter_18pt-Bold',fontSize:20}}>Profile</Text>
-            <TouchableOpacity onPress={toggleTheme} style={styles.themeToggle} activeOpacity={0.7}>
-              {isDark ? <Sun size={20} color={colors.textSecondary} /> : <Moon size={20} color={colors.textSecondary} />}
-            </TouchableOpacity>
           </View>
 
           <View style={styles.headerSection}>
@@ -476,7 +477,7 @@ export default function ProfileScreen({ navigation }) {
               (expiryInfo.disabled || expiryInfo.days === null || expiryInfo.days > 30) && styles.expiryBadgeNeutral,
               expiryInfo.days === 0 && styles.expiryBadgeCritical,
             ]}>
-              <ShieldCheck size={15} color={expiryInfo.days === 0 ? '#DC2626' : expiryInfo.days !== null && expiryInfo.days <= 30 ? '#B45309' : colors.textSecondary} />
+              <ShieldCheck size={15} color={expiryInfo.days === 0 ? colors.danger : expiryInfo.days !== null && expiryInfo.days <= 30 ? colors.warning : colors.textSecondary} />
               <Text style={[
                 styles.expiryText,
                 (expiryInfo.disabled || expiryInfo.days === null || expiryInfo.days > 30) && styles.expiryTextNeutral,
@@ -494,6 +495,11 @@ export default function ProfileScreen({ navigation }) {
           </View>
 
           <View style={styles.menuSection}>
+            <Text style={[styles.sectionHeader,{marginLeft:0,fontSize:15}]}>Appearance</Text>
+            <AppearanceOptions />
+          </View>
+
+          <View style={styles.menuSection}>
             <Text style={styles.sectionHeader}>Account</Text>
             <View style={styles.menuCard}>
               <MenuItem icon={FileText} title="Employee information" onPress={() => setShowDetailsModal(true)} />
@@ -501,6 +507,14 @@ export default function ProfileScreen({ navigation }) {
               <MenuItem icon={User} title="Edit profile" onPress={() => { setEditName(userData.name); setEditEmail(userData.email); setShowEditModal(true); }} />
               <View style={styles.divider} />
               <MenuItem icon={Shield} title="Change password" onPress={() => { if (passwordChangeRequired) { handlePasswordChangeRequired(); return; } setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowCurrent(false); setShowNew(false); setShowConfirm(false); setShowPasswordModal(true); }} />
+              <View style={styles.divider} />
+              <MenuItem icon={Bell} title="Push notifications" onPress={async () => {
+                try {
+                  const token = await AsyncStorage.getItem('auth_token');
+                  if (await registerMobilePush(token, true)) Alert.alert('Notifications', 'Push notifications are enabled.');
+                  else Alert.alert('Notifications disabled', 'Allow notifications in device settings to receive updates when UniVITA is closed.', [{text:'Cancel',style:'cancel'},{text:'Open settings',onPress:()=>Linking.openSettings().catch(()=>{})}]);
+                } catch (_) { Alert.alert('Notifications', 'Unable to register notifications. Check your connection and try again.'); }
+              }} />
               <View style={styles.divider} />
               <MenuItem icon={HelpCircle} title="Help & terms" onPress={() => navigation.navigate('HelpAndTerms')} />
             </View>
@@ -513,6 +527,7 @@ export default function ProfileScreen({ navigation }) {
               {
                 text: "Logout",
                 onPress: async () => {
+                  await unregisterMobilePush();
                   await AsyncStorage.multiRemove([
                     'auth_token', 'user', 'employee_id', 'user_id',
                     'user_email', 'user_name', 'user_role'
@@ -535,14 +550,14 @@ export default function ProfileScreen({ navigation }) {
           <SafeAreaView style={styles.detailModalSafeArea} edges={['top', 'bottom']}>
             <View style={styles.detailModalHeader}>
               <TouchableOpacity onPress={() => setShowDetailsModal(false)} style={styles.detailBackBtn}>
-                <ArrowLeft size={22} color={isLight ? "#0F172A" : colors.textPrimary} />
+                <ArrowLeft size={22} color={isLight ? colors.textPrimary : colors.textPrimary} />
               </TouchableOpacity>
               <Text style={styles.detailModalTitle}>Employment Record</Text>
               <View style={{ width: 40 }} />
             </View>
             <ScrollView contentContainerStyle={styles.detailModalBody} showsVerticalScrollIndicator={false}>
               <View style={styles.verifiedNoticeBanner}>
-                <ShieldCheck size={20} color="#059669" />
+                <ShieldCheck size={20} color={colors.success} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.verifiedNoticeTitle}>Official HR Personnel Record</Text>
                   <Text style={styles.verifiedNoticeSub}>These verified credentials cannot be edited directly. To request corrections, please contact HR Administration.</Text>
@@ -550,7 +565,7 @@ export default function ProfileScreen({ navigation }) {
               </View>
               <View style={styles.detailsGroupCard}>
                 <View style={styles.groupHeaderRow}>
-                  <Briefcase size={16} color="#00897B" />
+                  <Briefcase size={16} color={colors.primary} />
                   <Text style={styles.groupHeaderTitle}>Employment Information</Text>
                 </View>
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Employee ID</Text><Text style={styles.infoValueBold}>{fullDetails.employee_id}</Text></View><View style={styles.infoDivider} />
@@ -559,14 +574,14 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Date of Joining</Text><Text style={styles.infoValue}>{fullDetails.date_of_joining}</Text></View>
               </View>
               <View style={styles.detailsGroupCard}>
-                <View style={styles.groupHeaderRow}><CreditCard size={16} color="#00897B" /><Text style={styles.groupHeaderTitle}>Government Statutory IDs (Philippines)</Text></View>
+                <View style={styles.groupHeaderRow}><CreditCard size={16} color={colors.primary} /><Text style={styles.groupHeaderTitle}>Government Statutory IDs (Philippines)</Text></View>
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Social Security System (SSS)</Text><Text style={styles.infoValueMono}>{fullDetails.sss_number}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Pag-IBIG / HDMF MID</Text><Text style={styles.infoValueMono}>{fullDetails.pagibig_number}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>PhilHealth PIN</Text><Text style={styles.infoValueMono}>{fullDetails.philhealth_number}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Tax Identification No. (TIN)</Text><Text style={styles.infoValueMono}>{fullDetails.tin_number}</Text></View>
               </View>
               <View style={styles.detailsGroupCard}>
-                <View style={styles.groupHeaderRow}><User size={16} color="#00897B" /><Text style={styles.groupHeaderTitle}>Personal & Emergency Details</Text></View>
+                <View style={styles.groupHeaderRow}><User size={16} color={colors.primary} /><Text style={styles.groupHeaderTitle}>Personal & Emergency Details</Text></View>
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Full Name</Text><Text style={styles.infoValue}>{fullDetails.full_name}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Date of Birth</Text><Text style={styles.infoValue}>{fullDetails.date_of_birth}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Gender</Text><Text style={styles.infoValue}>{fullDetails.gender}</Text></View><View style={styles.infoDivider} />
@@ -575,7 +590,7 @@ export default function ProfileScreen({ navigation }) {
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Emergency Contact Phone</Text><Text style={styles.infoValue}>{fullDetails.emergency_contact_phone}</Text></View>
               </View>
               <View style={styles.detailsGroupCard}>
-                <View style={styles.groupHeaderRow}><MapPin size={16} color="#00897B" /><Text style={styles.groupHeaderTitle}>Registered Address</Text></View>
+                <View style={styles.groupHeaderRow}><MapPin size={16} color={colors.primary} /><Text style={styles.groupHeaderTitle}>Registered Address</Text></View>
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Street Address</Text><Text style={styles.infoValue}>{fullDetails.street}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>City / Province</Text><Text style={styles.infoValue}>{fullDetails.city && fullDetails.state ? `${fullDetails.city}, ${fullDetails.state}` : fullDetails.city}</Text></View><View style={styles.infoDivider} />
                 <View style={styles.infoRow}><Text style={styles.infoLabel}>Postal Code / Country</Text><Text style={styles.infoValue}>{fullDetails.postal_code ? `${fullDetails.postal_code}, ` : ''}{fullDetails.country}</Text></View>
@@ -592,16 +607,16 @@ export default function ProfileScreen({ navigation }) {
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex:1,width:'100%',alignItems:'center',justifyContent:'center' }}>
               <View style={[styles.modalContent,{maxHeight:'94%'}]}>
                 <View style={styles.modalHeaderRow}>
-                  <TouchableOpacity onPress={() => setShowEditModal(false)}><ArrowLeft size={24} color={isLight ? "#0F172A" : colors.textPrimary} /></TouchableOpacity>
+                  <TouchableOpacity onPress={() => setShowEditModal(false)}><ArrowLeft size={24} color={isLight ? colors.textPrimary : colors.textPrimary} /></TouchableOpacity>
                   <Text style={styles.modalTitle}>Edit Profile</Text>
                   <View style={{ width: 24 }} />
                 </View>
                 <ScrollView style={{flexGrow:0,flexShrink:1}} contentContainerStyle={{paddingBottom:4}} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
                   <Text style={styles.inputLabel}>Full Name</Text>
-                  <TextInput style={styles.inputField} value={editName} onChangeText={setEditName} placeholder="Enter your full name" placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary} />
+                  <TextInput style={styles.inputField} value={editName} onChangeText={setEditName} placeholder="Enter your full name" placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary} />
                   {editName.length > 0 && !validProfileName && <Text style={styles.fieldError}>Name must be 2–150 characters.</Text>}
                   <Text style={styles.inputLabel}>Email Address</Text>
-                  <TextInput style={styles.inputField} value={editEmail} onChangeText={setEditEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Enter your email" placeholderTextColor={isLight ? "#94A3B8" : colors.textSecondary} />
+                  <TextInput style={styles.inputField} value={editEmail} onChangeText={setEditEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Enter your email" placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary} />
                   {editEmail.length > 0 && !validProfileEmail && <Text style={styles.fieldError}>Enter a valid email address.</Text>}
                   <View style={styles.modalActions}>
                     <TouchableOpacity style={styles.modalBtnOutline} onPress={() => setShowEditModal(false)}>
@@ -650,11 +665,11 @@ export default function ProfileScreen({ navigation }) {
                   </View>
                 </View>
                 <View style={styles.secChecklistCard}>
-                  <View style={styles.secCheckRow}>{hasLength ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLength && styles.secCheckPassed]}>At least 8 characters</Text></View>
-                  <View style={styles.secCheckRow}>{hasUppercase ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasUppercase && styles.secCheckPassed]}>At least one uppercase letter</Text></View>
-                  <View style={styles.secCheckRow}>{hasLowercase ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLowercase && styles.secCheckPassed]}>At least one lowercase letter</Text></View>
-                  <View style={styles.secCheckRow}>{hasNumber ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasNumber && styles.secCheckPassed]}>At least one number</Text></View>
-                  <View style={styles.secCheckRow}>{hasSpecial ? <Check size={16} color="#059669" /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasSpecial && styles.secCheckPassed]}>At least one special character</Text></View>
+                  <View style={styles.secCheckRow}>{hasLength ? <Check size={16} color={colors.success} /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLength && styles.secCheckPassed]}>At least 8 characters</Text></View>
+                  <View style={styles.secCheckRow}>{hasUppercase ? <Check size={16} color={colors.success} /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasUppercase && styles.secCheckPassed]}>At least one uppercase letter</Text></View>
+                  <View style={styles.secCheckRow}>{hasLowercase ? <Check size={16} color={colors.success} /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasLowercase && styles.secCheckPassed]}>At least one lowercase letter</Text></View>
+                  <View style={styles.secCheckRow}>{hasNumber ? <Check size={16} color={colors.success} /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasNumber && styles.secCheckPassed]}>At least one number</Text></View>
+                  <View style={styles.secCheckRow}>{hasSpecial ? <Check size={16} color={colors.success} /> : <X size={16} color={colors.textSecondary} />}<Text style={[styles.secCheckText, hasSpecial && styles.secCheckPassed]}>At least one special character</Text></View>
                 </View>
                 <View style={styles.secInputGroup}>
                   <Text style={styles.inputLabel}>Confirm new password</Text>

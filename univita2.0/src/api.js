@@ -635,3 +635,9 @@ export const markC14WebNotificationRead = async id => {
   });
   return response.data;
 };
+
+// Device recovery: admin-only endpoints, authenticated using existing session.
+const deviceAdminHeaders = () => ({headers:{Authorization:`Bearer ${localStorage.getItem('auth_token') || ''}`}});
+export const fetchDeviceRequestSummary = async (signal) => (await axios.get(`${API_BASE}/admin/mobile-device-requests/summary`, {...deviceAdminHeaders(),signal})).data;
+export const fetchDeviceRequests = async (status, page, signal, query = '') => (await axios.get(`${API_BASE}/admin/mobile-device-requests`, {...deviceAdminHeaders(),params:{status,page,q:query},signal})).data;
+export const reviewDeviceRequest = async (id, payload) => (await axios.post(`${API_BASE}/admin/mobile-device-requests/${encodeURIComponent(id)}/review`,payload,{...deviceAdminHeaders(),timeout:45000})).data;

@@ -1,3 +1,4 @@
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/AlertsScreen.js
 import React, { useState, useEffect, useContext, useMemo, useCallback } from 'react';
@@ -56,7 +57,7 @@ export default function AlertsScreen({ navigation }) {
       const url = `${API_URL}/emergency-alerts/active?userId=${userId}`;
       
       // 2. ATTACH THE TOKEN
-      const res = await fetch(url, {
+      const res = await mobileFetch(url, {
         headers: {
           'Authorization': `Bearer ${token}`, // This fixes the 401 error!
           'Content-Type': 'application/json'
@@ -90,7 +91,7 @@ export default function AlertsScreen({ navigation }) {
     try {
       const token = await AsyncStorage.getItem('auth_token');
       
-      const res = await fetch(`${API_URL}/emergency-alerts/${alertId}/read`, {
+      const res = await mobileFetch(`${API_URL}/emergency-alerts/${alertId}/read`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -118,7 +119,7 @@ export default function AlertsScreen({ navigation }) {
       
       await Promise.all(
         unreadAlerts.map(a =>
-          fetch(`${API_URL}/emergency-alerts/${a.id}/read`, {
+          mobileFetch(`${API_URL}/emergency-alerts/${a.id}/read`, {
             method: 'POST',
             headers: { 
               'Content-Type': 'application/json',
@@ -141,9 +142,9 @@ export default function AlertsScreen({ navigation }) {
 
   const getSeverityAccent = (severity) => {
     switch (severity) {
-      case 'critical': return '#DC2626';
-      case 'warning': return '#D97706';
-      default: return '#0D9488';
+      case 'critical': return colors.danger;
+      case 'warning': return colors.warning;
+      default: return colors.primary;
     }
   };
 
@@ -168,7 +169,7 @@ export default function AlertsScreen({ navigation }) {
               {unreadCount} unread broadcast{unreadCount > 1 ? 's' : ''} requiring attention
             </Text>
             <TouchableOpacity style={styles.markAllBtn} onPress={markAllAsRead} activeOpacity={0.8}>
-              <CheckCheck size={14} color="#0D9488" />
+              <CheckCheck size={14} color={colors.primary} />
               <Text style={styles.markAllText}>Mark all read</Text>
             </TouchableOpacity>
           </View>
@@ -182,9 +183,9 @@ export default function AlertsScreen({ navigation }) {
           ListHeaderComponent={
             error ? (
               <View style={styles.errorCard}>
-                <Text style={styles.errorText}>⚠️ {error}</Text>
+                <Text style={styles.errorText}>{error}</Text>
                 <TouchableOpacity style={styles.retryBtn} onPress={fetchAlerts} activeOpacity={0.8}>
-                  <RefreshCw size={16} color="#0D9488" />
+                  <RefreshCw size={16} color={colors.primary} />
                   <Text style={styles.retryText}>Retry Connection</Text>
                 </TouchableOpacity>
               </View>
@@ -193,7 +194,7 @@ export default function AlertsScreen({ navigation }) {
           ListEmptyComponent={
             !error && (
               <View style={styles.emptyContainer}>
-                <ShieldAlert size={48} color={isLight ? "#CBD5E1" : colors.border} />
+                <ShieldAlert size={48} color={isLight ? colors.border : colors.border} />
                 <Text style={styles.emptyText}>No emergency broadcasts</Text>
                 <Text style={styles.emptySubtext}>You are fully up to date with institutional announcements.</Text>
               </View>
@@ -227,7 +228,7 @@ export default function AlertsScreen({ navigation }) {
                 <Text style={styles.alertMessage}>{item.message}</Text>
                 
                 <View style={styles.alertFooter}>
-                  <Clock size={12} color={isLight ? "#94A3B8" : colors.textSecondary} />
+                  <Clock size={12} color={isLight ? colors.textSecondary : colors.textSecondary} />
                   <Text style={styles.alertDate}>{new Date(item.sent_at).toLocaleString()}</Text>
                 </View>
               </TouchableOpacity>

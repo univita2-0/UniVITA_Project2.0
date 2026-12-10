@@ -150,7 +150,7 @@ export default function HelpAndTermsScreen() {
           style={[styles.tabButton, activeTab === 'help' && styles.tabButtonActive]}
           onPress={() => setActiveTab('help')}
         >
-          <HelpCircle size={18} color={activeTab === 'help' ? '#0D9488' : colors.textSecondary} />
+          <HelpCircle size={18} color={activeTab === 'help' ? colors.primary : colors.textSecondary} />
           <Text style={[styles.tabText, activeTab === 'help' && styles.tabTextActive]}>Help Center</Text>
         </TouchableOpacity>
         
@@ -158,7 +158,7 @@ export default function HelpAndTermsScreen() {
           style={[styles.tabButton, activeTab === 'terms' && styles.tabButtonActive]}
           onPress={() => setActiveTab('terms')}
         >
-          <FileText size={18} color={activeTab === 'terms' ? '#0D9488' : colors.textSecondary} />
+          <FileText size={18} color={activeTab === 'terms' ? colors.primary : colors.textSecondary} />
           <Text style={[styles.tabText, activeTab === 'terms' && styles.tabTextActive]}>Terms & Privacy</Text>
         </TouchableOpacity>
       </View>
@@ -183,7 +183,7 @@ export default function HelpAndTermsScreen() {
                       >
                         <Text style={styles.faqQuestion}>{item.question}</Text>
                         {isExpanded ? 
-                          <ChevronUp size={20} color="#0D9488" /> : 
+                          <ChevronUp size={20} color={colors.primary} /> : 
                           <ChevronDown size={20} color={colors.textSecondary} />
                         }
                       </TouchableOpacity>
@@ -201,7 +201,7 @@ export default function HelpAndTermsScreen() {
                           
                           {item.note && (
                             <View style={styles.noteBox}>
-                              <Info size={16} color="#FBBF24" style={{ marginTop: 2 }} />
+                              <Info size={16} color={colors.warning} style={{ marginTop: 2 }} />
                               <Text style={styles.noteText}>{item.note}</Text>
                             </View>
                           )}

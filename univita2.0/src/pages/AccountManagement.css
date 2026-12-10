@@ -715,3 +715,13 @@
 .ac4-confirm-caution { border-color: #fde68a; background: #fffbeb; color: #92400e; }
 .ac4-dialog footer .ac4-confirm-danger { border-color: #b91c1c; background: #b91c1c; }
 .ac4-dialog footer .ac4-confirm-danger:hover:not(:disabled) { background: #991b1b; border-color: #991b1b; }
+
+/* Device recovery: same compact account workspace. */
+.ac4-device-table td {overflow-wrap:anywhere;}
+.ac4-device-table .ac4-pill {text-transform:capitalize;}
+.ac4-device-explanation {padding:10px 12px;border:1px solid #e2e8f0;border-radius:5px;background:#f8fafc;overflow-wrap:anywhere;}
+.ac4-device-explanation p {margin:5px 0 0;white-space:pre-wrap;font-size:12px;}
+.ac4-device-check {display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.5;}
+.ac4-device-check input {accent-color:#0f766e;flex:none;margin-top:3px;}
+.ac4-field textarea {width:100%;border:1px solid #cbd5e1;border-radius:5px;padding:9px 11px;resize:vertical;font:inherit;color:#334155;min-height:72px;}
+.ac4-dialog footer {flex-wrap:wrap;}

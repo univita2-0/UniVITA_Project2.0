@@ -787,6 +787,136 @@ const transporter = nodemailer.createTransport({
 // AUTHENTICATION MIDDLEWARE
 // --------------------------------------------------
 
+
+const UV_MOBILE_DEVICE_ENFORCE =
+  process.env.UV_MOBILE_DEVICE_ENFORCE === '1';
+
+const UV_MOBILE_OUTBOX =
+  process.env.UV_MOBILE_OUTBOX === '1';
+
+
+function uvDeviceHash(key) {
+  return typeof key === 'string' &&
+    /^[a-f0-9]{64}$/.test(key)
+    ? crypto.createHash('sha256')
+        .update(key)
+        .digest('hex')
+    : null;
+}
+
+
+function uvMobileSessionAllowed(session, account, key) {
+  // Preserve existing web access.
+  if (session.role !== 'instructor') {
+    return true;
+  }
+
+  // Temporary compatibility during controlled rollout.
+  if (
+    !account.mobile_binding_id &&
+    !account.mobile_device_hash
+  ) {
+    return (
+      !UV_MOBILE_DEVICE_ENFORCE &&
+      !session.mobile_binding
+    );
+  }
+
+  const hash = uvDeviceHash(key);
+
+  return Boolean(
+    hash &&
+    account.mobile_device_hash &&
+    hash === account.mobile_device_hash &&
+    session.mobile_binding &&
+    session.mobile_binding === account.mobile_binding_id
+  );
+}
+
+
+async function uvBindMobile(userId, key) {
+  const hash = uvDeviceHash(key);
+
+  if (hash) {
+    await db.promise().query(
+      `UPDATE users
+       SET mobile_device_hash = ?,
+           mobile_binding_id = ?,
+           mobile_bound_at = UTC_TIMESTAMP(),
+           expo_push_token = NULL
+       WHERE id = ?
+         AND role = 'instructor'
+         AND status = 'active'
+         AND employment_status = 'active'
+         AND mobile_device_hash IS NULL
+         AND mobile_binding_id IS NULL`,
+      [
+        hash,
+        crypto.randomBytes(16).toString('hex'),
+        userId
+      ]
+    );
+  }
+
+  const [[row]] = await db.promise().query(
+    `SELECT mobile_device_hash, mobile_binding_id
+     FROM users
+     WHERE id = ?
+       AND role = 'instructor'
+       AND status = 'active'
+       AND employment_status = 'active'
+     LIMIT 1`,
+    [userId]
+  );
+
+  if (!row) {
+    return {
+      ok: false,
+      code: 'ACCOUNT_UNAVAILABLE',
+      message: 'Account unavailable.'
+    };
+  }
+
+  if (
+    !hash &&
+    !UV_MOBILE_DEVICE_ENFORCE &&
+    !row.mobile_binding_id &&
+    !row.mobile_device_hash
+  ) {
+    return {
+      ok: true,
+      binding: null
+    };
+  }
+
+  if (!hash) {
+    return {
+      ok: false,
+      code: 'MOBILE_DEVICE_REQUIRED',
+      message: 'Update UniVITA and sign in again.'
+    };
+  }
+
+  if (
+  row.mobile_device_hash !== hash ||
+  !row.mobile_binding_id
+) {
+  return {
+    ok: false,
+    code: 'MOBILE_DEVICE_BOUND',
+    binding: row.mobile_binding_id,
+    message:
+      'This account is registered to another device. ' +
+      'Contact the System Administrator.'
+  };
+}
+
+  return {
+    ok: true,
+    binding: row.mobile_binding_id
+  };
+}
+
 function authenticateToken(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
@@ -817,6 +947,8 @@ function authenticateToken(req, res, next) {
      employment_status,
      must_change_password,
 password_last_changed,
+mobile_device_hash,
+mobile_binding_id,
 DATE_FORMAT(password_last_changed, '%Y-%m-%d')
   AS temporary_password_issued_date
 FROM users
@@ -842,8 +974,23 @@ if (isTemporaryPasswordDue(account)) {
   });
 }
 
-      req.user = session;
-      return next();
+     if (
+  !uvMobileSessionAllowed(
+    session,
+    account,
+    req.get('X-UniVITA-Device')
+  )
+) {
+  return res.status(401).json({
+    success: false,
+    code: 'MOBILE_DEVICE_REVOKED',
+    message:
+      'Device registration changed. Sign in again.'
+  });
+}
+
+req.user = session;
+return next();
     } catch (databaseError) {
       console.error('Session validation database error:', databaseError);
       return res.status(503).json({ success: false, message: 'Unable to verify your session at this time.' });
@@ -980,8 +1127,13 @@ function logAction(userId, action, targetType, targetId, req, oldValue = null, n
     action, 
     targetType, 
     targetId, 
-    oldValue ? JSON.stringify(oldValue) : null, 
-    newValue ? JSON.stringify(newValue) : null, 
+    oldValue
+  ? JSON.stringify(uvAuditRedact(oldValue))
+  : null,
+
+newValue
+  ? JSON.stringify(uvAuditRedact(newValue))
+  : null,
     ip, 
     userAgent,
     phNow
@@ -1436,10 +1588,13 @@ app.post(
         DATE_FORMAT(password_last_changed, '%Y-%m-%d')
           AS temporary_password_issued_date
  FROM users
- WHERE id = ? AND email = ? AND status = 'active'
- LIMIT 1`,
+ WHERE id = ?
+  AND email = ?
+  AND status = 'active'
+  AND employment_status = 'active'
+LIMIT 1`,
       [req.pendingLogin.id, email],
-      (err, results) => {
+      async (err, results) => {
         if (err) {
           console.error('OTP account lookup failed:', err.message);
 
@@ -1469,6 +1624,23 @@ app.post(
             message: 'This account does not have access.'
           });
         }
+
+        if (
+  req.pendingLogin.passwordVersion !==
+    uvResetVersion(user.password) ||
+
+  (
+    req.pendingLogin.client === 'mobile' &&
+    req.pendingLogin.device !==
+      uvDeviceHash(req.get('X-UniVITA-Device'))
+  )
+) {
+  return res.status(403).json({
+    success: false,
+    message:
+      'Login verification changed. Please sign in again.'
+  });
+}
 
         const verification = checkOtpChallenge(
           email,
@@ -1518,16 +1690,60 @@ return res.json({
 
 }
 
+let mobileBinding = null;
+
+if (user.role === 'instructor') {
+  try {
+    const result = await uvBindMobile(
+      user.id,
+      req.get('X-UniVITA-Device')
+    );
+
+    if (!result.ok) {
+  return res.status(403).json({
+    success: false,
+    code: result.code,
+    message: result.message,
+
+    ...(result.code === 'MOBILE_DEVICE_BOUND'
+      ? await uvResetOffer(
+          user,
+          req.get('X-UniVITA-Device'),
+          result.binding
+        )
+      : {})
+  });
+}
+
+    mobileBinding = result.binding;
+
+  } catch (error) {
+    console.error(
+      'Device registration failed:',
+      error.message
+    );
+
+    return res.status(503).json({
+      success: false,
+      message: 'Unable to register device.'
+    });
+  }
+}
+
         const token = jwt.sign(
-          {
-            id: user.id,
-            email: user.email,
-            role: user.role,
-            purpose: 'session'
-          },
-          JWT_SECRET,
-          { expiresIn: '30d' }
-        );
+  {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    purpose: 'session',
+
+    ...(mobileBinding
+      ? { mobile_binding: mobileBinding }
+      : {})
+  },
+  JWT_SECRET,
+  { expiresIn: '30d' }
+);
 
         return res.json({
           success: true,
@@ -1973,8 +2189,18 @@ const verifyAccountPassword = async (user, candidate) => {
     // Concurrent migration: accept only if the stored bcrypt hash matches.
     const [rows] = await db.promise().query('SELECT password FROM users WHERE id = ? LIMIT 1', [user.id]);
     if (!rows.length || !/^\$2[aby]\$\d{2}\$/.test(rows[0].password || '')) return false;
-    return bcrypt.compare(candidate, rows[0].password);
+    const valid = await bcrypt.compare(
+  candidate,
+  rows[0].password
+);
+
+if (valid) {
+  user.password = rows[0].password;
+}
+
+return valid;
   }
+  user.password = hashed;
   console.warn('Migrated legacy password to bcrypt for user ID:', user.id);
   return true;
 };
@@ -2093,7 +2319,14 @@ const tempToken = jwt.sign(
     id: user.id,
     email: user.email,
     purpose: 'otp-pending',
-    client: isMobile ? 'mobile' : 'web'
+    client: isMobile ? 'mobile' : 'web',
+
+    passwordVersion:
+      uvResetVersion(user.password),
+
+    device: isMobile
+      ? uvDeviceHash(req.get('X-UniVITA-Device'))
+      : null
   },
   JWT_SECRET,
   { expiresIn: '5m' }
@@ -7118,9 +7351,19 @@ app.get('/api/accounts', authenticateToken, requireAction('accounts:view'), asyn
     employment_status,
     account_expiration_date,
     password_last_changed,
-    must_change_password
- FROM users
- ORDER BY full_name ASC`);
+must_change_password,
+
+CASE
+    WHEN role = 'instructor'
+    THEN (
+        mobile_binding_id IS NOT NULL
+        AND mobile_device_hash IS NOT NULL
+    )
+    ELSE NULL
+END AS mobile_registered
+
+FROM users
+ORDER BY full_name ASC`);
     res.json(rows);
   } catch(err) {
     console.error('Account directory:',err);
@@ -8286,10 +8529,23 @@ async function c14Insert(userId, eventKey, type, title, message, targetType = nu
     [userId, eventKey, type, title, message, targetType, targetId]
   );
   // Push is best-effort; durable inbox delivery does NOT depend on Expo.
-  if (write.affectedRows === 1 && pushNow) {
+ if (write.affectedRows === 1 && pushNow) {
     try {
       const [[recipient]] = await db.promise().query(
-        `SELECT expo_push_token FROM users WHERE id = ? AND status = 'active' LIMIT 1`, [userId]);
+  `SELECT expo_push_token, role
+   FROM users
+   WHERE id = ?
+     AND status = 'active'
+   LIMIT 1`,
+  [userId]
+);
+
+if (
+  UV_MOBILE_OUTBOX &&
+  recipient?.role === 'instructor'
+) {
+  return;
+}
       if (recipient?.expo_push_token && Expo.isExpoPushToken(recipient.expo_push_token)) {
         await expo.sendPushNotificationsAsync([{
           to: recipient.expo_push_token, sound: 'default', title, body: message,
@@ -12683,17 +12939,24 @@ if (
       await db.promise().query('INSERT INTO alert_receipts (alert_id, user_id) VALUES ?', [receipts]);
 
       const messages = [];
-      for (const user of users) {
-        if (user.expo_push_token && Expo.isExpoPushToken(user.expo_push_token)) {
-          messages.push({
-            to: user.expo_push_token,
-            sound: 'default',
-            title: cleanTitle,
-            body: cleanMessage,
-            data: { alertId, severity },
-          });
-        }
-      }
+
+for (const user of users) {
+
+  // Prevent duplicate instructor push notifications.
+  if (UV_MOBILE_OUTBOX && user.role === 'instructor') {
+    continue;
+  }
+
+  if (user.expo_push_token && Expo.isExpoPushToken(user.expo_push_token)) {
+    messages.push({
+      to: user.expo_push_token,
+      sound: 'default',
+      title: cleanTitle,
+      body: cleanMessage,
+      data: { alertId, severity },
+    });
+  }
+}
       for (const chunk of expo.chunkPushNotifications(messages)) {
         try { await expo.sendPushNotificationsAsync(chunk); }
         catch (error) { console.error("Error sending push chunk:", error); }
@@ -12709,22 +12972,1100 @@ if (
   }
 });
 
-app.put('/api/users/save-push-token', authenticateToken, async (req, res) => {
-  const { token } = req.body;
-  const userId = req.user.id;
-  
-  if (!token || !token.trim()) {
-    return res.status(400).json({ success: false, message: 'Push token is required.' });
-  }
+app.put(
+  '/api/users/save-push-token',
+  authenticateToken,
+  allowRoles('instructor'),
+  async (req, res) => {
 
-  try {
-    await db.promise().query("UPDATE users SET expo_push_token = ? WHERE id = ?", [token.trim(), userId]);
-    res.json({ success: true, message: 'Push token saved successfully.' });
-  } catch (err) {
-    console.error("Failed to save push token:", err);
-    res.status(500).json({ success: false, message: 'Database error while saving push token.' });
+    const token =
+      typeof req.body?.token === 'string'
+        ? req.body.token.trim()
+        : '';
+
+    if (
+      token.length > 255 ||
+      !Expo.isExpoPushToken(token)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid Expo push token.'
+      });
+    }
+
+    if (
+  !req.user.mobile_binding &&
+  (UV_MOBILE_DEVICE_ENFORCE || UV_MOBILE_OUTBOX)
+) {
+      return res.status(403).json({
+        success: false,
+        code: 'MOBILE_DEVICE_REQUIRED',
+        message: 'Sign in with the updated application.'
+      });
+    }
+
+    let conn;
+    let locked = false;
+
+    const lockName = crypto
+      .createHash('sha256')
+      .update('uv-push:' + token)
+      .digest('hex');
+
+    try {
+      conn = await db.promise().getConnection();
+
+      const [[lock]] = await conn.query(
+        'SELECT GET_LOCK(?, 5) AS acquired',
+        [lockName]
+      );
+
+      if (Number(lock?.acquired) !== 1) {
+        return res.status(503).json({
+          success: false,
+          message: 'Retry notification registration.'
+        });
+      }
+
+      locked = true;
+
+      await conn.beginTransaction();
+
+      const [[row]] = await conn.query(
+  `SELECT mobile_binding_id,
+          mobile_device_hash,
+          role,
+          status,
+          employment_status
+   FROM users
+   WHERE id = ?
+   FOR UPDATE`,
+  [req.user.id]
+);
+
+      const validBinding = req.user.mobile_binding
+  ? row?.mobile_binding_id === req.user.mobile_binding
+  : (
+      !UV_MOBILE_DEVICE_ENFORCE &&
+      !UV_MOBILE_OUTBOX &&
+      row?.mobile_binding_id === null &&
+      row?.mobile_device_hash === null
+    );
+
+if (
+  !row ||
+  row.role !== 'instructor' ||
+  row.status !== 'active' ||
+  row.employment_status !== 'active' ||
+  !validBinding
+) {
+        await conn.rollback();
+
+        return res.status(401).json({
+          success: false,
+          code: 'MOBILE_DEVICE_REVOKED',
+          message: 'Device registration changed.'
+        });
+      }
+
+      // Prevent the same push token receiving
+      // notifications for different accounts.
+      await conn.query(
+        `UPDATE users
+         SET expo_push_token = NULL
+         WHERE expo_push_token = ?
+           AND id <> ?`,
+        [token, req.user.id]
+      );
+
+      await conn.query(
+        `UPDATE users
+         SET expo_push_token = ?
+         WHERE id = ?`,
+        [token, req.user.id]
+      );
+
+      await conn.commit();
+
+      res.json({
+        success: true
+      });
+
+    } catch (error) {
+      if (conn) {
+        await conn.rollback().catch(() => {});
+      }
+
+      res.status(503).json({
+        success: false,
+        message: 'Unable to register notifications.'
+      });
+
+    } finally {
+      if (conn) {
+        if (locked) {
+          try {
+            await conn.query(
+              'SELECT RELEASE_LOCK(?)',
+              [lockName]
+            );
+          } catch (_) {
+            conn.destroy();
+            conn = null;
+          }
+        }
+
+        conn?.release();
+      }
+    }
+  }
+);
+
+app.delete(
+  '/api/mobile/push-token',
+  authenticateToken,
+  allowRoles('instructor'),
+  async (req, res) => {
+    try {
+      await db.promise().query(
+        `UPDATE users
+         SET expo_push_token = NULL
+         WHERE id = ?
+           AND mobile_binding_id = ?`,
+        [
+          req.user.id,
+          req.user.mobile_binding
+        ]
+      );
+
+      res.json({ success: true });
+
+    } catch (error) {
+      res.status(503).json({
+        success: false,
+        message: 'Unable to unregister notifications.'
+      });
+    }
+  }
+);
+
+app.get(
+  '/api/mobile/shift-state',
+  authenticateToken,
+  allowRoles('instructor'),
+  async (req, res) => {
+
+    try {
+      const now = getPHDateTime();
+
+      const [[row]] = await db.promise().query(
+        `SELECT DATE_FORMAT(
+            MAX(
+              TIMESTAMP(s.date, s.end_time)
+              + INTERVAL 15 MINUTE
+            ),
+            '%Y-%m-%dT%H:%i:%s'
+         ) AS until_ph
+
+         FROM users u
+
+         JOIN schedules s
+           ON s.user_id = u.employee_id
+
+         JOIN attendance a
+           ON a.schedule_id = s.id
+          AND a.user_id = u.employee_id
+
+         WHERE u.id = ?
+           AND a.date = s.date
+           AND a.time_in IS NOT NULL
+           AND a.time_out IS NULL
+
+           AND s.date BETWEEN
+               DATE_SUB(DATE(?), INTERVAL 1 DAY)
+               AND DATE(?)
+
+           AND TIMESTAMP(s.date, s.end_time)
+               + INTERVAL 15 MINUTE > ?`,
+
+        [req.user.id, now, now, now]
+      );
+
+      const activeUntil = row?.until_ph
+        ? Date.parse(row.until_ph + '+08:00')
+        : 0;
+
+      if (!Number.isFinite(activeUntil)) {
+        throw new Error('Invalid shift end');
+      }
+
+      res.set('Cache-Control', 'no-store');
+
+      res.json({
+        success: true,
+        userId: req.user.id,
+        active: activeUntil > Date.now(),
+        activeUntil
+      });
+
+    } catch (error) {
+      res.status(503).json({
+        success: false,
+        message: 'Unable to verify active shift.'
+      });
+    }
+  }
+);
+
+// ============================================
+// MOBILE DEVICE REPLACEMENT REQUESTS
+// ============================================
+
+const uvResetReasons = new Set([
+  'lost',
+  'stolen',
+  'damaged',
+  'replaced',
+  'reinstalled',
+  'other'
+]);
+
+const uvResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: {
+    success: false,
+    message: 'Too many device requests. Try again later.'
   }
 });
+
+const uvResetVersion = password =>
+  crypto.createHmac('sha256', JWT_SECRET)
+    .update('device-reset:' + String(password))
+    .digest('hex');
+
+
+const uvResetEligible = u =>
+  u &&
+  u.role === 'instructor' &&
+  u.status === 'active' &&
+  u.employment_status === 'active' &&
+  !!u.mobile_binding_id &&
+  !!u.mobile_device_hash;
+
+
+const uvResetCurrent = (r, u) =>
+  uvResetEligible(u) &&
+  r.previous_binding === u.mobile_binding_id &&
+  r.verified_email === u.email &&
+  r.password_version === uvResetVersion(u.password);
+
+
+// Called only after successful password
+// and OTP verification on a mismatched device.
+
+async function uvResetOffer(user, key, binding) {
+
+  const hash = uvDeviceHash(key);
+
+  if (!hash || !binding) return {};
+
+  const [[account]] = await db.promise().query(
+    `SELECT id, email, password, role,
+            status, employment_status,
+            mobile_binding_id, mobile_device_hash
+     FROM users
+     WHERE id = ?`,
+    [user.id]
+  );
+
+  if (
+    !uvResetEligible(account) ||
+    account.mobile_binding_id !== binding ||
+    account.mobile_device_hash === hash ||
+    account.email !== user.email ||
+    uvResetVersion(account.password) !==
+      uvResetVersion(user.password)
+  ) {
+    return {};
+  }
+
+  const [rows] = await db.promise().query(
+    `SELECT id, status, remarks,
+            replacement_hash, previous_binding,
+            verified_email, password_version
+     FROM mobile_device_reset_requests
+     WHERE user_id = ?
+       AND previous_binding = ?
+       AND (
+         (status = 'pending'
+          AND expires_at > UTC_TIMESTAMP())
+         OR
+         (status = 'rejected'
+          AND replacement_hash = ?)
+       )
+     ORDER BY id DESC
+     LIMIT 50`,
+    [user.id, binding, hash]
+  );
+
+  if (
+    rows.some(r =>
+      r.status === 'pending' &&
+      uvResetCurrent(r, account)
+    )
+  ) {
+    return {
+      resetPending: true,
+      message:
+        'A device reset request is awaiting Administrator review. ' +
+        'Check your registered email or sign in again to check the status.'
+    };
+  }
+
+  const rejected = rows.find(r =>
+    r.status === 'rejected' &&
+    uvResetCurrent(r, account)
+  );
+
+  return {
+    resetToken: jwt.sign(
+      {
+        id: user.id,
+        purpose: 'mobile-device-reset',
+        email: account.email,
+        device: hash,
+        binding,
+        passwordVersion:
+          uvResetVersion(account.password)
+      },
+      JWT_SECRET,
+      { expiresIn: '10m' }
+    ),
+
+    ...(rejected
+      ? {
+          previousDecision:
+            'Rejected. ' + (rejected.remarks || '')
+        }
+      : {})
+  };
+}
+
+
+app.post(
+  '/api/auth/mobile-device-reset-requests',
+  uvResetLimiter,
+  async (req, res) => {
+
+    const auth = req.get('Authorization') || '';
+    let claims;
+
+    try {
+      claims = jwt.verify(
+        auth.startsWith('Bearer ')
+          ? auth.slice(7)
+          : '',
+        JWT_SECRET
+      );
+
+    } catch (_) {
+      return res.status(401).json({
+        success: false,
+        code: 'DEVICE_RESET_EXPIRED',
+        message: 'Verification expired. Sign in again.'
+      });
+    }
+
+    const hash = uvDeviceHash(
+      req.get('X-UniVITA-Device')
+    );
+
+    if (
+      claims.purpose !== 'mobile-device-reset' ||
+      !Number.isSafeInteger(claims.id) ||
+      !hash ||
+      claims.device !== hash
+    ) {
+      return res.status(403).json({
+        success: false,
+        message:
+          'Complete login and OTP verification on this device.'
+      });
+    }
+
+    const reason = req.body?.reason;
+
+    const explanation =
+      typeof req.body?.explanation === 'string'
+        ? req.body.explanation.trim()
+        : '';
+
+    if (
+      !uvResetReasons.has(reason) ||
+      explanation.length < 5 ||
+      explanation.length > 500
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Select a reason and enter an explanation of 5–500 characters.'
+      });
+    }
+
+    let conn;
+
+    try {
+      conn = await db.promise().getConnection();
+      await conn.beginTransaction();
+
+      const [[u]] = await conn.query(
+        `SELECT id, email, password, role,
+                status, employment_status,
+                mobile_binding_id, mobile_device_hash
+         FROM users
+         WHERE id = ?
+         FOR UPDATE`,
+        [claims.id]
+      );
+
+      if (
+        !uvResetEligible(u) ||
+        u.mobile_binding_id !== claims.binding ||
+        u.mobile_device_hash === hash ||
+        u.email !== claims.email ||
+        uvResetVersion(u.password) !==
+          claims.passwordVersion
+      ) {
+        await conn.rollback();
+
+        return res.status(409).json({
+          success: false,
+          code: 'DEVICE_RESET_EXPIRED',
+          message:
+            'Account or registration changed. Sign in again.'
+        });
+      }
+
+      // Expire outdated pending requests.
+      await conn.query(
+        `UPDATE mobile_device_reset_requests
+         SET status = 'expired'
+         WHERE user_id = ?
+           AND status = 'pending'
+           AND (
+               expires_at <= UTC_TIMESTAMP()
+               OR previous_binding <> ?
+               OR verified_email <> ?
+               OR password_version <> ?
+           )`,
+        [
+          u.id,
+          u.mobile_binding_id,
+          u.email,
+          claims.passwordVersion
+        ]
+      );
+
+      const [[pending]] = await conn.query(
+        `SELECT id
+         FROM mobile_device_reset_requests
+         WHERE user_id = ?
+           AND status = 'pending'
+         LIMIT 1
+         FOR UPDATE`,
+        [u.id]
+      );
+
+      if (pending) {
+        await conn.commit();
+
+        return res.status(409).json({
+          success: false,
+          code: 'DEVICE_REQUEST_PENDING',
+          message:
+            'A request is already awaiting Administrator review.'
+        });
+      }
+
+      const [insert] = await conn.query(
+        `INSERT INTO mobile_device_reset_requests (
+          user_id,
+          previous_binding,
+          replacement_hash,
+          verified_email,
+          password_version,
+          reason,
+          explanation,
+          expires_at
+        )
+        VALUES (
+          ?, ?, ?, ?, ?, ?, ?,
+          UTC_TIMESTAMP() + INTERVAL 7 DAY
+        )`,
+        [
+          u.id,
+          u.mobile_binding_id,
+          hash,
+          u.email,
+          claims.passwordVersion,
+          reason,
+          explanation
+        ]
+      );
+
+      await uvAdminAudit(
+        conn,
+        {
+          user: { id: u.id },
+          headers: req.headers,
+          ip: req.ip,
+          socket: req.socket
+        },
+        'REQUEST_MOBILE_DEVICE_RESET',
+        'user',
+        u.id,
+        null,
+        {
+          request_id: insert.insertId,
+          reason
+        }
+      );
+
+      await conn.commit();
+
+      res.status(201).json({
+        success: true,
+        message:
+          'Request submitted. The Administrator will review it. ' +
+          'Check your registered email for the decision.'
+      });
+
+    } catch (e) {
+      if (conn) {
+        await conn.rollback().catch(() => {});
+      }
+
+      console.error(
+        'Device request submission:',
+        e.message
+      );
+
+      res.status(503).json({
+        success: false,
+        message:
+          'Unable to submit device request. Try again.'
+      });
+
+    } finally {
+      conn?.release();
+    }
+  }
+);
+
+// Exclude expired or outdated requests
+// from the active review queue.
+
+const uvResetDisplayStatus = `
+  CASE
+    WHEN r.status = 'pending'
+      AND (
+        r.expires_at <= UTC_TIMESTAMP()
+        OR NOT (
+          r.previous_binding <=> u.mobile_binding_id
+        )
+        OR NOT (
+          r.verified_email <=> u.email
+        )
+        OR COALESCE(u.role, '') <> 'instructor'
+        OR COALESCE(u.status, '') <> 'active'
+        OR COALESCE(u.employment_status, '') <> 'active'
+      )
+    THEN 'expired'
+    ELSE r.status
+  END
+`;
+
+const uvResetFrom = `
+  FROM mobile_device_reset_requests r
+  JOIN users u ON u.id = r.user_id
+`;
+
+
+// Pending request count for web notifications.
+
+app.get(
+  '/api/admin/mobile-device-requests/summary',
+  authenticateToken,
+  requireAction('accounts:device-review'),
+  async (req, res) => {
+
+    try {
+      const [[row]] = await db.promise().query(
+        `SELECT
+           COUNT(*) AS pending,
+           COALESCE(MAX(r.id), 0) AS latest_id
+         ${uvResetFrom}
+         WHERE (${uvResetDisplayStatus}) = 'pending'`
+      );
+
+      res.set('Cache-Control', 'no-store');
+      res.json(row);
+
+    } catch (e) {
+      console.error(
+        'Device request summary:',
+        e.message
+      );
+
+      res.status(503).json({
+        success: false,
+        message: 'Unable to load request summary.'
+      });
+    }
+  }
+);
+
+
+// Searchable, paginated Administrator request list.
+
+app.get(
+  '/api/admin/mobile-device-requests',
+  authenticateToken,
+  requireAction('accounts:device-review'),
+  async (req, res) => {
+
+    const status = String(
+      req.query.status || 'pending'
+    );
+
+    const page = Number(req.query.page || 1);
+    const pageSize = 20;
+
+    const search =
+      typeof req.query.q === 'string'
+        ? req.query.q.trim().slice(0, 100)
+        : '';
+
+    if (
+      ![
+        'pending',
+        'approved',
+        'rejected',
+        'expired',
+        'all'
+      ].includes(status) ||
+      !Number.isSafeInteger(page) ||
+      page < 1 ||
+      page > 10000
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid request filter.'
+      });
+    }
+
+    const conditions = [];
+    const params = [];
+
+    if (status !== 'all') {
+      conditions.push(
+        `(${uvResetDisplayStatus}) = ?`
+      );
+
+      params.push(status);
+    }
+
+    if (search) {
+      conditions.push(
+        `(INSTR(LOWER(u.full_name), LOWER(?)) > 0
+          OR
+          INSTR(LOWER(u.employee_id), LOWER(?)) > 0)`
+      );
+
+      params.push(search, search);
+    }
+
+    const where = conditions.length
+      ? 'WHERE ' + conditions.join(' AND ')
+      : '';
+
+    try {
+      const [[count]] = await db.promise().query(
+        `SELECT COUNT(*) AS total
+         ${uvResetFrom}
+         ${where}`,
+        params
+      );
+
+      const [items] = await db.promise().query(
+        `SELECT
+           r.id,
+           r.user_id,
+           u.employee_id,
+           u.full_name,
+           u.email,
+           r.reason,
+           r.explanation,
+           (${uvResetDisplayStatus}) AS status,
+           r.remarks,
+           r.email_sent,
+
+           DATE_FORMAT(
+             r.submitted_at,
+             '%Y-%m-%d %H:%i:%s'
+           ) AS submitted_at,
+
+           DATE_FORMAT(
+             r.reviewed_at,
+             '%Y-%m-%d %H:%i:%s'
+           ) AS reviewed_at,
+
+           (
+             SELECT full_name
+             FROM users
+             WHERE id = r.reviewed_by
+           ) AS reviewer_name,
+
+           (
+             SELECT COUNT(*)
+             FROM attendance a
+             WHERE a.user_id = u.employee_id
+               AND a.date = ?
+               AND a.time_in IS NOT NULL
+               AND a.time_out IS NULL
+           ) AS open_attendance,
+
+           (
+             SELECT COUNT(*)
+             FROM attendance_corrections c
+             WHERE c.user_id = u.id
+               AND c.status = 'pending'
+           ) AS pending_corrections
+
+         ${uvResetFrom}
+         ${where}
+
+         ORDER BY r.id DESC
+         LIMIT ? OFFSET ?`,
+
+        [
+          phTodayISO(),
+          ...params,
+          pageSize,
+          (page - 1) * pageSize
+        ]
+      );
+
+      res.set('Cache-Control', 'no-store');
+
+      res.json({
+        items,
+        total: Number(count.total),
+        pageSize
+      });
+
+    } catch (e) {
+      console.error(
+        'Device request list:',
+        e.message
+      );
+
+      res.status(503).json({
+        success: false,
+        message: 'Unable to load device requests.'
+      });
+    }
+  }
+);
+
+app.post(
+  '/api/admin/mobile-device-requests/:id/review',
+  authenticateToken,
+  requireAction('accounts:device-review'),
+  async (req, res) => {
+
+    const id = Number(req.params.id);
+    const decision = req.body?.decision;
+
+    const remarks =
+      typeof req.body?.remarks === 'string'
+        ? req.body.remarks.trim()
+        : '';
+
+    if (
+      !Number.isSafeInteger(id) ||
+      id < 1 ||
+      !['approved', 'rejected'].includes(decision) ||
+      remarks.length > 500 ||
+
+      (
+        decision === 'rejected' &&
+        remarks.length < 5
+      ) ||
+
+      (
+        decision === 'approved' &&
+        (
+          req.body?.identity_verified !== true ||
+          req.body?.attendance_reviewed !== true
+        )
+      )
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Complete review checks and provide valid remarks.'
+      });
+    }
+
+    let conn;
+    let recipient;
+    let userId;
+
+    try {
+      conn = await db.promise().getConnection();
+      await conn.beginTransaction();
+
+      const [[ref]] = await conn.query(
+        `SELECT user_id
+         FROM mobile_device_reset_requests
+         WHERE id = ?`,
+        [id]
+      );
+
+      if (!ref) {
+        await conn.rollback();
+
+        return res.status(404).json({
+          success: false,
+          message: 'Request not found.'
+        });
+      }
+
+      const [[u]] = await conn.query(
+        `SELECT id, email, password, role,
+                status, employment_status,
+                mobile_binding_id, mobile_device_hash
+         FROM users
+         WHERE id = ?
+         FOR UPDATE`,
+        [ref.user_id]
+      );
+
+      const [[r]] = await conn.query(
+        `SELECT *,
+                expires_at > UTC_TIMESTAMP()
+                  AS unexpired
+         FROM mobile_device_reset_requests
+         WHERE id = ?
+         FOR UPDATE`,
+        [id]
+      );
+
+      if (!r || r.status !== 'pending') {
+        await conn.rollback();
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'Request was already processed. Refresh the list.'
+        });
+      }
+
+      if (
+        !Number(r.unexpired) ||
+        !uvResetCurrent(r, u) ||
+        r.replacement_hash === u.mobile_device_hash
+      ) {
+        await conn.query(
+          `UPDATE mobile_device_reset_requests
+           SET status = 'expired'
+           WHERE id = ?`,
+          [id]
+        );
+
+        await conn.commit();
+
+        return res.status(409).json({
+          success: false,
+          message:
+            'Request expired or account changed. ' +
+            'Ask the instructor to sign in again.'
+        });
+      }
+
+      // Transfer registration directly to
+      // the verified replacement installation.
+
+      if (decision === 'approved') {
+        await conn.query(
+          `UPDATE users
+           SET mobile_device_hash = ?,
+               mobile_binding_id = ?,
+               mobile_bound_at = UTC_TIMESTAMP(),
+               expo_push_token = NULL
+           WHERE id = ?`,
+
+          [
+            r.replacement_hash,
+            crypto.randomBytes(16).toString('hex'),
+            u.id
+          ]
+        );
+      }
+
+      await conn.query(
+        `UPDATE mobile_device_reset_requests
+
+         SET status = ?,
+             remarks = ?,
+             reviewed_by = ?,
+             reviewed_at = UTC_TIMESTAMP(),
+             identity_verified = ?,
+             attendance_reviewed = ?
+
+         WHERE id = ?`,
+
+        [
+          decision,
+          remarks || null,
+          req.user.id,
+          req.body?.identity_verified === true ? 1 : 0,
+          req.body?.attendance_reviewed === true ? 1 : 0,
+          id
+        ]
+      );
+
+      await uvAdminAudit(
+        conn,
+        req,
+
+        decision === 'approved'
+          ? 'APPROVE_MOBILE_DEVICE_RESET'
+          : 'REJECT_MOBILE_DEVICE_RESET',
+
+        'user',
+        u.id,
+
+        {
+          request_id: id,
+          status: 'pending'
+        },
+
+        {
+          request_id: id,
+          status: decision,
+          remarks,
+          identity_verified:
+            req.body?.identity_verified === true,
+          attendance_reviewed:
+            req.body?.attendance_reviewed === true
+        }
+      );
+
+      await conn.commit();
+
+      recipient = u.email;
+      userId = u.id;
+
+    } catch (e) {
+      if (conn) {
+        await conn.rollback().catch(() => {});
+      }
+
+      console.error(
+        'Device request review:',
+        e.message
+      );
+
+      return res.status(503).json({
+        success: false,
+        message: 'Unable to review request.'
+      });
+
+    } finally {
+      conn?.release();
+    }
+
+
+    // Disconnect the previous device's
+    // existing messaging connections.
+
+    if (decision === 'approved') {
+      wsClients.get(Number(userId))?.forEach(ws => {
+        try {
+          ws.close(
+            4003,
+            'Device registration changed'
+          );
+        } catch (_) {}
+      });
+    }
+
+
+    // Notify the instructor through email,
+    // even when normal app access is restricted.
+
+    let emailSent = false;
+
+    try {
+      const mail = await sendUniVitaAccountEmail({
+        to: recipient,
+
+        subject:
+          'UniVITA – Device reset request ' + decision,
+
+        text: decision === 'approved'
+
+          ? 'Your device reset request was approved. ' +
+            'Sign in on the replacement device used to submit the request ' +
+            'and complete email OTP verification. ' +
+            'The previous device is no longer authorized.'
+
+          : `Your device reset request was rejected. Reason: ${remarks}. ` +
+            'Your existing device registration remains unchanged. ' +
+            'Contact the System Administrator if you need assistance.'
+      });
+
+      emailSent = mail.emailSent === true;
+
+      await db.promise().query(
+        `UPDATE mobile_device_reset_requests
+         SET email_sent = ?
+         WHERE id = ?`,
+        [emailSent ? 1 : 0, id]
+      );
+
+    } catch (e) {
+      console.error(
+        'Device decision email:',
+        e.message
+      );
+    }
+
+    res.json({
+      success: true,
+      emailSent,
+      message: 'Device request ' + decision + '.'
+    });
+  }
+);
+
+app.post(
+  '/api/admin/mobile-devices/:id/reset',
+  authenticateToken,
+  requireAction('accounts:device-review'),
+  (req, res) => {
+
+    res.status(409).json({
+      success: false,
+      message:
+        'Review a verified replacement request in ' +
+        'Account Management → Device Requests.'
+    });
+  }
+);
 
 // ============================================
 // PROGRAM & COURSE MANAGEMENT
@@ -17430,6 +18771,10 @@ const uvAuditSafeKeys = new Set([
 ]);
 
 function uvAuditRedact(value) {
+  if (value instanceof Date) {
+    return value.toJSON();
+  }
+
   if (Array.isArray(value)) {
     return value.map(uvAuditRedact);
   }
@@ -17442,7 +18787,7 @@ function uvAuditRedact(value) {
     Object.entries(value)
       .filter(([key]) =>
         uvAuditSafeKeys.has(key) ||
-        !/password|passwd|otp|token|secret|credential|authorization|cookie|api.?key|(^|_)pin($|_)/i.test(key)
+        !/password|passwd|otp|token|secret|credential|authorization|cookie|api.?key|mobile_device_hash|mobile_binding_id|(^|_)pin($|_)/i.test(key)
       )
       .map(([key, val]) => [
         key,
@@ -24179,6 +25524,317 @@ db.query(createLivePositionsTable, (err) => {
 });
 
 
+let uvPushBusy = false;
+
+async function uvMobilePushWorker() {
+  if (!UV_MOBILE_OUTBOX || uvPushBusy) return;
+
+  uvPushBusy = true;
+
+  let conn;
+  let locked = false;
+
+  try {
+    conn = await db.promise().getConnection();
+
+    const [[lock]] = await conn.query(
+      `SELECT GET_LOCK(
+        'uv_mobile_push_worker', 0
+      ) AS acquired`
+    );
+
+    if (Number(lock?.acquired) !== 1) return;
+
+    locked = true;
+
+    // Expire notifications that are no longer timely.
+    await conn.query(
+      `UPDATE uv_mobile_push_outbox
+       SET state = 'failed',
+           last_error = 'Expired'
+       WHERE state IN ('pending', 'submitted')
+         AND created_at <
+             UTC_TIMESTAMP() - INTERVAL 1 DAY`
+    );
+
+    // Retrieve a bounded batch.
+    const [rows] = await conn.query(
+      `SELECT q.*,
+              u.expo_push_token,
+              u.mobile_binding_id,
+              u.role,
+              u.status,
+              u.employment_status
+
+       FROM uv_mobile_push_outbox q
+
+       LEFT JOIN users u
+         ON u.id = q.user_id
+
+       WHERE q.state = 'pending'
+         AND q.next_attempt <= UTC_TIMESTAMP()
+
+       ORDER BY q.id
+       LIMIT 100`
+    );
+
+    const send = [];
+
+    for (const q of rows) {
+      if (
+        q.role !== 'instructor' ||
+        q.status !== 'active' ||
+        q.employment_status !== 'active'
+      ) {
+        await conn.query(
+          `UPDATE uv_mobile_push_outbox
+           SET state = 'failed',
+               last_error = 'Recipient inactive'
+           WHERE id = ?`,
+          [q.id]
+        );
+
+        continue;
+      }
+
+      if (
+        !q.mobile_binding_id ||
+        !Expo.isExpoPushToken(
+          q.expo_push_token || ''
+        )
+      ) {
+        await conn.query(
+          `UPDATE uv_mobile_push_outbox
+           SET next_attempt =
+               UTC_TIMESTAMP() + INTERVAL 1 MINUTE
+           WHERE id = ?`,
+          [q.id]
+        );
+
+        continue;
+      }
+
+      send.push(q);
+    }
+
+    const retry = async (q, error) => {
+      await conn.query(
+        `UPDATE uv_mobile_push_outbox
+         SET attempts = attempts + 1,
+             state = IF(
+               attempts >= 5,
+               'failed',
+               'pending'
+             ),
+             next_attempt =
+                 UTC_TIMESTAMP() + INTERVAL 1 MINUTE,
+             last_error = ?
+         WHERE id = ?`,
+        [
+          String(
+            error || 'Push unavailable'
+          ).slice(0, 255),
+          q.id
+        ]
+      );
+    };
+
+    const reject = async (q, code) => {
+      if (code === 'DeviceNotRegistered') {
+        await conn.query(
+          `UPDATE users
+           SET expo_push_token = NULL
+           WHERE id = ?
+             AND expo_push_token = ?`,
+          [
+            q.user_id,
+            q.sent_token || q.expo_push_token
+          ]
+        );
+      }
+
+      if (code === 'MessageRateExceeded') {
+        return retry(q, code);
+      }
+
+      await conn.query(
+        `UPDATE uv_mobile_push_outbox
+         SET state = 'failed',
+             last_error = ?
+         WHERE id = ?`,
+        [
+          String(
+            code || 'Push rejected'
+          ).slice(0, 255),
+          q.id
+        ]
+      );
+    };
+
+    // Submit notifications to Expo.
+    if (send.length) {
+      let tickets;
+
+      try {
+        tickets =
+          await expo.sendPushNotificationsAsync(
+            send.map(q => ({
+              to: q.expo_push_token,
+              title: q.title,
+              body: q.body,
+              sound: 'default',
+              channelId: 'univita',
+              priority: 'high',
+              ttl: 86400,
+              data: {
+                type: q.kind,
+                notificationId: String(q.id)
+              }
+            }))
+          );
+
+      } catch (error) {
+        for (const q of send) {
+          await retry(q, error.message);
+        }
+      }
+
+      if (tickets) {
+        for (
+          let i = 0;
+          i < send.length;
+          i++
+        ) {
+          const q = send[i];
+          const ticket = tickets[i];
+
+          if (
+            ticket?.status === 'ok' &&
+            ticket.id
+          ) {
+            await conn.query(
+              `UPDATE uv_mobile_push_outbox
+               SET state = 'submitted',
+                   attempts = attempts + 1,
+                   ticket_id = ?,
+                   sent_token = ?,
+                   next_attempt =
+                     UTC_TIMESTAMP() + INTERVAL 15 MINUTE
+               WHERE id = ?`,
+              [
+                ticket.id,
+                q.expo_push_token,
+                q.id
+              ]
+            );
+
+          } else if (
+            ticket?.status === 'error'
+          ) {
+            await reject(
+              q,
+              ticket.details?.error ||
+              ticket.message
+            );
+
+          } else {
+            await retry(
+              q,
+              'Missing push ticket'
+            );
+          }
+        }
+      }
+    }
+
+    // Check Expo receipts.
+    const [submitted] = await conn.query(
+      `SELECT id,
+              user_id,
+              ticket_id,
+              sent_token
+       FROM uv_mobile_push_outbox
+       WHERE state = 'submitted'
+         AND next_attempt <= UTC_TIMESTAMP()
+       ORDER BY id
+       LIMIT 100`
+    );
+
+    if (submitted.length) {
+      const receipts =
+        await expo.getPushNotificationReceiptsAsync(
+          submitted.map(q => q.ticket_id)
+        );
+
+      for (const q of submitted) {
+        const receipt = receipts[q.ticket_id];
+
+        if (receipt?.status === 'ok') {
+          await conn.query(
+            `UPDATE uv_mobile_push_outbox
+             SET state = 'handed_off',
+                 last_error = NULL
+             WHERE id = ?`,
+            [q.id]
+          );
+
+        } else if (
+          receipt?.status === 'error'
+        ) {
+          await reject(
+            q,
+            receipt.details?.error ||
+            receipt.message
+          );
+
+        } else {
+          await conn.query(
+            `UPDATE uv_mobile_push_outbox
+             SET next_attempt =
+               UTC_TIMESTAMP() + INTERVAL 15 MINUTE
+             WHERE id = ?`,
+            [q.id]
+          );
+        }
+      }
+    }
+
+  } catch (error) {
+    console.error(
+      'Mobile push worker:',
+      error.message
+    );
+
+  } finally {
+    if (conn) {
+      if (locked) {
+        try {
+          await conn.query(
+            `SELECT RELEASE_LOCK(
+              'uv_mobile_push_worker'
+            )`
+          );
+
+        } catch (_) {
+          conn.destroy();
+          conn = null;
+        }
+      }
+
+      conn?.release();
+    }
+
+    uvPushBusy = false;
+  }
+}
+
+const uvPushTimer = setInterval(
+  () => void uvMobilePushWorker(),
+  15000
+);
+
+uvPushTimer.unref?.();
+
 // ============================================
 // WEBSOCKET SERVER & SERVER INITIALIZATION
 // ============================================
@@ -24230,6 +25886,8 @@ const userId = decoded.id;
     email,
     role,
     full_name,
+    mobile_device_hash,
+mobile_binding_id,
     employee_id
    FROM users
    WHERE id = ?
@@ -24245,6 +25903,19 @@ const userId = decoded.id;
       return ws.close(4001, 'User not found or inactive');
     }
 
+    if (
+  !uvMobileSessionAllowed(
+    decoded,
+    rows[0],
+    req.headers['x-univita-device']
+  )
+) {
+  return ws.close(
+    4003,
+    'Device registration changed'
+  );
+}
+
     const user = rows[0];
 
     ws.user = user;
@@ -24257,7 +25928,48 @@ const userId = decoded.id;
     wsClients.get(user.id).add(ws);
       ws.on('error', socketErr => console.error('Chat websocket error:', socketErr.message));
       
-      ws.on('message', (data) => {
+      ws.on('message', async (data) => {
+
+  if (decoded.role === 'instructor') {
+    try {
+      const [[account]] = await db.promise().query(
+        `SELECT role,
+                status,
+                employment_status,
+                mobile_device_hash,
+                mobile_binding_id
+         FROM users
+         WHERE id = ?`,
+        [decoded.id]
+      );
+
+      if (
+        !account ||
+        account.role !== decoded.role ||
+        account.status !== 'active' ||
+        account.employment_status !== 'active' ||
+        decoded.exp * 1000 <= Date.now() ||
+        !uvMobileSessionAllowed(
+          decoded,
+          account,
+          req.headers['x-univita-device']
+        )
+      ) {
+        return ws.close(
+          4003,
+          'Device registration changed'
+        );
+      }
+
+    } catch (error) {
+      return ws.close(
+        1011,
+        'Unable to verify session'
+      );
+    }
+  }
+
+  // Keep all existing message-handling code below.
         let msgData;
         try {
           msgData = JSON.parse(data.toString());

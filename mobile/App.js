@@ -1,7 +1,9 @@
+import { mobileFetch, registerMobilePush, matchesSessionMarker } from './src/screens/MobileSecurity';
+import { useShiftLocationGate, ShiftLocationGate } from './src/screens/ShiftLocationGate';
 // App.js
-import React, { useEffect, useState, useRef, useContext, Suspense, useCallback  } from 'react';
+import React, { useEffect, useState, useRef, useContext, Suspense, useCallback, useMemo  } from 'react';
 import { View, Text, StyleSheet, Animated, TouchableOpacity, Platform, Modal, ActivityIndicator, StatusBar, Alert, AppState, DeviceEventEmitter, useWindowDimensions } from 'react-native';
-import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Home, Calendar, Clock, User, AlertCircle, MessageCircle } from 'lucide-react-native';
@@ -16,7 +18,6 @@ import NetInfo from '@react-native-community/netinfo';
 import * as Haptics from 'expo-haptics';
 import { createAudioPlayer } from 'expo-audio'; 
 import * as Notifications from 'expo-notifications';
-import Constants from 'expo-constants';
 import axios from 'axios';
 import ErrorBoundary from './ErrorBoundary';
 
@@ -25,7 +26,6 @@ import {
   syncOfflineQueue,
   fetchEmergencyAlerts,
   markAlertAsRead,
-  fetchUserSchedule,
 } from './src/screens/api';
 import { ThemeProvider, ThemeContext, themeColors } from './src/context/ThemeContext'; 
 
@@ -104,7 +104,7 @@ TaskManager.defineTask(LOCATION_TASK_NAME, async ({ data, error }) => {
     const token = await AsyncStorage.getItem('auth_token');
     if (!token) return;
 
-    const response = await fetch(`${API_URL}/instructor/location`, {
+    const response = await mobileFetch(`${API_URL}/instructor/location`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -235,7 +235,7 @@ function MainTabs() {
       try {
         const token = await AsyncStorage.getItem('auth_token');
         if (!token) return;
-        const res = await fetch(`${API_URL}/chat/unread-counts`, { headers: { Authorization: `Bearer ${token}` } });
+        const res = await mobileFetch(`${API_URL}/chat/unread-counts`, { headers: { Authorization: `Bearer ${token}` } });
         const data = await res.json();
         let total = 0;
         (Array.isArray(data) ? data : []).forEach(r => { total += (r.unread || 0); });
@@ -259,7 +259,7 @@ function MainTabs() {
       <Tab.Navigator
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: isLight ? '#0F766E' : '#5EEAD4',
+          tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
             // Make room for the system gesture area while lifting labels above it.
@@ -273,7 +273,8 @@ function MainTabs() {
             shadowOpacity: 0,
           },
           tabBarHideOnKeyboard: true,
-          tabBarItemStyle: { paddingVertical: 2 },
+          tabBarItemStyle: { paddingVertical: 2, marginHorizontal:2,borderRadius:12 },
+          tabBarActiveBackgroundColor: colors.selection,
           tabBarLabelStyle: { fontFamily: 'Inter_18pt-Medium', fontSize: 11, marginTop: 1 },
         }}
       >
@@ -283,7 +284,7 @@ function MainTabs() {
         <Tab.Screen name="ProfileTab" component={ProfileStack} options={{ title: 'Profile', tabBarIcon: ({ color }) => <User size={22} color={color} /> }} />
         <Tab.Screen name="MessagesAction" component={MessagesTabPlaceholder}
           listeners={{tabPress: e => {e.preventDefault();setIsChatVisible(true);}}}
-          options={{title:'Chat', tabBarAccessibilityLabel:'Open messages', tabBarIcon:({color})=><MessageCircle size={20} color={color}/>,tabBarBadge:unreadChatCount>0?(unreadChatCount>99?'99+':unreadChatCount):undefined,tabBarBadgeStyle:{backgroundColor:'#0F766E',color:'#FFFFFF',fontSize:10}}}/>
+          options={{title:'Chat', tabBarAccessibilityLabel:'Open messages', tabBarIcon:({color})=><MessageCircle size={20} color={color}/>,tabBarBadge:unreadChatCount>0?(unreadChatCount>99?'99+':unreadChatCount):undefined,tabBarBadgeStyle:{backgroundColor:colors.buttonBg,color:colors.buttonText,fontSize:10}}}/>
       </Tab.Navigator>
 
       <Modal visible={isChatVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => {setIsChatVisible(false);setLocalRefresh(v=>v+1);}}>
@@ -306,9 +307,13 @@ function MainTabs() {
 // ─────────────────────────────────────────────────────────────
 
 function AppContent() {
-  const { isDark } = useContext(ThemeContext);
+  const { isDark, ready: appearanceReady } = useContext(ThemeContext);
   const colors = isDark ? themeColors.dark : themeColors.light;
 
+  const navigationTheme = useMemo(() => {
+    const base=isDark?DarkTheme:DefaultTheme;
+    return {...base, colors:{...base.colors,primary:colors.primary,background:colors.background,card:colors.surface,text:colors.textPrimary,border:colors.border,notification:colors.danger}};
+  },[isDark,colors]);
   const [appIsReady, setAppIsReady] = useState(false);
   
   const [showCustomSplash, setShowCustomSplash] = useState(true);
@@ -325,7 +330,7 @@ function AppContent() {
   const [alertQueue, setAlertQueue] = useState([]);
   const alertSound = useRef(null);
   const activeAlertId = useRef(null);
-  const gpsPromptShown = useRef(false);
+  const locationGate = useShiftLocationGate(userId);
 
   // Restore only sessions explicitly opted into "Stay logged in".
   // An authenticated employee endpoint verifies the token and account status.
@@ -350,7 +355,7 @@ function AppContent() {
         const claims = readSessionClaims(token);
         if (
           !claims || claims.purpose !== 'session' ||
-          claims.role !== 'instructor' || user?.role !== 'instructor' ||
+          claims.role !== 'instructor' || user?.role !== 'instructor' || !claims.mobile_binding ||
           String(claims.id) !== String(user?.id) ||
           !Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()
         ) {
@@ -358,10 +363,14 @@ function AppContent() {
           return;
         }
 
+        if (!await matchesSessionMarker(token)) {
+          await AsyncStorage.multiRemove(SESSION_STORAGE_KEYS);
+          return;
+        }
         let serverRejected = false;
         try {
           const controller = new AbortController();
-          const request = fetch(`${API_URL}/employees/${encodeURIComponent(user.id)}`, {
+          const request = mobileFetch(`${API_URL}/employees/${encodeURIComponent(user.id)}`, {
             headers: { Authorization: `Bearer ${token}` },
             signal: controller.signal
           });
@@ -406,6 +415,8 @@ function AppContent() {
   useEffect(() => {
     const resetToLogin = () => {
       setUserId(null);
+      setInitialScreen('Login');
+      Location.stopLocationUpdatesAsync(LOCATION_TASK_NAME).catch(() => {});
       if (navigationRef.isReady()) {
         navigationRef.resetRoot({ index: 0, routes: [{ name: 'Login' }] });
       }
@@ -418,7 +429,8 @@ function AppContent() {
       Alert.alert('Session Expired', 'Please sign in again. Offline attendance remains saved.');
     });
     const loggedOut = DeviceEventEmitter.addListener('univita:logout', resetToLogin);
-    return () => { expired.remove(); loggedOut.remove(); };
+    const loggedIn = DeviceEventEmitter.addListener('univita:login', id => { setInitialScreen('Main'); setUserId(id); });
+    return () => { expired.remove(); loggedOut.remove(); loggedIn.remove(); };
   }, []);
 
   useEffect(() => {
@@ -449,6 +461,7 @@ function AppContent() {
 
       if (count > 0 && !cancelled) {
         DeviceEventEmitter.emit('univita:c12-attendance-updated');
+        DeviceEventEmitter.emit('univita:shift-changed');
         console.log(
           `C09: ${count} attendance event(s) acknowledged by server.`
         );
@@ -544,7 +557,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (appIsReady) {
+    if (appIsReady && appearanceReady) {
       SplashScreen.hideAsync();
       
       Animated.timing(progressAnim, { toValue: 100, duration: 100, useNativeDriver: false }).start(() => {
@@ -553,78 +566,31 @@ function AppContent() {
         });
       });
     }
-  }, [appIsReady, progressAnim, splashFadeAnim]);
+  }, [appIsReady, appearanceReady, progressAnim, splashFadeAnim]);
 
   useEffect(() => {
-    let isFetching = false; 
-
-    const checkUserAndLocation = async () => {
-      if (appState.current !== 'active' || isFetching) return;
-      
-      isFetching = true;
-
+    if (!userId) return;
+    let cancelled = false;
+    const register = async () => {
       try {
-        const rawUser = await AsyncStorage.getItem('user');
-        if (rawUser) {
-          const parsed = JSON.parse(rawUser);
-          const resolvedId = parsed.id || parsed.employee_id || parsed.user_id;
-          setUserId(resolvedId);
-
-          const empId = parsed.employee_id;
-          if (empId) {
-            const schedules = await fetchUserSchedule(empId);
-            const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-            const hasScheduleToday = (Array.isArray(schedules) ? schedules : []).some(s => String(s.date).startsWith(todayStr));
-
-            if (hasScheduleToday) {
-              const gpsEnabled = await Location.hasServicesEnabledAsync();
-              if (!gpsEnabled) {
-                if (!gpsPromptShown.current) {
-                  gpsPromptShown.current = true;
-                  Alert.alert("Location Services Required", "You have an active shift scheduled for today. Please enable device GPS/Location services to ensure accurate attendance tracking.", [
-                    { text: "Open Settings", onPress: () => { Location.enableNetworkProviderAsync().catch(() => {}); } },
-                    { text: "Dismiss", style: "cancel" }
-                  ]);
-                }
-              } else {
-                gpsPromptShown.current = false;
-              }
-            }
-          }
-        } else {
-          setUserId(null);
-        }
-      } catch (e) {
-        
-      } finally {
-        isFetching = false; 
-      }
+        const token = await AsyncStorage.getItem('auth_token');
+        if (!cancelled && token) await registerMobilePush(token, false);
+      } catch (error) { console.warn('Push registration unavailable:', error?.message); }
     };
-    
-    const initialDelay = setTimeout(() => {
-      checkUserAndLocation();
-    }, 1500);
-
-    const interval = setInterval(checkUserAndLocation, 5000);
-    
-    return () => {
-      clearTimeout(initialDelay);
-      clearInterval(interval);
-    };
-  }, []);
-
-  useEffect(() => {
-    const registerPushToken = async () => {
-      try {
-        const authToken = await AsyncStorage.getItem('auth_token');
-        if (!authToken) return;
-        const projectId = Constants?.expoConfig?.extra?.eas?.projectId || Constants?.easConfig?.projectId;
-        const tokenData = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : {});
-        await axios.put(`${API_URL}/users/save-push-token`, { token: tokenData.data }, { headers: { Authorization: `Bearer ${authToken}` } });
-      } catch (error) {}
-    };
-    registerPushToken();
+    register();
+    const app = AppState.addEventListener('change', state => { if (state === 'active') register(); });
+    const push = Notifications.addPushTokenListener(() => register());
+    const received = Notifications.addNotificationReceivedListener(() => {
+      DeviceEventEmitter.emit('c15:attendance-notifications-changed');
+    });
+    return () => { cancelled = true; app.remove(); push.remove(); received.remove(); };
   }, [userId]);
+
+  useEffect(() => {
+    if (!locationGate.blocked && !locationGate.checking) return;
+    if (alertSound.current) { try { alertSound.current.pause(); alertSound.current.release(); } catch (_) {} alertSound.current = null; }
+    setShowAlertModal(false); activeAlertId.current = null;
+  }, [locationGate.blocked, locationGate.checking]);
 
   const showNextAlert = useCallback(async (alert) => {
     activeAlertId.current = alert.id;
@@ -654,7 +620,7 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || locationGate.blocked || locationGate.checking) return;
     let isFetching = false;
 
     const loadAlerts = async () => {
@@ -680,7 +646,7 @@ function AppContent() {
     loadAlerts();
     const intervalId = setInterval(loadAlerts, 10000);
     return () => clearInterval(intervalId);
-  }, [userId, showNextAlert, refreshTrigger]); 
+  }, [userId, showNextAlert, refreshTrigger, locationGate.blocked, locationGate.checking]); 
 
   const dismissAlert = async () => {
     if (alertSound.current) {
@@ -699,7 +665,8 @@ function AppContent() {
     }
   };
 
-  if (!appIsReady || !sessionReady) return null; 
+  if (!appIsReady || !sessionReady || !appearanceReady) return null;
+  if (userId && (locationGate.checking || locationGate.blocked)) return <ShiftLocationGate gate={locationGate} colors={colors}/>; 
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -714,7 +681,7 @@ function AppContent() {
             </View>
           }
         >
-          <NavigationContainer ref={navigationRef}>
+          <NavigationContainer ref={navigationRef} theme={navigationTheme}>
             <Stack.Navigator initialRouteName={initialScreen} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
               <Stack.Screen name="Login" component={LoginScreen} />
               <Stack.Screen name="Main" component={MainTabs} />
@@ -733,10 +700,10 @@ function AppContent() {
       </ErrorBoundary>
 
       <Modal visible={showAlertModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay,{backgroundColor:colors.overlay}]}>
           <View style={[styles.alertModal, { backgroundColor: colors.surface, borderColor: colors.border }, currentAlert?.severity === 'critical' ? styles.alertCritical : currentAlert?.severity === 'warning' ? styles.alertWarning : styles.alertInfo]}>
             <View style={{ alignItems: 'center', marginBottom: 16 }}>
-              <AlertCircle size={48} color={currentAlert?.severity === 'critical' ? colors.danger : currentAlert?.severity === 'warning' ? colors.warning : colors.info} />
+              <AlertCircle size={28} color={currentAlert?.severity === 'critical' ? colors.danger : currentAlert?.severity === 'warning' ? colors.warning : colors.info} />
             </View>
             <Text style={[styles.alertHeader, { color: colors.textSecondary }]}>
               {currentAlert?.severity === 'critical' ? 'CRITICAL ALERT' : currentAlert?.severity === 'warning' ? 'WARNING' : 'SYSTEM INFO'}
@@ -753,15 +720,15 @@ function AppContent() {
       </Modal>
 
       {showCustomSplash && (
-        <Animated.View style={[styles.customSplashContainer, { opacity: splashFadeAnim }]}>
-          <StatusBar barStyle="light-content" backgroundColor="#020817" />
+        <Animated.View style={[styles.customSplashContainer, { opacity: splashFadeAnim, backgroundColor:colors.background }]}>
+          <StatusBar barStyle={isDark?"light-content":"dark-content"} backgroundColor={colors.background} />
           <View style={styles.splashCenterContent}>
-            <Text style={styles.splashBrand}><Text style={{ color: '#FFFFFF' }}>Uni</Text><Text style={{ color: '#0EA5E9' }}>VITA</Text></Text>
-            <Text style={styles.splashTagline}>SIMPLER  •  SMARTER  •  TOGETHER</Text>
+            <Text style={styles.splashBrand}><Text style={{ color: colors.textPrimary }}>Uni</Text><Text style={{ color: colors.primary }}>VITA</Text></Text>
+            <Text style={[styles.splashTagline,{color:colors.textSecondary}]}>Instructor workspace</Text>
           </View>
           <View style={styles.progressBarWrapper}>
-            <View style={styles.progressBarTrack}>
-              <Animated.View style={[styles.progressBarFill, { width: progressAnim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
+            <View style={[styles.progressBarTrack,{backgroundColor:colors.border}]}>
+              <Animated.View style={[styles.progressBarFill, { backgroundColor:colors.primary,width: progressAnim.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
             </View>
           </View>
         </Animated.View>
@@ -773,14 +740,14 @@ function AppContent() {
 const styles = StyleSheet.create({
   customSplashContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%', backgroundColor: '#020817', zIndex: 99999, elevation: 99999, justifyContent: 'center', alignItems: 'center' },
   splashCenterContent: { alignItems: 'center', marginBottom: 60 },
-  splashBrand: { fontFamily: 'Sora_700Bold', fontSize: 54, letterSpacing: 2, marginBottom: 12 },
-  splashTagline: { fontFamily: 'Inter_18pt-Medium', color: '#94A3B8', fontSize: 10, letterSpacing: 3 },
+  splashBrand: { fontFamily: 'Sora_700Bold', fontSize: 36, letterSpacing: -1, marginBottom: 12 },
+  splashTagline: { fontFamily: 'Inter_18pt-Medium', color: '#94A3B8', fontSize: 13, letterSpacing: 0 },
   progressBarWrapper: { position: 'absolute', bottom: 80, width: '100%', alignItems: 'center' },
   progressBarTrack: { width: 140, height: 4, backgroundColor: '#1E293B', borderRadius: 4, overflow: 'hidden' },
   progressBarFill: { height: '100%', backgroundColor: '#00D8D6', borderRadius: 4 },
   
   modalOverlay: { flex: 1, backgroundColor: 'rgba(6, 9, 19, 0.85)', justifyContent: 'center', alignItems: 'center', padding: 20 },
-  alertModal: { width: '100%', borderRadius: 20, padding: 24, borderWidth: 1 },
+  alertModal: { width: '100%', maxWidth:480, borderRadius: 20, padding: 24, borderWidth: 1 },
   alertCritical: { borderColor: '#F87171' },
   alertWarning: { borderColor: '#FBBF24' },
   alertInfo: { borderColor: '#60A5FA' },

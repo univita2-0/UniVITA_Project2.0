@@ -360,7 +360,7 @@ export default function NotificationsScreen({ navigation }) {
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
-        backgroundColor={isLight ? '#F8FAFC' : colors.background}
+        backgroundColor={isLight ? colors.background : colors.background}
         translucent={Platform.OS === 'android'}
       />
       
@@ -375,7 +375,7 @@ export default function NotificationsScreen({ navigation }) {
       <View style={{ flexDirection: 'row', flexWrap:'wrap', paddingHorizontal: 16, paddingVertical: 10, gap: 8 }}>
         {['All', 'Unread', 'Requests', 'Attendance', 'Schedule', 'Announcements'].map(filter => (
           <TouchableOpacity key={filter} onPress={() => setCategoryFilter(filter)} accessibilityRole="button"
-            style={{ paddingHorizontal: 10, paddingVertical: 9, borderRadius: 12, backgroundColor: categoryFilter === filter ? '#0D9488' : colors.surface, borderWidth: 1, borderColor: categoryFilter === filter ? '#0D9488' : colors.border }}>
+            style={{ paddingHorizontal: 10, paddingVertical: 9, borderRadius: 12, backgroundColor: categoryFilter === filter ? colors.buttonBg : colors.surface, borderWidth: 1, borderColor: categoryFilter === filter ? colors.primary : colors.border }}>
             <Text style={{ fontSize: 11, fontFamily: 'Inter_18pt-Bold', color: categoryFilter === filter ? '#FFFFFF' : colors.textPrimary }}>{filter}</Text>
           </TouchableOpacity>
         ))}
@@ -387,46 +387,46 @@ export default function NotificationsScreen({ navigation }) {
         nestedScrollEnabled={true}
         alwaysBounceVertical={true}
       >
-        {!!emergencyError && <Text style={{color:'#B45309',padding:12}}>{emergencyError}</Text>}
+        {!!emergencyError && <Text style={{color:colors.warning,padding:12}}>{emergencyError}</Text>}
         {!!requestLoadError && <Text style={{color:colors.textSecondary,padding:12}}>{requestLoadError}</Text>}
-         {!!c14Error && <Text style={{color:'#B45309',padding:12}}>{c14Error}</Text>}
-        {!!c15ReadError && <Text style={{color:'#B45309',paddingHorizontal:12,paddingBottom:8}}>{c15ReadError}</Text>}
+         {!!c14Error && <Text style={{color:colors.warning,padding:12}}>{c14Error}</Text>}
+        {!!c15ReadError && <Text style={{color:colors.warning,paddingHorizontal:12,paddingBottom:8}}>{c15ReadError}</Text>}
         {loading ? (
-          <ActivityIndicator size="large" color="#0D9488" style={{ marginTop: 40 }} />
+          <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
         ) : filteredNotifications.length === 0 ? (
           <View style={styles.emptyState}>
             <Inbox size={48} color={colors.textSecondary} opacity={0.5} />
-            <Text style={styles.emptyTitle}>All Caught Up!</Text>
+            <Text style={styles.emptyTitle}>No notifications</Text>
             <Text style={styles.emptySub}>No notifications match the selected filter.</Text>
           </View>
         ) : (
           filteredNotifications.map(item => (
-            <TouchableOpacity key={item.id} style={[styles.card, item.unread && {borderColor:'#0D9488',borderWidth:1}]} onPress={() => openNotification(item)}>
+            <TouchableOpacity key={item.id} style={[styles.card, item.unread && {backgroundColor:colors.selection,borderLeftWidth:3,borderLeftColor:colors.primary}]} onPress={() => openNotification(item)}>
               <View style={styles.iconBox}>
                 {getIcon(item.type)}
               </View>
               <View style={styles.cardContent}>
                 <View style={styles.titleRow}>
-                  <Text style={styles.titleText}>{item.title}</Text>
+                  <Text style={styles.titleText}>{item.title}{item.unread ? " · Unread" : ""}</Text>
                   <Text style={styles.dateText}>{formatPHTDateTime(item.date)}</Text>
                 </View>
                 <Text style={styles.remarksText} numberOfLines={3}>{item.remarks}</Text>
                 <View style={styles.statusWrap}>
                   {item.emergency ? (
                      <View style={styles.badgeNeutral}>
-                       <AlertTriangle size={12} color={item.severity === 'critical' ? '#DC2626' : item.severity === 'warning' ? '#D97706' : colors.textSecondary} />
+                       <AlertTriangle size={12} color={item.severity === 'critical' ? colors.danger : item.severity === 'warning' ? colors.warning : colors.textSecondary} />
                        <Text style={styles.badgeTextNeutral}>
                          {`${item.severity === 'critical' ? 'Emergency' : item.severity === 'warning' ? 'Warning' : 'General'} · ${item.unread ? 'Acknowledge' : 'Acknowledged'}`}
                        </Text>
                      </View>
                    ) : item.status === 'approved' ? (
                     <View style={styles.badgeSuccess}>
-                      <CheckCircle size={12} color="#059669" />
+                      <CheckCircle size={12} color={colors.success} />
                       <Text style={styles.badgeTextSuccess}>Approved</Text>
                     </View>
                   ) : item.status === 'rejected' ? (
                     <View style={styles.badgeDanger}>
-                      <XCircle size={12} color="#DC2626" />
+                      <XCircle size={12} color={colors.danger} />
                       <Text style={styles.badgeTextDanger}>Rejected</Text>
                     </View>
                   ) : item.status === 'pending' ? (

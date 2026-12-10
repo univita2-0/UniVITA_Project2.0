@@ -2,34 +2,33 @@
   "expo": {
     "name": "UniVITA",
     "slug": "mobile",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/univita-ios.png",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
-    
-"ios": {
-  "supportsTablet": true,
-  "icon": "./assets/images/univita-ios.png",
-  "infoPlist": {
-    "UIBackgroundModes": [
-      "location",
-      "fetch"
-    ],
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "UniVITA requires location access to verify attendance during your scheduled shifts.",
-    "NSLocationAlwaysUsageDescription": "Allow UniVITA to track your location in the background to ensure shift compliance.",
-    "NSLocationWhenInUseUsageDescription": "Allow UniVITA to use your location when the app is in use."
-  }
-},
+    "ios": {
+      "supportsTablet": true,
+      "icon": "./assets/images/univita-ios.png",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location",
+          "fetch"
+        ],
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "UniVITA requires location access to verify attendance during your scheduled shifts.",
+        "NSLocationAlwaysUsageDescription": "Allow UniVITA to track your location in the background to ensure shift compliance.",
+        "NSLocationWhenInUseUsageDescription": "Allow UniVITA to use your location when the app is in use."
+      }
+    },
     "android": {
       "package": "com.univita.hct",
-      "versionCode": 2,
+      "versionCode": 3,
       "ndkVersion": "27.1.12297006",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-  "foregroundImage": "./assets/images/univita-android.png",
-  "backgroundColor": "#FFFFFF"
-},
+        "foregroundImage": "./assets/images/univita-android.png",
+        "backgroundColor": "#FFFFFF"
+      },
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_FINE_LOCATION",
@@ -77,7 +76,14 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "univita"
+        }
+      ]
     ],
     "experiments": {
       "reactCompiler": true

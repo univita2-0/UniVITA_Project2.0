@@ -1,3 +1,6 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatePanel } from './EnterpriseUI';
+import { mobileFetch } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 import { mobilePeriod, mobileMoney, paymentLabel } from './MobileLayout';
 // src/screens/MyPayrollScreen.js
@@ -62,7 +65,7 @@ export default function MyPayrollScreen({ navigation }) {
       }
       const token = await AsyncStorage.getItem('auth_token');
       if (!token) throw new Error('Your payroll session is unavailable. Please sign in again.');
-      const response = await fetch(`${API_URL}/payroll/employee-history/${encodeURIComponent(employeeId)}`, {
+      const response = await mobileFetch(`${API_URL}/payroll/employee-history/${encodeURIComponent(employeeId)}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
       });
       if (!response.ok) throw new Error(`Payroll request failed (HTTP ${response.status}).`);
@@ -102,12 +105,9 @@ export default function MyPayrollScreen({ navigation }) {
                             Number(record.late_deduction || 0);
 
     return (
-      <View style={styles.primaryCard}>
+      <LinearGradient colors={colors.heroGradient} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.primaryCard}>
         <View style={styles.primaryCardHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={styles.iconCircle}>
-              <Wallet size={20} color={isLight ? "#0F172A" : "#FFFFFF"} strokeWidth={1.5} />
-            </View>
+          <View style={{ flex:1,minWidth:0,flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Text style={styles.primaryCardTitle}>{mobilePeriod(record)}</Text>
           </View>
           <View style={styles.statusBadge}>
@@ -123,7 +123,7 @@ export default function MyPayrollScreen({ navigation }) {
         <View style={styles.primaryCardFooter}>
           <View style={styles.footerItem}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              <ArrowDownToLine size={14} color={isLight ? "#059669" : "#34D399"} />
+              
               <Text style={styles.footerLabel}>Gross Pay</Text>
             </View>
             <Text style={styles.footerValue}>{formatCurrency(record.gross_pay)}</Text>
@@ -131,7 +131,7 @@ export default function MyPayrollScreen({ navigation }) {
           <View style={styles.footerDivider} />
           <View style={styles.footerItem}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-              <ArrowUpFromLine size={14} color={isLight ? "#DC2626" : "#F87171"} />
+              
               <Text style={styles.footerLabel}>Deductions</Text>
             </View>
             <Text style={styles.footerValue}>{formatCurrency(totalDeductions)}</Text>
@@ -139,10 +139,10 @@ export default function MyPayrollScreen({ navigation }) {
         </View>
 
         <TouchableOpacity style={styles.viewDetailsBtn} onPress={() => openDetailModal(record)} activeOpacity={0.85}>
-          <Text style={styles.viewDetailsBtnText}>View Full Payslip</Text>
-          <ChevronRight size={18} color={isLight ? "#0F172A" : colors.textPrimary} />
+          <Text style={styles.viewDetailsBtnText}>View payslip</Text>
+          <ChevronRight size={18} color={colors.hero} />
         </TouchableOpacity>
-      </View>
+      </LinearGradient>
     );
   };
 
@@ -154,7 +154,7 @@ export default function MyPayrollScreen({ navigation }) {
       key={record.id}
     >
       <View style={styles.historyIconWrapper}>
-        <FileText size={20} color={isLight ? "#64748B" : colors.textSecondary} strokeWidth={1.5} />
+        <FileText size={20} color={isLight ? colors.textSecondary : colors.textSecondary} strokeWidth={1.5} />
       </View>
       <View style={styles.historyInfo}>
         <Text style={styles.historyMonth}>{mobilePeriod(record)}</Text>
@@ -162,7 +162,7 @@ export default function MyPayrollScreen({ navigation }) {
       </View>
       <View style={styles.historyAmountWrapper}>
         <Text style={styles.historyAmount}>{formatCurrency(record.net_pay)}</Text>
-        <ChevronRight size={18} color={isLight ? "#CBD5E1" : colors.border} />
+        <ChevronRight size={18} color={isLight ? colors.border : colors.border} />
       </View>
     </TouchableOpacity>
   );
@@ -210,7 +210,7 @@ export default function MyPayrollScreen({ navigation }) {
                 <Text style={styles.modalSubtitle}>{mobilePeriod(p)}</Text><Text style={styles.modalSubtitle}>{paymentLabel(p.status)}</Text>
               </View>
               <TouchableOpacity onPress={() => setShowDetailModal(false)} style={styles.closeButton} activeOpacity={0.8}>
-                <X size={20} color={isLight ? "#64748B" : colors.textSecondary} />
+                <X size={20} color={isLight ? colors.textSecondary : colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -264,7 +264,7 @@ export default function MyPayrollScreen({ navigation }) {
               {/* DEDUCTIONS SECTION */}
               <View style={styles.receiptSection}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-                  <TrendingDown size={18} color={isLight ? "#EF4444" : "#F87171"} strokeWidth={1.5} />
+                  <TrendingDown size={18} color={isLight ? colors.danger : colors.danger} strokeWidth={1.5} />
                   <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Deductions</Text>
                 </View>
                 
@@ -310,7 +310,7 @@ export default function MyPayrollScreen({ navigation }) {
                 <View style={styles.receiptDivider} />
                 <View style={styles.receiptRow}>
                   <Text style={styles.receiptLabelPremium}>Total Deductions</Text>
-                  <Text style={[styles.receiptValuePremium, { color: isLight ? '#EF4444' : '#F87171' }]}>-{formatCurrency(totalDeductions)}</Text>
+                  <Text style={[styles.receiptValuePremium, { color: isLight ? colors.danger : colors.danger }]}>-{formatCurrency(totalDeductions)}</Text>
                 </View>
               </View>
 
@@ -329,7 +329,7 @@ export default function MyPayrollScreen({ navigation }) {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={isLight ? "#0F172A" : colors.textPrimary} />
+        <ActivityIndicator size="large" color={isLight ? colors.textPrimary : colors.textPrimary} />
       </View>
     );
   }
@@ -341,34 +341,17 @@ export default function MyPayrollScreen({ navigation }) {
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? "#0F172A" : colors.textPrimary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : colors.textPrimary} />}
         >
           <Text style={styles.sectionHeading}>Latest Payslip</Text>
           {error && sorted.length>0 && <TouchableOpacity onPress={loadData} style={{padding:12,marginBottom:12}}><Text style={{color:colors.textSecondary}}>Refresh failed. Showing last loaded payroll records. Tap to retry.</Text></TouchableOpacity>}
           
           {error && !sorted.length ? (
-            <View style={styles.emptyCard}>
-              <View style={styles.emptyIconWrapper}>
-                <CalendarDays size={32} color="#EF4444" strokeWidth={1.5} />
-              </View>
-              <Text style={styles.emptyText}>Failed to load payslips</Text>
-              <Text style={styles.emptySubtext}>Please check your internet connection.</Text>
-              <TouchableOpacity style={styles.viewDetailsBtn} onPress={loadData} activeOpacity={0.85}>
-                <Text style={styles.viewDetailsBtnText}>Tap to Retry</Text>
-              </TouchableOpacity>
-            </View>
+            <StatePanel title="Unable to load payslips" description="Check your internet connection and try again." actionLabel="Retry" onAction={loadData}/>
           ) : currentMonthPayslips.length > 0 ? (
             currentMonthPayslips.map(record => <React.Fragment key={record.id}>{renderCurrentMonthCard(record)}</React.Fragment>)
           ) : (
-            <View style={styles.emptyCard}>
-              <View style={styles.emptyIconWrapper}>
-                <CalendarDays size={32} color={isLight ? "#94A3B8" : colors.textSecondary} strokeWidth={1.5} />
-              </View>
-              <Text style={styles.emptyText}>No payslip yet</Text>
-              <Text style={styles.emptySubtext}>
-                Your finalized payslip will appear here once HR releases it for the applicable payroll cutoff.
-              </Text>
-            </View>
+            <StatePanel title="No payslip yet" description="Your finalized payslip will appear here once HR releases it for the applicable payroll cutoff."/>
           )}
 
           {sorted.length > 1 && (

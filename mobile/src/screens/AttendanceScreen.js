@@ -1,10 +1,14 @@
+import { useTheme } from '../context/ThemeContext';
 import React, { useRef, useState } from 'react';
 import { View, Text, Alert, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import api from '../services/api';
+import axios from 'axios';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_URL } from './api';
 
 export default function AttendanceScreen() {
+  const {colors}=useTheme();
   const [loading, setLoading] = useState(false);
   const busy = useRef(false);
 
@@ -62,8 +66,10 @@ export default function AttendanceScreen() {
       data.append('gps_timestamp', new Date(reading.timestamp).toISOString());
 
       const endpoint = type === 'in' ? '/attendance/clock-in' : '/attendance/clock-out';
-      const response = await api.post(endpoint, data, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+      const token = await AsyncStorage.getItem('auth_token');
+      if (!token) throw new Error('Please sign in again.');
+      const response = await axios.post(`${API_URL}${endpoint}`, data, {
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'multipart/form-data' },
       });
       if (response.data?.success === false) {
         throw new Error(response.data.message || 'Attendance could not be recorded.');
@@ -79,25 +85,26 @@ export default function AttendanceScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={{padding:16,flexGrow:1,width:'100%',maxWidth:720,alignSelf:'center'}}>
+    <ScrollView style={{backgroundColor:colors.background}} contentContainerStyle={{padding:16,flexGrow:1,width:'100%',maxWidth:720,alignSelf:'center'}}>
+      <Text style={{fontSize:22,fontWeight:"700",color:colors.textPrimary,marginBottom:16}}>Attendance</Text>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#0F766E', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: colors.buttonBg, padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('in')}
         disabled={loading}
       >
-        <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>Clock In</Text>
+        <Text style={{ color: colors.buttonText, textAlign: 'center', fontWeight: 'bold' }}>Clock In</Text>
       </TouchableOpacity>
       <TouchableOpacity
         accessibilityRole="button"
-        style={{ backgroundColor: '#0F766E', padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
+        style={{ backgroundColor: colors.buttonBg, padding: 14, minHeight:48, borderRadius: 8, marginBottom: 12, opacity: loading ? 0.6 : 1 }}
         onPress={() => handleClock('out')}
         disabled={loading}
       >
-        <Text style={{ color: 'white', textAlign: 'center', fontWeight: 'bold' }}>Clock Out</Text>
+        <Text style={{ color: colors.buttonText, textAlign: 'center', fontWeight: 'bold' }}>Clock Out</Text>
       </TouchableOpacity>
-      {loading && <ActivityIndicator color="#0D9488" />}
-      <Text style={{ textAlign: 'center', color: '#64748B', fontSize: 12 }}>
+      {loading && <ActivityIndicator color={colors.primary} />}
+      <Text style={{ textAlign: 'center', color: colors.textSecondary, fontSize: 12 }}>
         Attendance requires a valid schedule, GPS verification, and a selfie. Approved leave restrictions are enforced by the server.
       </Text>
     </ScrollView>
