@@ -1,6 +1,6 @@
-import { useTheme } from '../context/ThemeContext';
-import { AppearanceOptions } from './EnterpriseUI';
-import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
+import { themeColors } from '../context/ThemeContext';
+import { useIsFocused } from '@react-navigation/native';
+import { useMobileLayout, responsiveMobileStyles } from './MobileLayout';
 // src/screens/LoginScreen.js
 import React, { useState, useRef, useEffect } from 'react';
 import {
@@ -21,8 +21,10 @@ const DEVICE_REASONS = [
 
 export default function LoginScreen({ navigation }) {
   const layout = useMobileLayout();
-  const { colors, isDark } = useTheme();
-  const styles = React.useMemo(() => getLoginStyles(layout, colors, !isDark), [layout, colors, isDark]);
+  // Authentication always uses navy slate; do not change the saved app appearance.
+  const colors = themeColors.dark;
+  const isFocused = useIsFocused();
+  const styles = React.useMemo(() => getLoginStyles(layout), [layout]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -351,7 +353,7 @@ const handleVerifyOtp = async () => {
     }
     if (result?.success && result?.requiresPasswordChange) {
       if (!result.changeToken) {
-        showToast('Password setup unavailable. Sign in again.', 'error');
+        showToast('Password setup unavailable. Log in again.', 'error');
         setShowOtpModal(false);
         return;
       }
@@ -434,7 +436,7 @@ const handleVerifyOtp = async () => {
   
 const handleFirstLoginPasswordChange = async () => {
   if (!firstLoginToken) {
-    setFirstLoginError('Password setup has expired. Sign in again.');
+    setFirstLoginError('Password setup has expired. Log in again.');
     setShowFirstLoginModal(false);
     return;
   }
@@ -463,7 +465,7 @@ const handleFirstLoginPasswordChange = async () => {
     setFirstLoginConfirm('');
     setPassword('');
     setShowFirstLoginModal(false);
-    Alert.alert('Password Created', 'Sign in again with your new personal password.');
+    Alert.alert('Password Created', 'Log in again with your new personal password.');
   } catch (error) {
     setFirstLoginError(error.response?.data?.message || error.message || 'Unable to change password.');
   } finally {
@@ -639,7 +641,7 @@ const handleResendOtp = async () => {
   if (checkingSession) {
     return (
       <SafeAreaView style={[styles.safeArea, { justifyContent: 'center', alignItems: 'center' }]}>
-        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background} />
+        {isFocused && <StatusBar barStyle="light-content" backgroundColor={colors.background} />}
         <ActivityIndicator size="large" color={colors.primary} />
       </SafeAreaView>
     );
@@ -647,29 +649,29 @@ const handleResendOtp = async () => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={colors.background} />
+      {isFocused && <StatusBar barStyle="light-content" backgroundColor={colors.background} />}
 
       {!(showOtpModal || showForgotModal || showFirstLoginModal || deviceOffer) && renderToast()}
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardView}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{flexGrow:1,justifyContent:"center",paddingVertical:16}}><View style={styles.containerInner}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.scrollContent}><View style={styles.containerInner}>
           
           <View style={styles.header}>
             <Text style={styles.brandTitle}>
               <Text style={{ color: colors.textPrimary }}>Uni</Text>
               <Text style={{ color: colors.primary }}>VITA</Text>
             </Text>
-            <Text style={styles.brandSubtitle}>Instructor Portal</Text>
+            <Text style={styles.brandSubtitle}>HCT Academy</Text>
             <View style={styles.headerDivider} />
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardHeaderTitle}>Sign in</Text>
+            <Text style={styles.cardHeaderTitle}>Log in</Text>
             
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Email</Text>
               <View style={styles.inputWrapper}>
-                <TextInput
+                <TextInput keyboardAppearance="dark"
                   style={styles.input}
                   placeholder="employee@example.com"
                   placeholderTextColor={colors.placeholder}
@@ -685,8 +687,8 @@ const handleResendOtp = async () => {
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Password</Text>
               <View style={[styles.inputWrapper, { flexDirection: 'row', alignItems: 'center' }]}>
-                <TextInput
-                  style={[styles.input, { flex: 1, height: 50, borderWidth: 0, backgroundColor: 'transparent' }]}
+                <TextInput keyboardAppearance="dark"
+                  style={[styles.input, { flex: 1, borderWidth: 0, backgroundColor: 'transparent' }]}
                   secureTextEntry={!showPassword}
                   autoComplete="current-password" accessibilityLabel="Password"
                   placeholder="******"
@@ -707,7 +709,7 @@ const handleResendOtp = async () => {
                 <Text style={styles.checkboxLabel}>Stay logged in</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity onPress={() => setShowForgotModal(true)} accessibilityRole="button" style={{minHeight:48,justifyContent:"center"}} activeOpacity={0.8}>
+              <TouchableOpacity onPress={() => setShowForgotModal(true)} accessibilityRole="button" style={styles.forgotButton} activeOpacity={0.8}>
                 <Text style={styles.forgotText}>Forgot Password?</Text>
               </TouchableOpacity>
             </View>
@@ -718,10 +720,9 @@ const handleResendOtp = async () => {
               disabled={loading}
               activeOpacity={0.8}
             >
-              {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.signInText}>Sign in</Text>}
+              {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.signInText}>Log in</Text>}
             </TouchableOpacity>
           </View>
-          <View style={{marginTop:20}}><AppearanceOptions compact /></View>
         </View></ScrollView>
       </KeyboardAvoidingView>
 
@@ -743,7 +744,7 @@ const handleResendOtp = async () => {
                   </TouchableOpacity>)}
                 </View>
                 <Text style={styles.inputLabel}>Explanation</Text>
-                <TextInput style={[styles.resetInput,{height:96,textAlignVertical:'top',paddingTop:10,marginBottom:8}]} multiline maxLength={500}
+                <TextInput keyboardAppearance="dark" style={[styles.resetInput,{height:96,textAlignVertical:'top',paddingTop:10,marginBottom:8}]} multiline maxLength={500}
                   editable={!deviceSubmitting} value={deviceDetails} onChangeText={setDeviceDetails}
                   placeholder="Briefly explain why you need a replacement." placeholderTextColor={colors.placeholder} accessibilityLabel="Reset explanation" />
                 <Text style={styles.firstLoginHelp}>An administrator must approve this phone. Your account records will not be deleted.</Text>
@@ -769,7 +770,7 @@ const handleResendOtp = async () => {
           <View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             <Text style={styles.modalTitle}>Verify your sign-in</Text>
             <Text style={styles.modalSubtitle}>Enter the 6-digit security code sent to your email.</Text>
-            <TextInput
+            <TextInput keyboardAppearance="dark"
               style={styles.otpInput}
               placeholder="000000"
               placeholderTextColor={colors.placeholder}
@@ -815,7 +816,7 @@ const handleResendOtp = async () => {
             </Text>
             <Text style={styles.firstLoginHelp}>New password</Text>
             <View style={styles.firstLoginPasswordRow}>
-              <TextInput style={styles.firstLoginPasswordInput}
+              <TextInput keyboardAppearance="dark" style={styles.firstLoginPasswordInput}
                 secureTextEntry={!showFirstLoginPassword}
                 placeholder="Enter new password" placeholderTextColor={colors.placeholder}
                 value={firstLoginPassword}
@@ -829,7 +830,7 @@ const handleResendOtp = async () => {
             </View>
             <Text style={styles.firstLoginHelp}>Confirm password</Text>
             <View style={styles.firstLoginPasswordRow}>
-              <TextInput style={styles.firstLoginPasswordInput}
+              <TextInput keyboardAppearance="dark" style={styles.firstLoginPasswordInput}
                 secureTextEntry={!showFirstLoginConfirm}
                 placeholder="Confirm new password" placeholderTextColor={colors.placeholder}
                 value={firstLoginConfirm}
@@ -854,7 +855,7 @@ const handleResendOtp = async () => {
             <TouchableOpacity disabled={firstLoginSaving}
               onPress={() => { setShowFirstLoginModal(false); setFirstLoginToken(''); setFirstLoginPassword(''); setFirstLoginConfirm(''); setFirstLoginError(''); }}
               style={{ marginTop: 16 }}>
-              <Text style={styles.cancelText}>Cancel and Return to Sign In</Text>
+              <Text style={styles.cancelText}>Cancel and Return to Log In</Text>
             </TouchableOpacity>
           </ScrollView></View>
         </KeyboardAvoidingView>
@@ -870,7 +871,7 @@ const handleResendOtp = async () => {
               <>
                 <Text style={styles.modalTitle}>Password Recovery</Text>
                 <Text style={styles.modalSubtitle}>Enter your registered instructor email address.</Text>
-                <TextInput
+                <TextInput keyboardAppearance="dark"
                   style={styles.resetInput}
                   placeholder="Enter your Email"
                   placeholderTextColor={colors.placeholder}
@@ -892,7 +893,7 @@ const handleResendOtp = async () => {
                 <Text style={styles.modalSubtitle}>
                   Enter the 6-digit code sent to <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary }}>{resetEmail}</Text>.
                 </Text>
-                <TextInput
+                <TextInput keyboardAppearance="dark"
                   style={styles.otpInput}
                   placeholder="000000"
                   placeholderTextColor={colors.placeholder}
@@ -923,7 +924,7 @@ const handleResendOtp = async () => {
               <>
                 <Text style={styles.modalTitle}>Create new password</Text>
                 <Text style={styles.modalSubtitle}>Enter and confirm your new secure password.</Text>
-                <TextInput
+                <TextInput keyboardAppearance="dark"
                   style={styles.resetInput}
                   secureTextEntry
                   placeholder="New password (8+ chars, 1 upper, 1 special)"
@@ -932,7 +933,7 @@ const handleResendOtp = async () => {
                   onChangeText={setResetNewPassword}
                   autoFocus
                 />
-                <TextInput
+                <TextInput keyboardAppearance="dark"
                   style={styles.resetInput}
                   secureTextEntry
                   placeholder="Confirm new password"
@@ -956,7 +957,9 @@ const handleResendOtp = async () => {
   );
 }
 
-const getLoginStyles = (layout, colors, isLight) => StyleSheet.create(responsiveMobileStyles({
+const getLoginStyles = (layout) => {
+  const colors = themeColors.dark;
+  const base = responsiveMobileStyles({
   safeArea: { flex: 1, backgroundColor: '#060913' },
   keyboardView: { flex: 1, justifyContent: 'center' },
   containerInner: { width: '100%', maxWidth: 420, alignSelf: 'center', paddingHorizontal: 24 },
@@ -1028,4 +1031,37 @@ const getLoginStyles = (layout, colors, isLight) => StyleSheet.create(responsive
   timerText: { fontFamily: 'Inter_18pt-Medium', fontSize: 13, color: '#94A3B8' },
   resendLink: { fontFamily: 'Inter_18pt-Bold', color: '#FFFFFF', fontSize: 13 },
   cancelText: { fontFamily: 'Inter_18pt-Medium', color: '#94A3B8', fontSize: 13, textAlign: 'center', width: '100%' },
-}, layout, 'LoginScreen', colors, isLight));
+}, layout, 'LoginScreen', colors, false);
+
+  // Screen-local overrides must be applied after the shared responsive styles.
+  // Top alignment leaves room for the keyboard and scrolls on short displays.
+  const topSpacing = layout.short ? 16 : layout.fontScale > 1.25 ? 24 : Math.max(28, Math.min(64, Math.round(layout.height * 0.07)));
+  return StyleSheet.create({
+    ...base,
+    safeArea: { ...base.safeArea, backgroundColor: colors.background },
+    keyboardView: { flex: 1 },
+    scrollContent: {
+  flexGrow: 1,
+  justifyContent: 'center',
+  paddingVertical: 24,
+},
+    containerInner: { ...base.containerInner, width: '100%', maxWidth: 440, paddingTop: 0, paddingHorizontal: layout.width < 360 ? 20 : 24 },
+    header: { ...base.header, alignItems: 'center', marginBottom: layout.short ? 18 : 28 },
+    brandTitle: { ...base.brandTitle, fontSize: layout.width < 360 ? 30 : 34, textAlign: 'center', letterSpacing: -0.8 },
+    brandSubtitle: { ...base.brandSubtitle, fontSize: 14, textAlign: 'center', color: colors.textSecondary, marginTop: 6 },
+    headerDivider: { ...base.headerDivider, alignSelf: 'center', width: 36, height: 2, marginTop: 12, backgroundColor: colors.primary },
+    cardHeaderTitle: { ...base.cardHeaderTitle, textAlign: 'center', fontSize: 23, fontFamily: 'Inter_18pt-Medium', marginBottom: 22, color: colors.textPrimary },
+    inputGroup: { ...base.inputGroup, marginBottom: 16 },
+    inputLabel: { ...base.inputLabel, color: colors.textPrimary, fontSize: 13 },
+    inputWrapper: { ...base.inputWrapper, backgroundColor: colors.surface, borderColor: '#64748B', borderRadius: 10 },
+    input: { ...base.input, color: colors.textPrimary, minHeight: 52, paddingVertical: 12, fontSize: 15 },
+    rowBetween: { ...base.rowBetween, flexWrap: 'wrap', gap: 8, marginTop: 0, marginBottom: 12 },
+    checkboxRow: { ...base.checkboxRow, minHeight: 48, flexShrink: 1 },
+    checkboxLabel: { ...base.checkboxLabel, color: colors.textSecondary, fontSize: 13 },
+    forgotButton: { minHeight: 48, justifyContent: 'center', flexShrink: 1, marginLeft: 'auto' },
+    forgotText: { ...base.forgotText, color: colors.primary, fontSize: 13 },
+    signInButton: { ...base.signInButton, backgroundColor: colors.buttonBg, minHeight: 52, borderRadius: 10 },
+    signInText: { ...base.signInText, color: colors.buttonText, fontSize: 15, fontFamily: 'Inter_18pt-Medium' },
+    modalOverlay: { ...base.modalOverlay, backgroundColor: colors.overlay },
+  });
+};

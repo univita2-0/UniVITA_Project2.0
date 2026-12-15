@@ -1386,3 +1386,12 @@
 @media(max-width:980px) { .ap-landing .ap-loading-contact { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:700px) { .ap-landing .ap-loading-cards { grid-template-columns:minmax(0,1fr); gap:12px; } .ap-landing .ap-loading-card-lines { padding:16px; } }
 @media(prefers-reduced-motion:reduce) { .ap-landing :is(.ap-public-loading-track span,.ap-skeleton-block,.ap-cd-skeleton-row i,.ap-inline-spinner,.ap-loading-dot) { animation:none!important; } .ap-landing .ap-public-loading-track span { width:100%; } }
+
+
+/* Performance: keep the existing visual style without continuous decorative repainting. */
+.ap-landing :is(.float-1, .float-2, .float-3) { animation: none; }
+.ap-landing .ap-header { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+@media (max-width: 900px) {
+  .ap-landing .ap-header { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+.ap-landing :is(.ap-image-placeholder, .ap-cd-skeleton-row i) { animation: none; }

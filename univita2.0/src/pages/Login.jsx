@@ -354,7 +354,7 @@ const handleVerifyOtp = async (e) => {
       setPassword('');
       setShowNewPassword(false);
       setStep('login');
-      toast.success('Password created. Sign in again with your new password.');
+      toast.success('Password created. Login again with your new password.');
     } catch (error) {
       setFirstLoginError('Unable to update password. Check your connection.');
     } finally {
@@ -604,7 +604,7 @@ const handleResendOtp = async () => {
             </div>
 
             <button type="submit" className="cl-btn-primary mt-2" disabled={otpLoading}>
-              {otpLoading ? 'Authenticating...' : 'Sign In'}
+              {otpLoading ? 'Authenticating...' : 'Login'}
             </button>
           </form>
         )}
@@ -704,7 +704,7 @@ const handleResendOtp = async () => {
               </button>
               <button type="button" className="cl-btn-secondary"
                 onClick={() => { setFirstLoginToken(''); setNewPassword(''); setConfirmPassword(''); setStep('login'); }}>
-                Cancel and Return to Sign In
+                Cancel and Return to Login
               </button>
             </form>
           </div>

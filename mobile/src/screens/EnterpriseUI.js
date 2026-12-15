@@ -1,25 +1,21 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Switch } from 'react-native';
 import { useTheme, design } from '../context/ThemeContext';
 
 export function AppearanceOptions({compact=false}) {
-  const {mode,setMode,colors}=useTheme();
-  const {width,fontScale}=useWindowDimensions();
-  const stacked=width<340 || fontScale>1.25;
-  return <View style={{gap:8}}>
-    {!compact && <Text style={{color:colors.textSecondary,fontSize:13,lineHeight:19}}>Choose your preferred appearance or follow your phone’s settings.</Text>}
-    <View style={{flexDirection:stacked?'column':'row',gap:8}} accessibilityRole="radiogroup">
-      {[['light','Light'],['dark','Dark teal'],['system','System']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="radio" accessibilityLabel={key==='system'?'System default':label} accessibilityState={{checked:mode===key}} activeOpacity={0.8} onPress={()=>setMode(key)} style={{flex:stacked?0:1,minHeight:48,paddingHorizontal:8,paddingVertical:10,alignItems:'center',justifyContent:'center',borderRadius:design.radius.control,backgroundColor:mode===key?colors.selection:colors.surface,borderWidth:1,borderColor:mode===key?colors.primary:colors.border}}><Text style={{fontSize:13,fontWeight:mode===key?'700':'500',color:mode===key?colors.primary:colors.textPrimary,textAlign:'center'}}>{label}{mode===key?' ✓':''}</Text></TouchableOpacity>)}
-    </View>
+  const {isDark,setMode,colors}=useTheme();
+  return <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:56,paddingHorizontal:14,paddingVertical:8,backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1,borderRadius:design.radius.control}}>
+    <Text style={{color:colors.textPrimary,fontSize:14,fontFamily:'Inter_18pt-Medium',flexShrink:1}}>{isDark?'Dark mode':'Light mode'}</Text>
+    <Switch accessibilityLabel="Dark mode" accessibilityHint="Switch between light and dark appearance" value={isDark} onValueChange={enabled=>setMode(enabled?'dark':'light')} trackColor={{false:colors.border,true:'#0F766E'}} thumbColor="#FFFFFF" ios_backgroundColor={colors.border}/>
   </View>;
 }
 export function StatePanel({title,description,loading=false,actionLabel,onAction}) {
   const {colors}=useTheme();
-  return <View style={{padding:24,gap:10,alignItems:'flex-start',borderRadius:design.radius.card,backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1}} accessibilityLiveRegion="polite">
+  return <View style={{padding:20,gap:8,alignItems:'flex-start',borderRadius:design.radius.card,backgroundColor:colors.surface,borderColor:colors.border,borderWidth:1}} accessibilityLiveRegion="polite">
     {loading && <ActivityIndicator color={colors.primary}/>}
-    <Text style={{fontSize:16,fontWeight:'600',color:colors.textPrimary}}>{title}</Text>
+    <Text style={{fontSize:16,fontWeight:'500',color:colors.textPrimary}}>{title}</Text>
     {!!description&&<Text style={{fontSize:14,lineHeight:21,color:colors.textSecondary}}>{description}</Text>}
-    {!!onAction && !!actionLabel && <TouchableOpacity accessibilityRole="button" onPress={onAction} style={{minHeight:48,justifyContent:'center'}}><Text style={{fontSize:14,fontWeight:'600',color:colors.primary}}>{actionLabel}</Text></TouchableOpacity>}
+    {!!onAction && !!actionLabel && <TouchableOpacity accessibilityRole="button" onPress={onAction} style={{minHeight:48,justifyContent:'center'}}><Text style={{fontSize:14,fontWeight:'500',color:colors.primary}}>{actionLabel}</Text></TouchableOpacity>}
   </View>;
 }
 

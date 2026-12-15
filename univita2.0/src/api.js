@@ -63,6 +63,7 @@ export const getWebApiErrorMessage = (error, fallback = 'Request failed. Please 
     if (error?.response?.status === 429) return 'Too many requests. Please try again shortly.';
     if (error?.response?.status === 401) return 'Your session has expired. Please sign in again.';
     if (error?.response?.status >= 500) return 'Server unavailable. Please try again later.';
+    if (!error?.response && ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)) return 'The server took too long to respond. Check the current status before retrying an operation.';
     if (!error?.response && error?.request) return 'Network connection failed. Please check your internet.';
     return fallback;
 };

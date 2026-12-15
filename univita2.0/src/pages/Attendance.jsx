@@ -760,8 +760,8 @@ const statCards = view === 'daily'
 
       <p className="att-period-note">{view === 'daily' ? 'Long shifts are not approved overtime.' : 'Reported hours are not payroll-approved hours.'}</p>
       <section className="att-main-card" aria-label="Attendance records">
-        <div className="uv-attendance-toolbar">
-<div className="att-controls">
+        <div className="att-records-toolbar">
+          <div className="att-records-period">
           <div className="att-view-toggles" role="group" aria-label="Attendance report period">
             <button type="button" className={`att-btn-toggle ${view === 'daily' ? 'active' : ''}`} aria-pressed={view === 'daily'} onClick={() => setView('daily')}>Daily Records</button>
             <button type="button" className={`att-btn-toggle ${view === 'monthly' ? 'active' : ''}`} aria-pressed={view === 'monthly'} onClick={() => setView('monthly')}>Monthly Summary</button>
@@ -779,17 +779,16 @@ const statCards = view === 'daily'
           </div>
         </div>
 
-        <div className="att-filter-bar">
+        <div className="att-records-filters">
           <div className="att-search"><Search size={16} className="att-search-icon" /><input type="search" placeholder="Search name or ID" maxLength={100}
             value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="att-input" aria-label="Search employee" /></div>
           {view === 'daily' && <select className="att-select" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="All Status">All statuses</option><option value="Present">Present</option><option value="Late">Late</option>
             <option value="Absent">Absent</option><option value="Missing Clock-Out">Missing Clock-Out</option><option value="In Progress">In Progress</option><option value="Pending HR Review">Pending HR Review</option><option value="On Leave">On Leave</option><option value="Partial Leave">Partial Leave</option><option value="Scheduled">Scheduled</option><option value="No Schedule">No Schedule</option>
           </select>}
-          <div className="att-filter-spacer" />
-          <span className="att-filter-hint">{loading ? "Loading records…" : `Showing ${filteredData.length} of ${attendanceData.length} employees`}</span>
         </div>
-</div>
+        <span className="att-records-count" aria-live="polite">{loading ? "Loading records…" : fetchError ? "Records unavailable" : `Showing ${filteredData.length} of ${attendanceData.length} employees`}</span>
+        </div>
 
         <div className="att-table-container">
           <table className="att-table">

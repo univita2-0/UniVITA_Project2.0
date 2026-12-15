@@ -48,17 +48,20 @@ export function presentationColor(value, colors, property='color') {
   if(typeof value !== 'string' || !colors) return value;
   const c=value.toUpperCase();
   const bg=/background|fill|selectedColor/i.test(property), border=/border|divider/i.test(property);
-  const text=!bg&&!border;
-  if (c==='#FFFFFF'||c==='#FFF'||c==='WHITE') return bg?colors.surface:value;
-  if (['#F8FAFC','#F9FAFB','#F4F8F7','#020817','#060913'].includes(c)) return bg?colors.background:text?colors.textPrimary:colors.border;
-  if (['#0B132B','#0F172A','#111827'].includes(c)) return bg?(c==='#0F172A'&&!colors.isDark?colors.hero:colors.surface):border?colors.border:colors.textPrimary;
-  if (['#F1F5F9','#E5E7EB','#E2E8F0','#1E293B','#334155','#CBD5E1'].includes(c)) return bg?colors.secondarySurface:border?colors.border:colors.textSecondary;
+  // The brand accent is decorative; use a contrast-safe accent for readable text.
+  if (!bg && !border && ['#0D9488','#14B8A6','#00897B'].includes(c)) return colors.primary;
+  // Values already supplied by the selected semantic palette must not be reinterpreted.
+  if (Object.values(colors).some(v=>typeof v==='string' && v.toUpperCase()===c)) return value;
+  if (['#FFFFFF','#FFF','WHITE'].includes(c)) return bg?colors.surface:value;
+  if (['#F8FAFC','#F9FAFB','#F4F8F7','#020817','#060913'].includes(c)) return bg?colors.background:border?colors.border:colors.textPrimary;
+  if (['#0B132B','#0F172A','#111827','#071E22','#102D32'].includes(c)) return bg?colors.surface:border?colors.border:colors.textPrimary;
+  if (['#F1F5F9','#E5E7EB','#E2E8F0','#1E293B','#334155','#CBD5E1','#173B40'].includes(c)) return bg?colors.secondarySurface:border?colors.border:colors.textSecondary;
   if (['#94A3B8','#64748B','#475569','#6B7280'].includes(c)) return bg?colors.disabled:border?colors.border:colors.textSecondary;
   if (['#E0F2F1','#E6F3F1','#F0FDFA','#CCFBF1','#163C3B','#123A3A'].includes(c)) return bg?colors.selection:border?colors.border:colors.primary;
-  if (['#0D9488','#00897B','#0F766E','#2DD4BF','#5EEAD4','#14B8A6'].includes(c)) return bg?colors.buttonBg:border?colors.primary:colors.primary;
-  if (['#DC2626','#EF4444','#F87171','#B91C1C','#991B1B','#FDA4AF'].includes(c)) return bg?value:border?colors.danger:colors.danger;
-  if (['#059669','#047857','#34D399','#10B981'].includes(c)) return bg?value:border?colors.success:colors.success;
-  if (['#B45309','#D97706','#FBBF24','#92400E'].includes(c)) return bg?value:border?colors.warning:colors.warning;
+  if (['#0D9488','#00897B','#0F766E','#2DD4BF','#5EEAD4','#14B8A6'].includes(c)) return bg?colors.attendanceButton:colors.primary;
+  if (['#DC2626','#EF4444','#F87171','#B91C1C','#991B1B','#FDA4AF'].includes(c)) return bg?value:colors.danger;
+  if (['#059669','#047857','#34D399','#10B981'].includes(c)) return bg?value:colors.success;
+  if (['#B45309','#D97706','#FBBF24','#92400E'].includes(c)) return bg?value:colors.warning;
   return value;
 }
 export function responsiveMobileStyles(source, layout, screen, colors, isLight = true) {
@@ -131,7 +134,7 @@ export function responsiveMobileStyles(source, layout, screen, colors, isLight =
   const surface = colors?.surface || '#0B132B';
   const border = colors?.border || '#334155';
   const accent = colors?.primary || '#5EEAD4';
-  const tint = isLight ? '#E6F3F1' : '#163C3B';
+  const tint = colors?.selection || (isLight ? '#F0FDFA' : '#134E4A');
   for (const [key,style] of Object.entries(out)) {
     if (typeof style.fontSize === 'number' && style.fontSize > 10) {
       const cap = /(?:netPay|statValue|summaryValue|brandTitle|amountLarge|totalValue|splash)/i.test(key) ? 24 : /(?:^title$|headerTitle|userName|modalTitle|detailModalTitle|schedModalTitle)/i.test(key) ? 19 : /title|heading/i.test(key) ? 15 : 14;
@@ -245,7 +248,7 @@ export function responsiveMobileStyles(source, layout, screen, colors, isLight =
     set('primaryCardHeader',{marginBottom:20,alignItems:'flex-start'});set('primaryCardTitle',{color:c.heroInk,fontSize:14});set('primaryCardBody',{alignItems:'flex-start',marginBottom:24});
     set('netPayLabel',{color:c.heroMuted,fontSize:13});set('netPayValue',{color:c.heroInk,fontSize:layout.narrow?25:32,fontVariant:['tabular-nums'],letterSpacing:-0.6});
     set('primaryCardFooter',{backgroundColor:'transparent',borderWidth:0,borderTopWidth:1,borderColor:c.heroLine,borderRadius:0,paddingHorizontal:0,paddingVertical:16});set('footerItem',{alignItems:'flex-start'});set('footerDivider',{backgroundColor:c.heroLine});set('footerLabel',{color:c.heroMuted});set('footerValue',{color:c.heroInk,fontSize:15,fontVariant:['tabular-nums']});
-    set('statusBadge',{backgroundColor:'#275A55',borderColor:c.heroLine,borderRadius:6});set('statusText',{color:c.heroInk,fontSize:12});set('viewDetailsBtn',{backgroundColor:c.heroInk,borderRadius:10,minHeight:48,borderWidth:0});set('viewDetailsBtnText',{color:c.hero,fontSize:14});
+    set('statusBadge',{backgroundColor:'#334155',borderColor:c.heroLine,borderRadius:6});set('statusText',{color:c.heroInk,fontSize:12});set('viewDetailsBtn',{backgroundColor:c.heroInk,borderRadius:10,minHeight:48,borderWidth:0});set('viewDetailsBtnText',{color:c.hero,fontSize:14});
     set('historyItem',{backgroundColor:c.surface,borderBottomColor:c.border,borderRadius:0});set('historyAmount',{fontVariant:['tabular-nums'],fontSize:15});set('receiptSection',{backgroundColor:c.surface,borderWidth:0,borderBottomWidth:1,borderRadius:0,padding:12});
     for(const k of ['receiptValue','receiptValueRed','receiptValuePremium'])set(k,{fontVariant:['tabular-nums']});set('netPayHighlight',{backgroundColor:c.hero,borderRadius:12});set('netPayHighlightLabel',{color:c.heroMuted});set('netPayHighlightValue',{color:c.heroInk,fontSize:26,fontVariant:['tabular-nums']});
   }
@@ -265,5 +268,88 @@ export function responsiveMobileStyles(source, layout, screen, colors, isLight =
   if(screen==='ChatScreen'){set('chatHeaderTitle',{fontSize:20});set('roomItem',{minHeight:64,paddingVertical:12});set('messageBubble',{borderRadius:14});set('sentBubble',{backgroundColor:c.buttonBg});set('receivedBubble',{backgroundColor:c.surface});set('chatInput',{borderRadius:12,minHeight:48});set('sendBtn',{backgroundColor:c.buttonBg,minHeight:48,minWidth:48});set('sendBtnDisabled',{backgroundColor:c.disabled});set('createBtn',action);set('searchBar',{minHeight:48,height:undefined,borderRadius:12});set('newGroupBtn',{backgroundColor:c.buttonBg,width:48,height:48});}
   if(screen==='AlertsScreen'){set('alertCard',{...panel,borderLeftWidth:3,padding:14});set('alertTitle',{fontSize:15});set('alertMessage',{lineHeight:21,fontSize:14});set('markAllBtn',{minHeight:48});}
   if(screen==='HelpAndTermsScreen'){set('faqCard',{backgroundColor:c.surface,borderRadius:10,borderColor:c.border});set('faqHeader',{minHeight:48});set('tabButtonActive',{backgroundColor:c.selection,borderColor:c.primary});set('tabTextActive',{color:c.primary});}
+  // Navy Slate: enforce root surfaces and reduce typography weight on ordinary text.
+  for (const k of ['safeArea','loadingContainer']) set(k,{backgroundColor:c.background});
+  if(out.container?.flex===1) set('container',{backgroundColor:c.background});
+  for(const [key,style] of Object.entries(out)) {
+    if(typeof style.fontSize!=='number') continue;
+    const numerical=/netPayValue|statValue|summaryValue|amountLarge|brandTitle|otpInput|splash/i.test(key);
+    const heading=/title|heading|userName/i.test(key);
+    const control=/buttonText|btnText|submitBtnText|signInText|actionText/i.test(key);
+    if(!numerical && !/brand/i.test(key)) {
+      if(/Inter_18pt-(Bold|Black|SemiBold)/.test(style.fontFamily||'')) style.fontFamily=(heading||control)?'Inter_18pt-Medium':'Inter_18pt-Regular';
+      if(style.fontWeight==='bold'||Number(style.fontWeight)>=700) style.fontWeight=heading||control?'500':'400';
+    }
+    if(style.fontSize>=11 && !numerical && !/otp/i.test(key)) style.fontSize=Math.min(heading?22:15,Math.max(style.fontSize,12));
+    if(typeof style.lineHeight==='number')style.lineHeight=Math.max(style.fontSize+3,style.lineHeight);
+  }
+  for(const k of ['input','inputField','resetInput','secInput'])set(k,{color:c.textPrimary,borderColor:c.border,borderRadius:10,minHeight:48});
+  for(const k of ['submitBtn','signInButton','modalButton','modalBtnFill','detailCloseBtn'])set(k,{backgroundColor:c.buttonBg,minHeight:48,borderRadius:10});
+  for(const k of ['submitBtnText','signInText','modalButtonText','modalBtnTextFill','detailCloseBtnText'])set(k,{color:c.buttonText,fontSize:14,fontFamily:'Inter_18pt-Medium'});
+  if(screen==='HomeScreen') {
+    set('glassBanner',{backgroundColor:'transparent',borderRadius:0,borderWidth:0,paddingHorizontal:16,paddingVertical:18,marginBottom:0,shadowOpacity:0,elevation:0,flexDirection:'column',alignItems:'flex-start',gap:4});
+    set('bannerDateText',{color:c.heroMuted,fontSize:13,fontFamily:'Inter_18pt-Regular'});
+    set('bannerTimeText',{color:c.heroInk,fontSize:layout.narrow?26:32,lineHeight:layout.narrow?34:40,fontFamily:'Inter_18pt-Medium',fontVariant:['tabular-nums']});
+    set('cardHeader',{paddingVertical:10});set('scheduleBody',{gap:10,padding:14});
+    set('scheduleDataText',{fontFamily:'Inter_18pt-Medium',fontSize:14});
+    set('btnPillPrimary',{backgroundColor:c.attendanceButton,borderRadius:10,minHeight:50});
+    set('btnPillPrimaryText',{color:c.white,fontFamily:'Inter_18pt-Medium'});
+    set('btnDisabled',{backgroundColor:c.disabled});
+    set('statValue',{fontSize:22,fontFamily:'Inter_18pt-Medium'});set('statLabel',{fontSize:12,fontFamily:'Inter_18pt-Regular'});
+    set('moduleCard',{minHeight:48,borderBottomWidth:1,borderBottomColor:c.border});
+    set('notificationBadge',{backgroundColor:'#B4232C'});set('notificationBadgeText',{color:c.white});
+    set('shiftBadge',{backgroundColor:c.attendanceButton});set('shiftBadgeText',{color:c.white});
+  }
+  if(screen==='LoginScreen') {
+    set('header',{alignItems:'flex-start',marginBottom:28});
+    set('card',{backgroundColor:'transparent',borderWidth:0,padding:0,shadowOpacity:0,elevation:0});
+    set('cardHeaderTitle',{fontSize:24,fontFamily:'Inter_18pt-Medium',marginBottom:20,letterSpacing:0});
+    set('inputWrapper',{backgroundColor:c.surface,borderColor:c.border});set('checkboxLabel',{color:c.textSecondary});set('timerText',{color:c.textSecondary});
+    set('firstLoginPasswordRow',{backgroundColor:c.input,borderColor:c.border});
+    set('input',{backgroundColor:'transparent',color:c.textPrimary});
+  }
+  if(screen==='MyPayrollScreen') {
+    set('netPayValue',{fontFamily:'Inter_18pt-Medium',fontSize:layout.narrow?26:32,color:c.heroInk});
+    set('primaryCard',{borderRadius:18,marginBottom:20});set('primaryCardHeader',{marginBottom:16});set('primaryCardBody',{marginBottom:20});
+    set('statusBadge',{backgroundColor:'#334155'});set('statusText',{color:c.heroInk});
+  }
+  if(screen==='ProfileScreen') {
+    set('headerSection',{backgroundColor:'transparent',borderWidth:0,paddingHorizontal:0,paddingVertical:8});
+    set('menuCard',{borderRadius:12});set('menuItem',{minHeight:52});set('menuTitle',{fontFamily:'Inter_18pt-Medium'});
+  }
+  if(screen==='NotificationsScreen')set('card',{padding:14,borderRadius:0,borderBottomWidth:1,marginBottom:0});
+  if(screen==='ScheduleScreen') {
+    set('scroll',{paddingTop:10,paddingBottom:20});
+    set('header',{justifyContent:'space-between',marginTop:0,marginBottom:8,flexWrap:'wrap',gap:6});
+    set('weekNavigator',{marginBottom:12,paddingHorizontal:4,paddingVertical:0,shadowOpacity:0,elevation:0});
+    set('weekRangeText',{fontSize:14,textAlign:'center'});
+    set('dayHeader',{backgroundColor:c.secondarySurface});
+    set('scheduleItem',{gap:8});set('statusBadge',{marginTop:2});
+    set('seeMoreButton',{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4,alignSelf:'auto',backgroundColor:'transparent',borderWidth:0,paddingHorizontal:8,paddingVertical:6,minHeight:48,marginTop:0});
+    set('seeMoreText',{fontSize:13,fontFamily:'Inter_18pt-Medium'});
+    set('modalScrollBody',{gap:12,paddingVertical:12});set('modalScheduleItem',{gap:8,paddingBottom:12});
+  }
+  if(screen==='ProfileScreen') {
+    set('scroll',{paddingTop:6,paddingBottom:24});
+    set('headerSection',{paddingTop:6,paddingBottom:0,marginBottom:18});
+    set('avatarContainer',{marginBottom:12});
+    set('avatar',{width:100,height:100,borderRadius:50,shadowOpacity:0,elevation:0});
+    set('avatarImage',{width:100,height:100,borderRadius:50});set('uploadOverlay',{borderRadius:50});
+    set('editAvatarBtn',{width:44,height:44,borderRadius:22,alignItems:'center',justifyContent:'center',padding:0});
+    set('userName',{fontSize:20,marginBottom:4,fontFamily:'Inter_18pt-Medium'});set('userEmail',{fontSize:13,marginBottom:10});
+    set('expiryBadge',{paddingHorizontal:10,paddingVertical:6,gap:5});set('expiryText',{fontSize:11,lineHeight:16,fontFamily:'Inter_18pt-Regular'});
+    set('menuSection',{marginBottom:16});set('sectionHeader',{marginBottom:8,letterSpacing:0,fontSize:14,fontFamily:'Inter_18pt-Medium'});
+    set('menuItem',{minHeight:52,paddingVertical:10});set('menuTitle',{fontSize:14});set('logoutBtn',{marginBottom:8});
+  }
+  if(screen==='RequestsScreen') {
+    set('rangeToggle',{gap:8,marginBottom:6});set('datePicker',{marginBottom:8});set('label',{marginTop:12,marginBottom:8});
+    set('historyButton',{borderRadius:10,minHeight:48,paddingVertical:10});set('balancesButton',{borderRadius:10,minHeight:48,paddingVertical:10});
+  }
+  if(/^(Leave|Correction|Appeal|Overtime)HistoryScreen$/.test(screen)) {
+    set('filterNavigator',{backgroundColor:c.surface,shadowOpacity:0,shadowRadius:0,elevation:0,paddingVertical:0,paddingHorizontal:4,flexWrap:'nowrap',gap:4,borderRadius:10});
+    set('dateRangeContainer',{flex:1,minWidth:0,justifyContent:'center',minHeight:48,backgroundColor:'transparent',borderWidth:0,borderRadius:0,shadowOpacity:0,elevation:0,paddingHorizontal:0});
+    set('dateRangeText',{fontSize:14,fontFamily:'Inter_18pt-Medium',textAlign:'center'});
+    set('activeTab',{shadowOpacity:0,shadowRadius:0,elevation:0});
+  }
   return out;
 }

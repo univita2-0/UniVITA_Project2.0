@@ -1,11 +1,12 @@
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/AttendanceHistoryScreen.js
 import React, { useState, useCallback, useContext, useMemo } from 'react';
+import { FilterControl, FilterOptions } from './CompactFilters';
 import {
-  View, Text, StyleSheet, SafeAreaView, ScrollView,
+  View, Text, StyleSheet, ScrollView,
   TouchableOpacity, ActivityIndicator, StatusBar, Platform
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, CalendarDays, Clock, MapPin, BookOpen, AlertCircle, CheckCircle, XCircle, Calendar, X } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
@@ -46,8 +47,26 @@ const formatDate = (dateStr) => {
   return dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', weekday: 'short' });
 };
 
+const statusLabel = status => ({
+  all: 'All statuses', 'MISSED CLOCK OUT': 'Missing clock-out', 'MISSED SCHEDULE': 'Missed schedule',
+  'OFFLINE PENDING HR REVIEW': 'Offline pending HR review', 'PENDING HR REVIEW': 'Pending HR review',
+  'WAITING TO SYNC': 'Waiting to sync', 'EARLY CLOCK-OUT': 'Early clock-out',
+}[status] || String(status || '').toLowerCase().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()));
+const monthLabel = month => {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return month;
+  const [year, number] = month.split('-').map(Number);
+  return new Date(year, number - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+};
+const shortRecoveryGuidance = item => ({
+  NEEDS_CORRECTION: 'Use your actual clock-out time.',
+  NEEDS_REVIEW: 'Contact HR if you need assistance.',
+  AWAITING_HR: 'Await HR review. Do not resubmit.',
+  RESOLVED: 'Attendance recorded. No action needed.',
+  IN_PROGRESS: 'Clock out when your shift ends.',
+  WAITING_TO_SYNC: 'Reconnect to sync. Do not delete the app or clear its data.',
+}[item.c13Resolution] || item.c13Guidance);
+
 export default function AttendanceHistoryScreen({ navigation }) {
-  const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
   const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
@@ -62,7 +81,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
   const [retry,setRetry]=useState(0);
   const [monthFilter,setMonthFilter]=useState('all');
   const [statusFilter,setStatusFilter]=useState('all');
-  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [openFilter,setOpenFilter]=useState(null);
 
   // Date Filter States
   const [selectedDate, setSelectedDate] = useState(null); // Stores a Date object
@@ -255,13 +274,17 @@ export default function AttendanceHistoryScreen({ navigation }) {
     return <Text style={[styles.timeVal, { color: colors.textSecondary }]}>No logs recorded</Text>;
   };
 
-  const topInsetPadding = Math.max(
-    insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
-  );
+  const months = [...new Set(history.map(r => String(r.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+  const dateOptions = [{ value: 'all', label: 'All dates' }, { value: 'date', label: 'Select date…' },
+    ...months.map(m => ({ value: m, label: monthLabel(m) }))];
+  const statusOptions = ['all', ...new Set(history.map(r => r.computedStatus))].map(value => ({ value, label: statusLabel(value) }));
+  const dateValue = selectedDate ? 'date' : monthFilter;
+  const dateLabel = selectedDate ? selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    : monthFilter === 'all' ? 'All dates' : monthLabel(monthFilter);
+  const hasFilters = Boolean(selectedDate || monthFilter !== 'all' || statusFilter !== 'all');
 
   return (
-    <SafeAreaView style={[styles.safeArea, { paddingTop: topInsetPadding }]}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.safeArea}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor={isLight ? colors.background : colors.background}
@@ -277,44 +300,27 @@ export default function AttendanceHistoryScreen({ navigation }) {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-      {!loading && history.length>0 && <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8,marginBottom:10}}><View style={{flex:1,minWidth:110}}><Text style={{color:colors.textPrimary,fontSize:13,fontFamily:'Inter_18pt-Bold'}}>{filteredHistory.length} records</Text><Text style={{color:colors.textSecondary,fontSize:12,marginTop:3}}>{[selectedDate?selectedDate.toLocaleDateString():monthFilter==='all'?'All dates':monthFilter,statusFilter==='all'?'All statuses':String(statusFilter).toLowerCase().replaceAll('_',' ')].join(' · ')}</Text></View><TouchableOpacity accessibilityRole="button" accessibilityState={{expanded:filtersOpen}} style={styles.filterPill} onPress={()=>setFiltersOpen(v=>!v)}><Text style={styles.filterText}>{filtersOpen?'Hide filters':'Filters'}</Text></TouchableOpacity>{(selectedDate||monthFilter!=='all'||statusFilter!=='all')&&<TouchableOpacity accessibilityRole="button" style={styles.filterPill} onPress={()=>{setSelectedDate(null);setMonthFilter('all');setStatusFilter('all');}}><Text style={[styles.filterText,{color:colors.primary}]}>Reset</Text></TouchableOpacity>}</View>}
-      {/* Date Filter Section */}
-      {filtersOpen && !loading && history.length > 0 && (
-        <View style={styles.filterWrapper}>
-          <View style={styles.filterScroll}>
-            
-            {/* All Time Pill */}
-            <TouchableOpacity 
-              style={[styles.filterPill, !selectedDate && styles.filterPillActive]} 
-              onPress={() => setSelectedDate(null)}
-            >
-              <Text style={[styles.filterText, !selectedDate && styles.filterTextActive]}>All dates</Text>
-            </TouchableOpacity>
-
-            {/* Pick Date Pill */}
-            <TouchableOpacity 
-              style={[styles.filterPill, selectedDate && styles.filterPillActive]} 
-              onPress={() => setShowDatePicker(true)}
-            >
-              <Calendar size={14} color={selectedDate ? colors.primary : colors.textSecondary} style={{ marginRight: 6 }} />
-              <Text style={[styles.filterText, selectedDate && styles.filterTextActive]}>
-                {selectedDate ? selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', weekday: 'short' }) : 'Select Date'}
-              </Text>
-            </TouchableOpacity>
-
-            {/* Clear Date Button (Only shows if a date is selected) */}
-            {selectedDate && (
-              <TouchableOpacity 
-                style={[styles.filterPill, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]} 
-                onPress={() => setSelectedDate(null)}
-              >
-                <X size={14} color={colors.danger} style={{ marginRight: 6 }} />
-                <Text style={[styles.filterText, { color: colors.danger, fontFamily: 'Inter_18pt-Bold' }]}>Clear</Text>
-              </TouchableOpacity>
-            )}
-          </View>
+      {!loading && history.length > 0 && <View style={{ marginBottom: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32, marginBottom: 6 }}>
+          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{filteredHistory.length} {filteredHistory.length === 1 ? 'record' : 'records'}</Text>
+          {hasFilters && <TouchableOpacity accessibilityRole="button" onPress={() => { setSelectedDate(null); setMonthFilter('all'); setStatusFilter('all'); setOpenFilter(null); }}
+            style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={{ color: colors.primary, fontSize: 13 }}>Reset</Text></TouchableOpacity>}
         </View>
-      )}
+        <View style={{ flexDirection: layout.narrow ? 'column' : 'row', gap: 10 }}>
+          <FilterControl style={layout.narrow ? { flex: 0 } : undefined} label="Date" value={dateLabel} expanded={openFilter === 'date'} colors={colors}
+            onPress={() => setOpenFilter(v => v === 'date' ? null : 'date')} />
+          <FilterControl style={layout.narrow ? { flex: 0 } : undefined} label="Status" value={statusLabel(statusFilter)} expanded={openFilter === 'status'} colors={colors}
+            onPress={() => setOpenFilter(v => v === 'status' ? null : 'status')} />
+        </View>
+        {openFilter === 'date' && <FilterOptions label="Date" options={dateOptions} value={dateValue} colors={colors}
+          onSelect={value => {
+            setOpenFilter(null);
+            if (value === 'date') { setShowDatePicker(true); return; }
+            setSelectedDate(null); setMonthFilter(value);
+          }} />}
+        {openFilter === 'status' && <FilterOptions label="Status" options={statusOptions} value={statusFilter} colors={colors}
+          onSelect={value => { setStatusFilter(value); setOpenFilter(null); }} />}
+      </View>}
 
       {/* 👈 Native Date Picker Logic */}
       {showDatePicker && (
@@ -335,7 +341,6 @@ export default function AttendanceHistoryScreen({ navigation }) {
       )}
 
       {loadError ? <TouchableOpacity onPress={()=>setRetry(n=>n+1)} style={{padding:12}}><Text style={{color:colors.textPrimary}}>{loadError}</Text><Text style={{color:colors.primary}}>Retry</Text></TouchableOpacity>:null}
-      {filtersOpen && !loading && history.length>0 && <View style={{gap:8,marginBottom:12}}><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>String(r.date||'').slice(0,7)).filter(Boolean))].map(m=><TouchableOpacity key={m} style={[styles.filterPill,monthFilter===m&&styles.filterPillActive]} onPress={()=>{setSelectedDate(null);setMonthFilter(m);}}><Text style={[styles.filterText,monthFilter===m&&styles.filterTextActive]}>{m==='all'?'All months':m}</Text></TouchableOpacity>)}</View><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all',...new Set(history.map(r=>r.computedStatus))].map(st=><TouchableOpacity key={st} style={[styles.filterPill,statusFilter===st&&styles.filterPillActive]} onPress={()=>setStatusFilter(st)}><Text style={[styles.filterText,statusFilter===st&&styles.filterTextActive]}>{st==='all'?'All statuses':st.replaceAll('_',' ')}</Text></TouchableOpacity>)}</View></View>}
       {c12Warning ? <Text style={{ color: colors.warning, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>{c12Warning}</Text> : null}
       {c12OfflineEvents.length ? <Text style={{ color: colors.textSecondary, marginHorizontal: 16, marginTop: 8, fontSize: 12 }}>
         {c12OfflineEvents.length} attendance event(s) saved on this device, waiting to sync. These are not yet HR-approved.
@@ -347,9 +352,7 @@ export default function AttendanceHistoryScreen({ navigation }) {
             <CalendarDays size={48} color={colors.textSecondary} opacity={0.5} />
             <Text style={styles.emptyTitle}>No attendance records</Text>
             <Text style={styles.emptySub}>
-              {selectedDate 
-                ? "No shifts found for the selected date." 
-                : "You have no recorded shift assignments yet."}
+              {hasFilters ? 'No matching records.' : 'No recorded shifts yet.'}
             </Text>
           </View>
         ) : (
@@ -389,11 +392,14 @@ export default function AttendanceHistoryScreen({ navigation }) {
               </View>
               {item.c13Guidance ? <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10 }}>
                 <Text style={{ color: colors.textPrimary, fontSize: 12, lineHeight: 19 }} accessibilityRole="text">
-                  {item.c13Guidance}
+                  {shortRecoveryGuidance(item)}
                 </Text>
                 {item.c13Resolution === 'NEEDS_CORRECTION' && <TouchableOpacity
                   accessibilityRole="button" onPress={() => navigation.navigate('Requests',{prefillTab:'correction',prefillDate:String(item.date||'').slice(0,10),prefillScheduleId:item.id,prefillType:'clock_out'})}
-                  style={{ paddingVertical: 10 }}><Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>Request correction</Text></TouchableOpacity>}
+                  style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: colors.primary, fontWeight: '500', fontSize: 13 }}>Submit correction</Text></TouchableOpacity>}
+                {item.c13Resolution === 'NEEDS_REVIEW' && <TouchableOpacity accessibilityRole="button"
+                  onPress={() => navigation.navigate('Requests', { prefillTab: 'appeal', prefillDate: String(item.date || '').slice(0,10), prefillScheduleId: item.id })}
+                  style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}><Text style={{ color: colors.primary, fontWeight: '500', fontSize: 13 }}>Submit appeal</Text></TouchableOpacity>}
               </View> : null}
             </View>
           ))

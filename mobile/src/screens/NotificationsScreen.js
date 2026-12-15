@@ -1,11 +1,12 @@
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/NotificationsScreen.js
 import React, { useState, useCallback, useContext } from 'react';
+import { FilterControl, FilterOptions } from './CompactFilters';
 import {
   View, Text, StyleSheet, ScrollView,
-  TouchableOpacity, ActivityIndicator, StatusBar, Platform, AppState, DeviceEventEmitter
+  TouchableOpacity, ActivityIndicator, StatusBar, Platform, AppState, DeviceEventEmitter, Switch
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Inbox, CheckCircle, XCircle, FileText,
   Clock, AlertTriangle, Calendar, Bell
@@ -147,7 +148,6 @@ const c155DescribeAttendanceEvent = notification => {
 };
 
 export default function NotificationsScreen({ navigation }) {
-  const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
   const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
@@ -157,12 +157,17 @@ export default function NotificationsScreen({ navigation }) {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState('All');
-  const filteredNotifications = notifications.filter(item => categoryFilter === 'All' ||
-    (categoryFilter === 'Unread' && item.unread) ||
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const categoryOptions = ['All', 'Requests', 'Attendance', 'Schedule', 'Announcements']
+    .map(value => ({ value, label: value === 'All' ? 'All notifications' : value }));
+  const filteredNotifications = notifications.filter(item => (!unreadOnly || item.unread) && (
+    categoryFilter === 'All' ||
     (categoryFilter === 'Announcements' && item.emergency) ||
     (categoryFilter === 'Attendance' && item.type === 'Attendance') ||
     (categoryFilter === 'Schedule' && item.type === 'Schedule') ||
-    (categoryFilter === 'Requests' && ['Leave','Overtime','Correction','Appeal'].includes(item.type)));
+    (categoryFilter === 'Requests' && ['Leave','Overtime','Correction','Appeal'].includes(item.type))));
   const [c14Error, setC14Error] = useState('');
   const [requestLoadError,setRequestLoadError]=useState('');
   const [c15ReadError, setC15ReadError] = useState('');
@@ -290,7 +295,7 @@ export default function NotificationsScreen({ navigation }) {
         if (next === 'active') fetchNotifications();
       });
       return () => { active = false; clearInterval(timer); stateListener.remove(); };
-    }, [])
+    }, [refreshVersion])
   );
 
   // C15: Open the existing authoritative history screen, not a new review flow.
@@ -351,13 +356,8 @@ export default function NotificationsScreen({ navigation }) {
     }
   };
 
-  const topInsetPadding = Math.max(
-    insets.top,
-    Platform.OS === 'android' ? (StatusBar.currentHeight || 0) : 0
-  );
-
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.safeArea}>
       <StatusBar
         barStyle={isDark ? "light-content" : "dark-content"}
         backgroundColor={isLight ? colors.background : colors.background}
@@ -372,13 +372,19 @@ export default function NotificationsScreen({ navigation }) {
         <View style={styles.headerSpacer} />
       </View>
 
-      <View style={{ flexDirection: 'row', flexWrap:'wrap', paddingHorizontal: 16, paddingVertical: 10, gap: 8 }}>
-        {['All', 'Unread', 'Requests', 'Attendance', 'Schedule', 'Announcements'].map(filter => (
-          <TouchableOpacity key={filter} onPress={() => setCategoryFilter(filter)} accessibilityRole="button"
-            style={{ paddingHorizontal: 10, paddingVertical: 9, borderRadius: 12, backgroundColor: categoryFilter === filter ? colors.buttonBg : colors.surface, borderWidth: 1, borderColor: categoryFilter === filter ? colors.primary : colors.border }}>
-            <Text style={{ fontSize: 11, fontFamily: 'Inter_18pt-Bold', color: categoryFilter === filter ? '#FFFFFF' : colors.textPrimary }}>{filter}</Text>
-          </TouchableOpacity>
-        ))}
+      <View style={{ paddingHorizontal: layout.gutter, paddingTop: 12, paddingBottom: 4 }}>
+        <View style={{ flexDirection: layout.narrow ? 'column' : 'row', alignItems: layout.narrow ? 'stretch' : 'flex-end', gap: 10 }}>
+          <FilterControl style={layout.narrow ? { flex: 0 } : undefined} label="Category" value={categoryOptions.find(o => o.value === categoryFilter)?.label || 'All notifications'}
+            expanded={categoryOpen} onPress={() => setCategoryOpen(v => !v)} colors={colors} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, minHeight: 48, paddingHorizontal: 10,
+            backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }}>
+            <Text style={{ color: colors.textPrimary, fontSize: 13 }}>Unread only</Text>
+            <Switch accessibilityLabel="Unread only" value={unreadOnly} onValueChange={setUnreadOnly}
+              trackColor={{ false: colors.border, true: '#0F766E' }} thumbColor="#FFFFFF" />
+          </View>
+        </View>
+        {categoryOpen && <FilterOptions label="Category" options={categoryOptions} value={categoryFilter} colors={colors}
+          onSelect={value => { setCategoryFilter(value); setCategoryOpen(false); }} />}
       </View>
       <ScrollView
         style={styles.scrollView}
@@ -388,7 +394,12 @@ export default function NotificationsScreen({ navigation }) {
         alwaysBounceVertical={true}
       >
         {!!emergencyError && <Text style={{color:colors.warning,padding:12}}>{emergencyError}</Text>}
-        {!!requestLoadError && <Text style={{color:colors.textSecondary,padding:12}}>{requestLoadError}</Text>}
+        {!!requestLoadError && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 8 }}>
+          <Text style={{ flex: 1, color: colors.textSecondary, fontSize: 12 }}>Some request updates are unavailable.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setRefreshVersion(v => v + 1)} style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 }}>
+            <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '500' }}>Retry</Text>
+          </TouchableOpacity>
+        </View>}
          {!!c14Error && <Text style={{color:colors.warning,padding:12}}>{c14Error}</Text>}
         {!!c15ReadError && <Text style={{color:colors.warning,paddingHorizontal:12,paddingBottom:8}}>{c15ReadError}</Text>}
         {loading ? (
@@ -397,7 +408,7 @@ export default function NotificationsScreen({ navigation }) {
           <View style={styles.emptyState}>
             <Inbox size={48} color={colors.textSecondary} opacity={0.5} />
             <Text style={styles.emptyTitle}>No notifications</Text>
-            <Text style={styles.emptySub}>No notifications match the selected filter.</Text>
+            <Text style={styles.emptySub}>No matching notifications.</Text>
           </View>
         ) : (
           filteredNotifications.map(item => (

@@ -15,7 +15,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemeContext, themeColors } from '../context/ThemeContext';
 import { API_URL } from './api';
-import { Upload, X, Calendar as CalendarIcon, Clock, ArrowLeft } from 'lucide-react-native';
+import { Upload, X, Calendar as CalendarIcon, Clock, ArrowLeft, ChevronDown, ChevronUp, Check, FileText, ShieldCheck } from 'lucide-react-native';
 
 let FileSystem;
 try {
@@ -159,6 +159,56 @@ const parseServerResponse = async (response) => {
   }
 };
 
+// Presentation-only selector: the request form owns the selected leave type.
+function LeaveTypeDropdown({ value, options, onSelect, colors }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <View style={[leaveDropdownStyles.container, { backgroundColor: colors.input || colors.surface, borderColor: expanded ? colors.primary : colors.border }]}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`Leave type, ${value || 'Select leave type'}`}
+        accessibilityState={{ expanded, disabled: options.length === 0 }}
+        disabled={options.length === 0}
+        onPress={() => setExpanded(open => !open)}
+        style={leaveDropdownStyles.control}
+      >
+        <Text style={[leaveDropdownStyles.text, { color: colors.textPrimary }]}>{value || 'Select leave type'}</Text>
+        {expanded ? <ChevronUp size={18} color={colors.textSecondary} /> : <ChevronDown size={18} color={colors.textSecondary} />}
+      </TouchableOpacity>
+      {expanded && options.length > 0 && (
+        <View style={{ borderTopWidth: 1, borderTopColor: colors.border }}>
+          {options.map((option, index) => {
+            const selected = value === option.name;
+            return (
+              <TouchableOpacity
+                key={option.id || option.name}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => { onSelect(option.name); setExpanded(false); }}
+                style={[
+                  leaveDropdownStyles.control,
+                  { backgroundColor: selected ? colors.selection : colors.surface,
+                    borderBottomWidth: index === options.length - 1 ? 0 : 1,
+                    borderBottomColor: colors.border },
+                ]}
+              >
+                <Text style={[leaveDropdownStyles.text, { color: selected ? colors.primary : colors.textPrimary }]}>{option.name}</Text>
+                {selected && <Check size={18} color={colors.primary} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const leaveDropdownStyles = StyleSheet.create({
+  container: { borderWidth: 1, borderRadius: 10, overflow: 'hidden', marginBottom: 12 },
+  control: { minHeight: 48, paddingVertical: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  text: { flex: 1, minWidth: 0, fontSize: 14, fontFamily: 'Inter_18pt-Regular' },
+});
+
 export default function RequestsScreen({ navigation, route }) {
   const prefill = route?.params || {};
   const insets = useSafeAreaInsets();
@@ -172,8 +222,6 @@ export default function RequestsScreen({ navigation, route }) {
   const [overviewRows,setOverviewRows]=useState([]);
   const [overviewLoading,setOverviewLoading]=useState(false);
   const [overviewError,setOverviewError]=useState('');
-  const [overviewFilter,setOverviewFilter]=useState('all');
-  const [overviewType,setOverviewType]=useState('all');
   const shiftSequence = useRef({});
   const [shiftErrors,setShiftErrors]=useState({});
   const [overtimeLoadError,setOvertimeLoadError]=useState(false);
@@ -196,7 +244,7 @@ export default function RequestsScreen({ navigation, route }) {
       }));
       if(seq!==overviewSequence.current) return;
       setOverviewRows(results.flatMap(r=>r.status==='fulfilled'?r.value:[]).sort((a,b)=>b.date.localeCompare(a.date)));
-      if(results.some(r=>r.status==='rejected')) setOverviewError('Some request histories could not be loaded. Counts reflect available records only.');
+      if(results.some(r=>r.status==='rejected')) setOverviewError('Some request histories could not be loaded. Retry to refresh the status totals.');
     } catch(e) { if(seq===overviewSequence.current) setOverviewError(e.message); }
     finally { if(seq===overviewSequence.current) setOverviewLoading(false); }
   },[]);
@@ -236,7 +284,7 @@ export default function RequestsScreen({ navigation, route }) {
 
   // --- APPEAL STATE ---
   const [appealStep, setAppealStep] = useState(1);
-  const [appealDate, setAppealDate] = useState('');
+  const [appealDate, setAppealDate] = useState(prefill.prefillTab === 'appeal' ? prefill.prefillDate || '' : '');
   const [appealReason, setAppealReason] = useState('');
   const [appealImage, setAppealImage] = useState(null);
   const [submittingAppeal, setSubmittingAppeal] = useState(false);
@@ -246,11 +294,11 @@ export default function RequestsScreen({ navigation, route }) {
 
   // --- CORRECTION STATE ---
   const [correctionStep, setCorrectionStep] = useState(1);
-  const [correctionDate, setCorrectionDate] = useState(prefill.prefillDate || '');
+  const [correctionDate, setCorrectionDate] = useState(prefill.prefillTab !== 'appeal' ? prefill.prefillDate || '' : '');
   const [correctionType, setCorrectionType] = useState(prefill.prefillType || 'clock_in');
   const [correctionTime, setCorrectionTime] = useState(prefill.prefillTime || '');
   const [correctionReason, setCorrectionReason] = useState(prefill.prefillReason || '');
-  const [correctionScheduleId, setCorrectionScheduleId] = useState(prefill.prefillScheduleId || null);
+  const [correctionScheduleId, setCorrectionScheduleId] = useState(prefill.prefillTab !== 'appeal' ? prefill.prefillScheduleId || null : null);
   const [correctionAttachment, setCorrectionAttachment] = useState(null);
   const [submittingCorrection, setSubmittingCorrection] = useState(false);
   const [showCorrectionCalendar, setShowCorrectionCalendar] = useState(false);
@@ -1321,18 +1369,31 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
 
         {activeTab !== 'overview' && <View style={{paddingHorizontal:layout.gutter,paddingVertical:6,backgroundColor:colors.surface,borderBottomWidth:1,borderBottomColor:colors.border}}><TouchableOpacity accessibilityRole="button" disabled={submittingLeave||submittingCorrection||submittingAppeal||submittingOvertime} onPress={()=>handleTabSwitch('overview')} style={{minHeight:44,justifyContent:'center'}}><Text style={{color:colors.primary,fontSize:13,fontFamily:'Inter_18pt-Medium'}}>All requests</Text></TouchableOpacity></View>}
 
-        <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {activeTab==='overview' && <View style={{gap:14}}>
-            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>New request</Text>
-            <View style={{borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,borderRadius:14,overflow:'hidden'}}>{[['leave','Leave Request'],['correction','Attendance Correction'],['appeal','Attendance Appeal'],['overtime','Overtime Request']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" style={[styles.datePicker,{marginBottom:0,borderWidth:0,borderRadius:0,borderBottomWidth:1,borderBottomColor:colors.border,minHeight:54,paddingHorizontal:14}]} onPress={()=>handleTabSwitch(key)}><Text style={styles.dateText}>{label}</Text><Text style={{color:colors.primary,fontSize:16}}>›</Text></TouchableOpacity>)}</View>
-            <Text style={[styles.label,{marginTop:0,fontSize:16}]}>Request status</Text>
-            <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><TouchableOpacity key={status} accessibilityRole="button" accessibilityState={{selected:overviewFilter===status}} onPress={()=>setOverviewFilter(overviewFilter===status?'all':status)} style={{flexGrow:1,flexBasis:80,minWidth:0,padding:12,borderWidth:1,borderColor:overviewFilter===status?colors.primary:colors.border,borderRadius:12,backgroundColor:overviewFilter===status?colors.selection:colors.surface}}><Text style={{fontSize:20,color:colors.textPrimary,fontFamily:'Inter_18pt-Bold'}}>{overviewLoading||overviewError?'—':overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></TouchableOpacity>)}</View>
-            <TouchableOpacity style={styles.balancesButton} onPress={fetchLeaveBalances}><Text style={styles.balancesButtonText}>View Leave Balances</Text></TouchableOpacity>
-            <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:8}}><Text style={[styles.label,{marginTop:0,marginBottom:0,fontSize:16}]}>Request history</Text><TouchableOpacity accessibilityRole="button" onPress={loadOverview} style={{minHeight:48,justifyContent:"center",paddingHorizontal:8}}><Text style={{color:colors.primary,fontSize:13,fontWeight:"600"}}>Refresh</Text></TouchableOpacity></View>
-            <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{['all','Leave','Correction','Appeal','Overtime'].map(kind=><TouchableOpacity key={kind} onPress={()=>setOverviewType(kind)} style={[styles.typeChip,overviewType===kind&&styles.typeChipActive]}><Text style={[styles.typeChipText,overviewType===kind&&styles.typeChipTextActive]}>{kind==='all'?'All types':kind}</Text></TouchableOpacity>)}</View>
-            {overviewError ? <Text style={{color:colors.textSecondary}}>{overviewError}</Text>:null}
-            {overviewLoading?<ActivityIndicator color={colors.primary}/>:overviewRows.filter(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType)).map(r=><TouchableOpacity key={r.key} style={[styles.reviewBox,{marginBottom:0}]} onPress={()=>navigation.navigate(r.screen,{targetId:String(r.id)})}><Text style={styles.reviewLabel}>{r.kind} Request · #{r.id}</Text><Text style={{fontSize:13,color:colors.textPrimary,textTransform:'capitalize'}}>{r.date||'Date unavailable'} · {r.status||'Status unavailable'}</Text><Text style={{fontSize:12,color:colors.primary,marginTop:6}}>View details</Text></TouchableOpacity>)}
-            {!overviewLoading&&!overviewRows.some(r=>(overviewFilter==='all'||r.status===overviewFilter)&&(overviewType==='all'||r.kind===overviewType))&&!overviewError&&<Text style={styles.emptyText}>No matching requests.</Text>}
+        <ScrollView style={{flex:1}} contentContainerStyle={[styles.container,activeTab==='overview'&&{flexGrow:1,paddingTop:20,paddingBottom:28}]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {activeTab==='overview' && <View style={{gap:24,flexGrow:1}}>
+            <View style={{gap:12}}>
+              <Text accessibilityRole="header" style={[styles.label,{marginTop:0,marginBottom:0,fontSize:16,fontFamily:'Inter_18pt-Medium'}]}>New request</Text>
+              {[
+                [['leave','Leave Request',CalendarIcon],['correction','Attendance Correction',Clock]],
+                [['appeal','Attendance Appeal',ShieldCheck],['overtime','Overtime Request',FileText]],
+              ].map((row,index)=><View key={index} style={{flexDirection:layout.narrow?'column':'row',gap:12}}>
+                {row.map(([key,label,Icon])=><TouchableOpacity key={key} accessibilityRole="button" accessibilityLabel={label}
+                  style={{flex:layout.narrow?0:1,minWidth:0,minHeight:layout.narrow?88:Math.max(116,Math.min(160,Math.round(layout.height*0.18))),padding:16,gap:12,justifyContent:'space-between',borderWidth:1,borderColor:colors.border,backgroundColor:colors.surface,borderRadius:12}}
+                  activeOpacity={0.75} onPress={()=>handleTabSwitch(key)}>
+                  <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8}}>
+                    <View style={{width:40,height:40,borderRadius:10,backgroundColor:colors.selection,justifyContent:'center',alignItems:'center'}}><Icon size={21} color={colors.primary} strokeWidth={1.7}/></View>
+                    <Text style={{color:colors.primary,fontSize:20}}>›</Text>
+                  </View>
+                  <Text style={{fontSize:14,lineHeight:20,color:colors.textPrimary,fontFamily:'Inter_18pt-Medium'}}>{label}</Text>
+                </TouchableOpacity>)}
+              </View>)}
+            </View>
+            <View style={{gap:12}}>
+              <Text accessibilityRole="header" style={[styles.label,{marginTop:0,marginBottom:0,fontSize:16,fontFamily:'Inter_18pt-Medium'}]}>Request status</Text>
+              <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{['pending','approved','rejected'].map(status=><View key={status} style={{flexGrow:1,flexBasis:layout.narrow?95:80,minWidth:0,minHeight:Math.max(92,Math.min(116,Math.round(layout.height*0.13))),padding:14,justifyContent:'center',gap:8,borderWidth:1,borderColor:colors.border,borderRadius:12,backgroundColor:colors.surface}}><Text style={{fontSize:24,color:colors.textPrimary,fontFamily:'Inter_18pt-Medium'}}>{overviewLoading||overviewError?'—':overviewRows.filter(r=>r.status===status).length}</Text><Text style={{fontSize:12,color:colors.textSecondary,textTransform:'capitalize'}}>{status}</Text></View>)}</View>
+            </View>
+            {overviewLoading && <ActivityIndicator color={colors.primary}/>}
+            {!!overviewError && <View style={{gap:4}}><Text style={{fontSize:12,color:colors.textSecondary}}>{overviewError}</Text><TouchableOpacity accessibilityRole="button" onPress={loadOverview} style={{minHeight:48,justifyContent:'center'}}><Text style={{color:colors.primary,fontSize:13}}>Retry summary</Text></TouchableOpacity></View>}
           </View>}
 
           {/* ======================================= */}
@@ -1342,12 +1403,14 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
             <View>
               {leaveStep === 1 && (
                 <View>
-                  <TouchableOpacity style={styles.historyButton} onPress={() => { setLeaveStep(1); navigation.navigate('LeaveHistory'); }}>
-                    <Text style={styles.historyButtonText}>View Leave History</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.balancesButton} onPress={fetchLeaveBalances}>
-                    <Text style={styles.balancesButtonText}>View Leave Balances & CTO</Text>
-                  </TouchableOpacity>
+                  <View style={{flexDirection:layout.narrow?'column':'row',gap:10,marginBottom:12}}>
+                    <TouchableOpacity accessibilityRole="button" style={[styles.historyButton,{flex:layout.narrow?0:1,marginBottom:0,paddingHorizontal:10,borderWidth:1}]} onPress={() => { setLeaveStep(1); navigation.navigate('LeaveHistory'); }}>
+                      <Text style={[styles.historyButtonText,{textAlign:'center',fontSize:13}]}>Leave History</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" style={[styles.balancesButton,{flex:layout.narrow?0:1,marginBottom:0,paddingHorizontal:10}]} onPress={fetchLeaveBalances}>
+                      <Text style={[styles.balancesButtonText,{textAlign:'center',fontSize:13}]}>Leave Balances &amp; CTO</Text>
+                    </TouchableOpacity>
+                  </View>
 
                   <FormSectionHeading>Leave details</FormSectionHeading>
                   <View style={styles.rangeToggle}>
@@ -1387,17 +1450,12 @@ if (!scheduleForOTDate || !selectedOvertimeScheduleId || String(scheduleForOTDat
                     </Text>
                   </View>
 
-                  <View style={styles.typeGroup}>
-                    {availableLeaveTypes.map(t => (
-                      <TouchableOpacity
-                        key={t.id || t.name}
-                        style={[styles.typeChip, leaveType === t.name && styles.typeChipActive]}
-                        onPress={() => setLeaveType(t.name)}
-                      >
-                        <Text style={[styles.typeChipText, leaveType === t.name && styles.typeChipTextActive]}>{t.name}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+                  <LeaveTypeDropdown
+                    value={leaveType}
+                    options={availableLeaveTypes}
+                    onSelect={setLeaveType}
+                    colors={colors}
+                  />
 
                   <FormSectionHeading>Supporting information</FormSectionHeading>
                   <Text style={styles.label}>Reason (10–500 characters)</Text>

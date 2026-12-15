@@ -320,6 +320,132 @@ async function sendUniVitaAccountEmail({ to, subject, text }) {
   };
 }
 
+async function sendUniVitaCredentialEmail({ to, subject, text }) {
+  const recipient = String(to || '').trim().toLowerCase();
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return { emailSent: false };
+  }
+
+  // PRIMARY PROVIDER: RESEND
+  if (process.env.RESEND_API_KEY) {
+    const controller = new AbortController();
+
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, 6000);
+
+    try {
+      const response = await fetch(
+        'https://api.resend.com/emails',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: 'UniVITA HCT Academy <no-reply@univitahct.tech>',
+            to: [recipient],
+            subject,
+            text
+          }),
+          signal: controller.signal,
+          redirect: 'error'
+        }
+      );
+
+      if (response.ok) {
+        const data = await response.json();
+
+        return {
+          emailSent: data?.id ? true : null
+        };
+      }
+
+      // Provider acceptance is uncertain.
+      // Avoid automatically sending another copy.
+      if (
+        response.status >= 500 ||
+        [408, 409].includes(response.status)
+      ) {
+        return { emailSent: null };
+      }
+
+      // Only proceed to SMTP after explicit rejection.
+      if (response.status < 400 || response.status >= 500) {
+        return { emailSent: null };
+      }
+
+    } catch {
+      return { emailSent: null };
+
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // SECONDARY PROVIDER: GMAIL SMTP
+  if (!process.env.MAIL_USER || !process.env.MAIL_PASS) {
+    return { emailSent: false };
+  }
+
+  const smtp = nodemailer.createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    family: 4,
+
+    auth: {
+      user: process.env.MAIL_USER,
+      pass: process.env.MAIL_PASS
+    },
+
+    connectionTimeout: 4000,
+    greetingTimeout: 4000,
+    socketTimeout: 6000
+  });
+
+  let timer;
+
+  try {
+    return await Promise.race([
+      smtp.sendMail({
+        from: process.env.MAIL_USER,
+        to: recipient,
+        subject,
+        text
+      })
+      .then(result => ({
+        emailSent: (result.accepted || []).some(
+          address =>
+            String(address).toLowerCase() === recipient
+        )
+      }))
+      .catch(() => ({
+        emailSent: null
+      })),
+
+      new Promise(resolve => {
+        timer = setTimeout(() => {
+          resolve({ emailSent: null });
+        }, 6000);
+      })
+    ]);
+
+  } catch {
+    return { emailSent: null };
+
+  } finally {
+    clearTimeout(timer);
+
+    try {
+      smtp.close();
+    } catch {
+      // Do not turn a saved account into a failed response.
+    }
+  }
+}
 
 
 // CONFIGURATION (from .env)
@@ -621,10 +747,40 @@ if (!fs.existsSync(uploadsPath)) {
 }
 
 app.use('/uploads', express.static(uploadsPath, {
-  setHeaders: (res) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+  setHeaders: (res, filePath) => {
+
+    res.setHeader(
+      'Access-Control-Allow-Origin',
+      '*'
+    );
+
+    res.setHeader(
+      'Cross-Origin-Resource-Policy',
+      'cross-origin'
+    );
+
+    // Apply extended caching only to generated
+    // public facility images.
+
+    const isFacilityImage =
+      path.resolve(path.dirname(filePath)) ===
+        path.resolve(uploadsPath, 'facilities') &&
+
+      /^facility_[0-9a-f-]+\.(jpg|jpeg|png|webp)$/i
+        .test(path.basename(filePath));
+
+    if (isFacilityImage) {
+
+      res.setHeader(
+        'Cache-Control',
+        'public, max-age=86400'
+      );
+
+    }
+
   }
+
 }));
 
 const ROOM_COORDINATES = {
@@ -7419,10 +7575,10 @@ logAction(
 
 
 
-let credentialEmail = { emailSent: false };
+let credentialEmail = { emailSent: null  };
 
 try {
-  credentialEmail = await sendUniVitaAccountEmail({
+  credentialEmail = await sendUniVitaCredentialEmail({
 
   to: target.email,
   subject: 'Your UniVITA Temporary Account Credentials - HCT Academy',
@@ -7485,20 +7641,21 @@ try {
 
 } catch (emailError) {
   console.error(
-    'Account provisioned, but credential email failed:',
+    'Account provisioned, but credential email status is unknown.',
     emailError
   );
 }
-
 
 return res.json({
   success: true,
   account_status: 'pending_role',
   emailSent: credentialEmail.emailSent,
 
-  message: credentialEmail.emailSent
+  message: credentialEmail.emailSent === true
     ? 'Credentials provisioned. Email accepted by provider. Assign a role to enable login.'
-    : 'Credentials provisioned, but the credential email was not sent. Contact the administrator; do not assume delivery.'
+    : credentialEmail.emailSent === false
+      ? 'Credentials provisioned, but email was not accepted.'
+      : 'Credentials provisioned. Email delivery could not be confirmed.'
 });
 
   }catch(err){console.error('Provision account:',err);return res.status(500).json({success:false,message:'Account provisioning failed.'});}
@@ -7576,10 +7733,10 @@ app.post(
       );
 
       
-let emailResult = { emailSent: false };
+let emailResult = { emailSent: null  };
 
 try {
-  emailResult = await sendUniVitaAccountEmail({
+  emailResult = await sendUniVitaCredentialEmail({
   to: target.email,
   subject: 'Updated UniVITA Temporary Account Credentials - HCT Academy',
   text: [
@@ -7644,21 +7801,21 @@ try {
 
 } catch (emailError) {
   console.error(
-    'Credentials regenerated, but notification email failed:',
+    'Credentials regenerated, but notification email status is unknown.',
     emailError
   );
 }
 
-
-
       return res.json({
-        success: true,
-        emailSent: emailResult.emailSent,
+  success: true,
+  emailSent: emailResult.emailSent,
 
-        message: emailResult.emailSent
-          ? 'Temporary credentials regenerated. Email accepted by provider.'
-          : 'Temporary credentials regenerated, but email was not sent. Retry with a new password or contact the administrator.'
-      });
+  message: emailResult.emailSent === true
+    ? 'Temporary credentials regenerated. Email accepted by provider.'
+    : emailResult.emailSent === false
+      ? 'Temporary credentials regenerated, but email was not accepted.'
+      : 'Temporary credentials regenerated. Email delivery could not be confirmed.'
+});
 
     } catch (error) {
       console.error(
@@ -8648,9 +8805,49 @@ async function c14NotifyInstructorDecision(internalId, kind, requestId, status) 
     kind === 'correction' ? 'CORRECTION_DECISION' : 'APPEAL_DECISION',
     `Attendance ${kind} update`, `Your ${kind} request was ${status}.`, kind, requestId, true);
 }
-// Interval ensures delivery is attempted without requiring an open client.
-// Only a bounded number of active accounts are evaluated per cycle.
-const c14Dispatcher = setInterval(async () => {
+
+// ============================================
+// BACKGROUND TASK EXECUTION GUARD
+// ============================================
+
+function uvStartNonOverlappingInterval(
+  task,
+  intervalMs
+) {
+
+  let running = false;
+
+  return setInterval(async () => {
+
+    // Skip this cycle if the previous cycle
+    // has not yet completed.
+    if (running) return;
+
+    running = true;
+
+    try {
+
+      await task();
+
+    } catch (error) {
+
+      console.error(
+        '[Background task]',
+        error.message
+      );
+
+    } finally {
+
+      running = false;
+
+    }
+
+  }, intervalMs);
+
+}
+
+const c14Dispatcher =
+  uvStartNonOverlappingInterval(async () => {
   try {
     const [users] = await db.promise().query(
       `SELECT id,role FROM users WHERE status = 'active'
@@ -11599,7 +11796,7 @@ app.get('/api/dashboard/summary', authenticateToken, allowRoles('admin','hr_admi
 
 
 
-setInterval(async () => {
+uvStartNonOverlappingInterval(async () => {
   try {
     const [rows] = await db.promise().query(
       "SELECT config_value FROM system_settings WHERE config_key = 'loiter_threshold_minutes'"
@@ -11675,7 +11872,7 @@ const thresholdMinutes =
   }
 }, 10000);
 
-setInterval(async () => {
+uvStartNonOverlappingInterval(async () => {
   try {
     const [deadScanners] = await db.promise().query(`
       SELECT scanner_id, assigned_room FROM scanners 
@@ -11694,15 +11891,11 @@ setInterval(async () => {
   }
 }, 60000);
 
-
-// UNIFIED VISITOR TRACKING WATCHDOG (Single Timer)
-
-
 let liveVisitors = {};
 let lastKnownVisitorsData = {};
 
-// V02: Signal loss applies only after a real BLE detection.
-setInterval(async () => {
+
+uvStartNonOverlappingInterval(async () => {
   const now = Date.now();
   const INACTIVITY_THRESHOLD_MS = 45000;
 
@@ -24674,18 +24867,111 @@ async function uvFacilitySignature(file) {
   }
 }
 
-// 2. PUBLIC ENDPOINT: Fetch all landing page content
-app.get('/api/public/landing-content', async (req, res) => {
-  try {
-    const [rows] = await db.promise().query("SELECT content_key, content_value FROM landing_content");
+// ============================================
+// PUBLIC WEBSITE CONTENT CACHE
+// ============================================
+
+const UV_LANDING_CACHE_TTL = 30000;
+
+let uvLandingCache = null;
+let uvLandingPending = null;
+let uvLandingVersion = 0;
+
+function uvInvalidateLandingCache() {
+  uvLandingVersion++;
+  uvLandingCache = null;
+  uvLandingPending = null;
+}
+
+async function uvGetLandingContent() {
+
+  // Return recently retrieved content.
+  if (
+    uvLandingCache &&
+    Date.now() - uvLandingCache.at <
+      UV_LANDING_CACHE_TTL
+  ) {
+    return uvLandingCache.data;
+  }
+
+  // Reuse an ongoing database request.
+  if (uvLandingPending) {
+    return uvLandingPending;
+  }
+
+  const version = uvLandingVersion;
+
+  const pending = (async () => {
+
+    const [rows] = await db.promise().query(
+      'SELECT content_key, content_value FROM landing_content'
+    );
+
     const formatted = {};
-    rows.forEach(r => {
-      formatted[r.content_key] = typeof r.content_value === 'string' ? JSON.parse(r.content_value) : r.content_value;
-    });
-    res.json(formatted);
+
+    for (const row of rows) {
+      formatted[row.content_key] =
+        typeof row.content_value === 'string'
+          ? JSON.parse(row.content_value)
+          : row.content_value;
+    }
+
+    // Do not restore outdated content after CMS publication.
+    if (version === uvLandingVersion) {
+      uvLandingCache = {
+        data: formatted,
+        at: Date.now()
+      };
+    }
+
+    return formatted;
+
+  })();
+
+  uvLandingPending = pending;
+
+  try {
+    return await pending;
+
+  } finally {
+    if (uvLandingPending === pending) {
+      uvLandingPending = null;
+    }
+  }
+}
+
+// ============================================
+// PUBLIC ENDPOINT — LANDING CONTENT
+// ============================================
+
+app.get('/api/public/landing-content', async (req, res) => {
+
+  const started = Date.now();
+
+  try {
+
+    const data = await uvGetLandingContent();
+
+    res.setHeader('Cache-Control', 'no-store');
+
+    res.setHeader(
+      'Server-Timing',
+      `landing;dur=${Date.now() - started}`
+    );
+
+    return res.json(data);
+
   } catch (err) {
-    console.error("Failed to fetch landing content:", err);
-    res.status(500).json({ error: "Could not load content" });
+
+    console.error(
+      'Failed to fetch landing content:',
+      err.message
+    );
+
+    return res.status(500).json({
+      error: 'Could not load content'
+    });
+
   }
 });
 
@@ -25008,7 +25294,10 @@ app.put(
       );
 
       await connection.commit();
-      transaction = false;
+transaction = false;
+
+
+uvInvalidateLandingCache();
 
       return res.json({
         success: true,

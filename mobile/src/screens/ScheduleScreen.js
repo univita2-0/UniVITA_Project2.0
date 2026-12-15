@@ -192,7 +192,7 @@ export default function ScheduleScreen() {
   };
 
   const openDayModal = (dayName, dateStr, daySchedulesList) => {
-    setActiveDayTitle(`${dayName} (${dateStr})`);
+    setActiveDayTitle(`${dayName}, ${new Date(dateStr+'T12:00:00Z').toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}`);
     setActiveDaySchedules(daySchedulesList);
     setModalVisible(true);
   };
@@ -223,6 +223,9 @@ export default function ScheduleScreen() {
           <View style={styles.header}>
             
             <Text style={styles.title}>My Schedule</Text>
+            <TouchableOpacity onPress={() => { setCurrentDate(new Date(phDate()+"T12:00:00Z")); setSelectedDay(null); }} accessibilityRole="button" style={{minHeight:48,justifyContent:'center',paddingHorizontal:8,flexShrink:0}}>
+              <Text style={{fontFamily:'Inter_18pt-Medium',fontSize:12,color:colors.primary}}>Current week</Text>
+            </TouchableOpacity>
           </View>
 
           {!!loadError && (
@@ -244,9 +247,6 @@ export default function ScheduleScreen() {
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity onPress={() => { setCurrentDate(new Date(phDate()+"T12:00:00Z")); setSelectedDay(null); }} accessibilityRole="button" style={{ alignSelf: 'flex-end', marginBottom: 14, paddingVertical: 6, paddingHorizontal: 10 }}>
-            <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.primary }}>Current week</Text>
-          </TouchableOpacity>
           <View style={{flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:12}}>{['All',...weekDays.map(d=>d.slice(0,3))].map((day,i)=><TouchableOpacity key={day} accessibilityRole="button" accessibilityState={{selected:selectedDay=== (i===0?null:i-1)}} onPress={()=>setSelectedDay(i===0?null:i-1)} style={{flexGrow:1,flexBasis:layout.narrow?56:Math.max(34,Math.floor((Math.min(layout.width,layout.maxContent)-2*layout.gutter-42)/8)),paddingHorizontal:6,minHeight:44,borderRadius:6,borderWidth:1,alignItems:'center',justifyContent:'center',backgroundColor:selectedDay===(i===0?null:i-1)?(isLight?colors.selection:colors.selection):colors.surface,borderColor:selectedDay===(i===0?null:i-1)?colors.primary:colors.border}}><Text style={{color:colors.textPrimary,fontSize:12}}>{day}</Text></TouchableOpacity>)}</View>
           {/* Daily Cards */}
           {weekDays.map((dayName, index) => {
@@ -295,15 +295,14 @@ export default function ScheduleScreen() {
                         <Text style={[styles.statusText, { color: badge.color }]}>{badge.label}</Text>
                       </View>
 
-                      <TouchableOpacity accessibilityRole="button" style={styles.seeMoreButton} onPress={()=>openDayModal(dayName,targetDateStr,daySchedules)}><Text style={styles.seeMoreText}>View details</Text></TouchableOpacity>
-                      {daySchedules.slice(1).map((shift, index) => {
-                        const shiftBadge = getStatusBadge(evaluateScheduleStatus(shift, targetDateStr));
-                        return <View key={String(shift.id || index)} style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12, marginTop: 6, gap: 6 }}>
-                          <Text style={styles.courseText}>{shift.course || 'Assigned shift'}</Text>
-                          <Text style={styles.infoText}>{formatTo12H(shift.start_time)} – {formatTo12H(shift.end_time)} · {shift.place || 'Location not specified'}</Text>
-                          <Text style={{ color: shiftBadge.color, fontSize: 11, fontFamily: 'Inter_18pt-Bold' }}>{shiftBadge.label}</Text>
-                        </View>;
-                      })}
+                      {daySchedules.length > 1 && (
+                        <View style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8,borderTopWidth:1,borderTopColor:colors.border,marginTop:4}}>
+                          <Text style={{fontSize:12,color:colors.textSecondary,flexShrink:1}}>{daySchedules.length-1} more {daySchedules.length===2?'shift':'shifts'}</Text>
+                          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`See more shifts for ${dayName}`} style={styles.seeMoreButton} onPress={()=>openDayModal(dayName,targetDateStr,daySchedules)}>
+                            <Text style={styles.seeMoreText}>See more</Text><ChevronRight size={15} color={colors.primary}/>
+                          </TouchableOpacity>
+                        </View>
+                      )}
                     </View>
                   ) : (
                     <Text style={styles.noSchedule}>No assigned shifts</Text>
@@ -327,7 +326,7 @@ export default function ScheduleScreen() {
 
               <ScrollView contentContainerStyle={styles.modalScrollBody} showsVerticalScrollIndicator={false}>
                 {activeDaySchedules.map((item, idx) => {
-                  const itemStatus = evaluateScheduleStatus(item, item.date);
+                  const itemStatus = evaluateScheduleStatus(item, String(item.date).slice(0,10));
                   const badge = getStatusBadge(itemStatus);
                   return (
                     <View key={item.id || idx} style={styles.modalScheduleItem}>

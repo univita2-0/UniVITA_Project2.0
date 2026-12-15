@@ -1,18 +1,18 @@
 import { AppearanceOptions } from './EnterpriseUI';
-import { unregisterMobilePush, registerMobilePush } from './MobileSecurity';
+import { unregisterMobilePush } from './MobileSecurity';
 import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './MobileLayout';
 // src/screens/ProfileScreen.js
 import React, { useState, useEffect, useMemo, useContext, useCallback, useRef } from 'react';
 import { 
   View, Text, StyleSheet, ScrollView, TouchableOpacity, 
-  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter, AppState, Linking 
+  Modal, TextInput, Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform, DeviceEventEmitter, AppState 
 } from 'react-native';
 import { Image } from 'expo-image'; // 👈 Using expo-image for better rendering
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { 
   User, Shield, ChevronRight, LogOut, ArrowLeft, Sun, Moon, Lock, Check, X, 
-  Eye, EyeOff, Camera, FileText, CreditCard, Briefcase, MapPin, ShieldCheck, HelpCircle, Bell
+  Eye, EyeOff, Camera, FileText, CreditCard, Briefcase, MapPin, ShieldCheck, HelpCircle
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
@@ -90,6 +90,14 @@ export default function ProfileScreen({ navigation }) {
   const isLight = !isDark;
   const layout = useMobileLayout();
   const styles = useMemo(() => getDynamicStyles(colors, isLight, layout), [colors, isLight, layout]);
+  const footerAlignment = { flexDirection: layout.narrow ? 'column' : 'row', alignItems: 'stretch', gap: 8 };
+  const footerButtonSize = {
+    flex: layout.narrow ? 0 : 1, minWidth: 0, minHeight: 48,
+    margin: 0, marginBottom: 0, paddingVertical: 10, paddingHorizontal: 8,
+    borderWidth: 1, borderRadius: 10, alignSelf: 'stretch',
+    alignItems: 'center', justifyContent: 'center',
+  };
+  const footerButtonLabel = { fontFamily: 'Inter_18pt-Medium', fontSize: 14, textAlign: 'center' };
   
   const [loading, setLoading] = useState(false);
   const [passwordPolicy, setPasswordPolicy] = useState(null);
@@ -414,8 +422,8 @@ export default function ProfileScreen({ navigation }) {
   };
 
   const MenuItem = ({ icon: Icon, title, subtitle, onPress }) => (
-    <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.iconBox}><Icon size={20} color={isLight ? colors.border : colors.primary} /></View>
+    <TouchableOpacity accessibilityRole="button" style={[styles.menuItem,{minHeight:layout.short?52:58,paddingVertical:12}]} onPress={onPress} activeOpacity={0.7}>
+      <View style={styles.iconBox}><Icon size={20} color={colors.textSecondary} /></View>
       <View style={styles.menuTextContainer}>
         <Text style={styles.menuTitle}>{title}</Text>
         {subtitle ? <Text style={styles.menuSub}>{subtitle}</Text> : null}
@@ -428,14 +436,13 @@ export default function ProfileScreen({ navigation }) {
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-          
-          <View style={styles.topBar}>
-            <Text style={{color:colors.textPrimary,fontFamily:'Inter_18pt-Bold',fontSize:20}}>Profile</Text>
-          </View>
+        <View style={{width:'100%',maxWidth:layout.maxContent,alignSelf:'center',paddingHorizontal:layout.gutter,paddingTop:8,paddingBottom:8}}>
+          <Text accessibilityRole="header" style={{color:colors.textPrimary,fontFamily:'Inter_18pt-Medium',fontSize:20}}>Profile</Text>
+        </View>
+        <ScrollView style={{flex:1}} contentContainerStyle={[styles.scroll,{flexGrow:1,justifyContent:'space-between',paddingTop:12,paddingBottom:24}]} showsVerticalScrollIndicator={false}>
 
-          <View style={styles.headerSection}>
-            <View style={styles.avatarContainer}>
+          <View style={[styles.headerSection,{paddingTop:12,paddingBottom:6,marginBottom:24}]}>
+            <View style={[styles.avatarContainer,{marginBottom:16}]}>
               <View style={styles.avatar}>
                 {/* 👈 Using expo-image for better rendering */}
                 {profileImage && !imageError ? (
@@ -494,13 +501,13 @@ export default function ProfileScreen({ navigation }) {
             </View>
           </View>
 
-          <View style={styles.menuSection}>
-            <Text style={[styles.sectionHeader,{marginLeft:0,fontSize:15}]}>Appearance</Text>
+          <View style={[styles.menuSection,{marginBottom:20}]}>
+            <Text style={[styles.sectionHeader,{marginLeft:0,fontSize:14,marginBottom:10}]}>Appearance</Text>
             <AppearanceOptions />
           </View>
 
-          <View style={styles.menuSection}>
-            <Text style={styles.sectionHeader}>Account</Text>
+          <View style={[styles.menuSection,{marginBottom:20}]}>
+            <Text style={[styles.sectionHeader,{marginLeft:0,marginBottom:10}]}>Account</Text>
             <View style={styles.menuCard}>
               <MenuItem icon={FileText} title="Employee information" onPress={() => setShowDetailsModal(true)} />
               <View style={styles.divider} />
@@ -508,20 +515,12 @@ export default function ProfileScreen({ navigation }) {
               <View style={styles.divider} />
               <MenuItem icon={Shield} title="Change password" onPress={() => { if (passwordChangeRequired) { handlePasswordChangeRequired(); return; } setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setShowCurrent(false); setShowNew(false); setShowConfirm(false); setShowPasswordModal(true); }} />
               <View style={styles.divider} />
-              <MenuItem icon={Bell} title="Push notifications" onPress={async () => {
-                try {
-                  const token = await AsyncStorage.getItem('auth_token');
-                  if (await registerMobilePush(token, true)) Alert.alert('Notifications', 'Push notifications are enabled.');
-                  else Alert.alert('Notifications disabled', 'Allow notifications in device settings to receive updates when UniVITA is closed.', [{text:'Cancel',style:'cancel'},{text:'Open settings',onPress:()=>Linking.openSettings().catch(()=>{})}]);
-                } catch (_) { Alert.alert('Notifications', 'Unable to register notifications. Check your connection and try again.'); }
-              }} />
-              <View style={styles.divider} />
               <MenuItem icon={HelpCircle} title="Help & terms" onPress={() => navigation.navigate('HelpAndTerms')} />
             </View>
           </View>
 
           <TouchableOpacity 
-            style={styles.logoutBtn} 
+            style={[styles.logoutBtn,{minHeight:50,marginTop:4,marginBottom:0}]} 
             onPress={() => Alert.alert("Logout", "Are you sure you want to log out?", [
               { text: "Cancel", style: "cancel" },
               {
@@ -618,12 +617,12 @@ export default function ProfileScreen({ navigation }) {
                   <Text style={styles.inputLabel}>Email Address</Text>
                   <TextInput style={styles.inputField} value={editEmail} onChangeText={setEditEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="Enter your email" placeholderTextColor={isLight ? colors.placeholder : colors.textSecondary} />
                   {editEmail.length > 0 && !validProfileEmail && <Text style={styles.fieldError}>Enter a valid email address.</Text>}
-                  <View style={styles.modalActions}>
-                    <TouchableOpacity style={styles.modalBtnOutline} onPress={() => setShowEditModal(false)}>
-                      <Text style={styles.modalBtnTextOutline}>Cancel</Text>
+                  <View style={[styles.modalActions, footerAlignment]}>
+                    <TouchableOpacity style={[styles.modalBtnOutline, footerButtonSize]} onPress={() => setShowEditModal(false)}>
+                      <Text style={[styles.modalBtnTextOutline, footerButtonLabel]}>Cancel</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[styles.modalBtnFill, (!canSaveProfile) && { opacity: 0.6 }]} onPress={handleUpdateProfile} disabled={!canSaveProfile}>
-                      {loading ? <ActivityIndicator color={isLight ? "#FFFFFF" : colors.buttonText} size="small" /> : <Text style={styles.modalBtnTextFill}>Save Changes</Text>}
+                    <TouchableOpacity style={[styles.modalBtnFill, footerButtonSize, { borderColor: 'transparent' }, (!canSaveProfile) && { opacity: 0.6 }]} onPress={handleUpdateProfile} disabled={!canSaveProfile}>
+                      {loading ? <ActivityIndicator color={isLight ? "#FFFFFF" : colors.buttonText} size="small" /> : <Text style={[styles.modalBtnTextFill, footerButtonLabel]}>Save Changes</Text>}
                     </TouchableOpacity>
                   </View>
                 </ScrollView>
@@ -684,10 +683,10 @@ export default function ProfileScreen({ navigation }) {
                   {confirmPassword.length > 0 && <Text style={[styles.matchIndicator, passwordsMatch ? styles.matchPassed : styles.matchFailed]}>{passwordsMatch ? 'Passwords match' : 'Passwords do not match'}</Text>}
                 </View>
               </ScrollView>
-              <View style={styles.passwordSheetFooter}>
-                <TouchableOpacity style={styles.modalBtnOutline} disabled={loadingPwd} onPress={() => setShowPasswordModal(false)}><Text style={styles.modalBtnTextOutline}>Cancel</Text></TouchableOpacity>
-                <TouchableOpacity style={[styles.modalBtnFill, !canUpdatePassword && styles.disabledButton]} disabled={!canUpdatePassword} onPress={handleUpdatePassword}>
-                  {loadingPwd ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={styles.modalBtnTextFill}>Update Password</Text>}
+              <View style={[styles.passwordSheetFooter, footerAlignment]}>
+                <TouchableOpacity style={[styles.modalBtnOutline, footerButtonSize]} disabled={loadingPwd} onPress={() => setShowPasswordModal(false)}><Text style={[styles.modalBtnTextOutline, footerButtonLabel]}>Cancel</Text></TouchableOpacity>
+                <TouchableOpacity style={[styles.modalBtnFill, footerButtonSize, { borderColor: 'transparent' }, !canUpdatePassword && styles.disabledButton]} disabled={!canUpdatePassword} onPress={handleUpdatePassword}>
+                  {loadingPwd ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={[styles.modalBtnTextFill, footerButtonLabel]}>Update Password</Text>}
                 </TouchableOpacity>
               </View>
             </KeyboardAvoidingView>

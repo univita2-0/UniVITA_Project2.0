@@ -158,6 +158,57 @@ const isLanding = v => isObject(v) && !v.error && (!('contact_details' in v) || 
 const isReasons = v => Array.isArray(v) && v.every(r => r && typeof r.reason_text === 'string');
 const isJobs = v => Array.isArray(v) && v.every(j => j && j.id != null && typeof j.title === 'string');
 const isSlots = v => Array.isArray(v) && v.every(r => typeof r?.visit_date === 'string' && /^\d{4}-\d{2}-\d{2}(?:$|T)/.test(r.visit_date) && typeof r.visit_time === 'string' && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(r.visit_time));
+// A small, short-lived snapshot of published website content only.
+// Cache Storage survives reloads without changing authentication storage.
+const LANDING_SNAPSHOT_CACHE = 'univita-public-content-v1';
+const LANDING_SNAPSHOT_PATH = '/__univita_public_landing_snapshot_v1__';
+const LANDING_SNAPSHOT_MAX_AGE = 5 * 60 * 1000;
+const LANDING_SNAPSHOT_MAX_BYTES = 256 * 1024;
+async function readLandingSnapshot() {
+  try {
+    if (!window.caches) return null;
+    const cache = await window.caches.open(LANDING_SNAPSHOT_CACHE);
+    const response = await cache.match(LANDING_SNAPSHOT_PATH);
+    if (!response) return null;
+    const snapshot = await response.json();
+    const age = Date.now() - snapshot?.at;
+    if (!Number.isFinite(age) || age < 0 || age > LANDING_SNAPSHOT_MAX_AGE || !isLanding(snapshot.data)) {
+      return null;
+    }
+    return snapshot.data;
+  } catch { return null; }
+}
+async function saveLandingSnapshot(data) {
+  try {
+    if (!window.caches || !isLanding(data)) return;
+    const publicData = Object.fromEntries(
+      ['contact_details', 'courses_catalog', 'facilities_gallery']
+        .filter(key => Object.hasOwn(data, key))
+        .map(key => [key, data[key]])
+    );
+    const body = JSON.stringify({ at: Date.now(), data: publicData });
+    if (new Blob([body]).size > LANDING_SNAPSHOT_MAX_BYTES) return;
+    const cache = await window.caches.open(LANDING_SNAPSHOT_CACHE);
+    await cache.put(LANDING_SNAPSHOT_PATH, new Response(body, {
+      headers: { 'Content-Type': 'application/json' }
+    }));
+  } catch { /* Browser cache is optional; the website remains usable. */ }
+}
+function useLandingSnapshot(landing) {
+  const [snapshot, setSnapshot] = useState(null);
+  useEffect(() => {
+    let active = true;
+    readLandingSnapshot().then(data => { if (active && data) setSnapshot(data); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (landing.status === 'ready' && landing.data) {
+      void saveLandingSnapshot(landing.data);
+    }
+  }, [landing.status, landing.data]);
+  return landing.data ?? snapshot;
+}
+
 function usePublicResource(path, validate, enabled = true, ttl = 0) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState({ key: '', status: 'loading', data: null });
@@ -222,14 +273,6 @@ function ResourceNotice({ status, loading, error, onRetry }) {
   if (status === 'ready') return null;
   return <div className={`ap-resource-notice ${status === 'error' ? 'is-error' : ''}`} role={status === 'error' ? 'alert' : 'status'}>{status === 'error' ? <AlertCircle size={16}/> : <span className="ap-loading-dot" aria-hidden="true"/>}<span>{status === 'error' ? error : loading}</span>{status === 'error' && <button type="button" onClick={onRetry}>Try again</button>}</div>;
 }
-function LoadingCards({ kind, count }) {
-  return <div className={`ap-loading-cards ap-loading-${kind}`} aria-hidden="true">
-    {Array.from({length: count}, (_, i) => <div key={i} className="ap-loading-card">
-      {kind === 'facilities' && <div className="ap-skeleton-block ap-skeleton-photo"/>}
-      <div className="ap-loading-card-lines"><i className="ap-skeleton-block ap-skeleton-short"/><i className="ap-skeleton-block ap-skeleton-title"/><i className="ap-skeleton-block"/><i className="ap-skeleton-block ap-skeleton-medium"/>{kind === 'programs' && <i className="ap-skeleton-block ap-skeleton-action"/>}</div>
-    </div>)}
-  </div>;
-}
 function SubmitLabel({ busy, children }) {
   return busy ? <span className="ap-submit-progress" role="status"><span className="ap-inline-spinner" aria-hidden="true"/>Submitting…</span> : children;
 }
@@ -249,13 +292,14 @@ const AppointmentPage = ({ onAdminLogin }) => {
   useEffect(() => { const title = document.title; const meta = document.querySelector('meta[name=description]'); const original = meta?.content; return () => { document.title = title; if (meta) meta.content = original || ''; }; }, []);
 
   const landing = usePublicResource('/public/landing-content', isLanding, true, 60000);
-  const initialContentLoading = landing.status === 'loading' && !landing.data;
-  const courseCategories = useMemo(() => sortCourseModules(landing.data?.courses_catalog ?? DEFAULT_COURSES), [landing.data]);
-  const facilities = useMemo(() => (landing.data?.facilities_gallery ?? DEFAULT_FACILITIES).filter(f => f && typeof f.name === 'string').map(f => {
+  const landingData = useLandingSnapshot(landing);
+  const contentReference = landingData ? 'Last available published information' : 'Reference information';
+  const courseCategories = useMemo(() => sortCourseModules(landingData?.courses_catalog ?? DEFAULT_COURSES), [landingData]);
+  const facilities = useMemo(() => (landingData?.facilities_gallery ?? DEFAULT_FACILITIES).filter(f => f && typeof f.name === 'string').map(f => {
     const images = Array.isArray(f.images) ? f.images.map(resolveMediaUrl).filter(Boolean) : [];
     return { ...f, images, thumbnail: images[0] || '' };
-  }), [landing.data]);
-  const contactInfo = useMemo(() => Object.fromEntries(Object.entries(DEFAULT_CONTACT).map(([k,v]) => { const published = landing.data?.contact_details?.[k]; return [k, /^(hero_|about_)/.test(k) ? safeText(published,v) : typeof published === 'string' ? published.trim() : v]; })), [landing.data]);
+  }), [landingData]);
+  const contactInfo = useMemo(() => Object.fromEntries(Object.entries(DEFAULT_CONTACT).map(([k,v]) => { const published = landingData?.contact_details?.[k]; return [k, /^(hero_|about_)/.test(k) ? safeText(published,v) : typeof published === 'string' ? published.trim() : v]; })), [landingData]);
   const [companionCSV, setCompanionCSV] = useState(null);
   const [csvCompanionCount, setCsvCompanionCount] = useState(0);
   const [csvNames, setCsvNames] = useState([]);
@@ -864,7 +908,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
   useEffect(() => { if (bookingError || applicationError) { const error = rootRef.current?.querySelector('.ap-form-error'); error?.focus(); } }, [bookingError,applicationError]);
   return (
     <div className="ap-landing" ref={rootRef}>
-      {landing.status === 'loading' && <div className="ap-public-loading-track" role="status" aria-label="Loading website content"><span/></div>}
+      {/* Reference/cached content renders immediately while published content refreshes. */}
       <a className="ap-skip-link" href="#ap-main-content" onClick={e => { e.preventDefault(); document.getElementById('ap-main-content')?.focus(); }}>Skip to main content</a>
       {/* MODERN FLOATING HEADER */}
       <header className="ap-header">
@@ -982,7 +1026,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       Learn More <ArrowRight size={20} />
                     </button>
                   </div>
-                  {landing.status !== 'ready' && <div className="ap-hero-resource"><ResourceNotice status={landing.status} loading="Loading website content…" error="Published content is unavailable. Reference information is shown." onRetry={landing.retry}/></div>}
+                  {landing.status !== 'ready' && <div className="ap-hero-resource"><ResourceNotice status={landing.status} loading={`${contentReference}. Checking for updates…`} error={`${contentReference}. Published content could not be refreshed.`} onRetry={landing.retry}/></div>}
                 </div>
 
                 <div className="ap-hero-visual">
@@ -1052,8 +1096,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   </div>
                   {landing.status === 'ready' && <span className="ap-program-count">{courseCategories.length} {courseCategories.length === 1 ? 'program' : 'programs'}</span>}
                 </div>
-                <ResourceNotice status={landing.status} loading="Loading published programs…" error="Published programs could not be refreshed. Reference information is shown." onRetry={landing.retry}/>
-                {initialContentLoading ? <LoadingCards kind="programs" count={4}/> : <div className="ap-program-grid">
+                <ResourceNotice status={landing.status} loading={`${contentReference}. Checking published programs…`} error={`${contentReference}. Published programs could not be refreshed.`} onRetry={landing.retry}/>
+                <div className="ap-program-grid">
                   {courseCategories.map((category, index) => (
                     <article className="ap-program-card" key={`${category.title}-${index}`}>
                       <div className="ap-program-meta">
@@ -1067,7 +1111,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       </div>
                     </article>
                   ))}
-                </div>}
+                </div>
                 {landing.status === 'ready' && courseCategories.length === 0 && <p className="ap-program-empty">No training programs are currently published.</p>}
               </div>
             </section>
@@ -1081,9 +1125,9 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <p>Explore our modern learning environments specifically designed for hands-on healthcare education.</p>
                 </div>
 
-                <ResourceNotice status={landing.status} loading="Loading facility information…" error="Facility information could not be loaded." onRetry={landing.retry}/>
+                <ResourceNotice status={landing.status} loading={`${contentReference}. Checking facility information…`} error={`${contentReference}. Facility information could not be refreshed.`} onRetry={landing.retry}/>
                 {landing.status === 'ready' && facilities.length === 0 && <p className="ap-content-empty">No facilities are currently published.</p>}
-                {initialContentLoading ? <LoadingCards kind="facilities" count={2}/> : <div className="ap-facilities-grid">
+                <div className="ap-facilities-grid">
                   {facilities.map((fac, idx) => {
                     const hasImages = Array.isArray(fac.images) && fac.images.length > 0;
                     const thumbnailSrc = fac.thumbnail || (hasImages ? fac.images[0] : '');
@@ -1104,7 +1148,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                       </div>
                     );
                   })}
-                </div>}
+                </div>
               </div>
             </section>
 
@@ -1152,8 +1196,8 @@ const AppointmentPage = ({ onAdminLogin }) => {
                   <p>Have questions about training schedules or admissions? Reach out to our team directly.</p>
                 </div>
 
-                <ResourceNotice status={landing.status} loading="Loading contact details…" error="Published contact details could not be refreshed. Please confirm reference information before visiting." onRetry={landing.retry}/>
-                {initialContentLoading ? <LoadingCards kind="contact" count={4}/> : <div className="ap-modern-contact-grid">
+                <ResourceNotice status={landing.status} loading={`${contentReference}. Checking contact details…`} error={`${contentReference}. Confirm details with admissions before visiting.`} onRetry={landing.retry}/>
+                <div className="ap-modern-contact-grid">
                   <div className="ap-modern-contact-card">
                     <div className="ap-card-icon-bubble"><MapPin size={20} /></div>
                     <h3 className="ap-card-contact-title">Campus Location</h3>
@@ -1214,7 +1258,7 @@ const AppointmentPage = ({ onAdminLogin }) => {
                     </p>
                     <span className="ap-hours-subtext">Posted admissions hours · Philippine Time. Contact admissions to confirm holiday or special closures.</span>
                   </div>
-                </div>}
+                </div>
               </div>
             </section>
           </>
@@ -1312,11 +1356,11 @@ const AppointmentPage = ({ onAdminLogin }) => {
           </div>
           <div className="ap-footer-contact">
             <h3>Connect With Us</h3>
-            {initialContentLoading ? <div className="ap-footer-loading" role="status" aria-label="Loading contact details"><i className="ap-skeleton-block"/><i className="ap-skeleton-block ap-skeleton-medium"/></div> : <>
+            <>
               <p><Mail size={15} /> {contactInfo.email_admissions || 'Email not listed'}</p>
               <p><Phone size={15} /> {contactInfo.phone_secondary || 'Phone not listed'}</p>
-              {landing.status === 'error' && <small className="ap-footer-reference">Reference contact information</small>}
-            </>}
+              {landing.status !== 'ready' && <small className="ap-footer-reference">{contentReference} · confirm with admissions</small>}
+            </>
           </div>
         </div>
         <div className="ap-footer-bottom">

@@ -27,6 +27,26 @@ import './AccountManagement.css';
 // ============================================================
 
 const PAGE_SIZE = 10;
+// Keep in-flight operations locked across AccountManagement unmount/remount.
+const pendingAccountWrites = new Set();
+const isProvisioned = account => ['pending_role', 'active', 'deactivated'].includes(account?.account_status);
+
+async function confirmProvisionedAccount(id, authConfig) {
+  // Read-only reconciliation. Never resend a password automatically.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await axios.get(`${API_BASE}/accounts`, {
+        ...authConfig, timeout: 5000
+      });
+      if (Array.isArray(response.data)) {
+        const record = response.data.find(row => String(row.id) === String(id));
+        if (isProvisioned(record)) return true;
+      }
+    } catch { /* A failed read cannot establish whether the write committed. */ }
+    if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+  return false;
+}
 
 const ACCOUNT_STATUS_LABELS = {
   not_provisioned: 'Not Provisioned',
@@ -196,6 +216,12 @@ const AccountManagement = () => {
   const [loadError, setLoadError] = useState('');
   const accountRead = useRef(null);
   const [busyId, setBusyId] = useState(null);
+  const credentialOperation = useRef(null);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   const [personnelType, setPersonnelType] = useState('all');
   const [roleFilter,setRoleFilter] = useState('all');
@@ -236,7 +262,7 @@ const AccountManagement = () => {
     try {
       const response = await axios.get(
         `${API_BASE}/accounts`,
-        {...getAuthHeaders(), signal: controller.signal}
+        {...getAuthHeaders(), signal: controller.signal, timeout: 8000}
       );
       if (controller.signal.aborted) return;
       if (!Array.isArray(response.data)) {
@@ -249,7 +275,7 @@ const AccountManagement = () => {
         !['archived', 'deleted'].includes(String(record.account_status || '').trim().toLowerCase())
       )));
     } catch (error) {
-      if (!controller.signal.aborted) setLoadError('Unable to load accounts.');
+      if (!controller.signal.aborted && quiet !== true) setLoadError('Unable to load accounts.');
     } finally {
       if (accountRead.current === controller) { accountRead.current = null; if (!controller.signal.aborted) setLoading(false); }
     }
@@ -374,9 +400,17 @@ const AccountManagement = () => {
   // ----------------------------------------------------------
   // Modal handlers
   // ----------------------------------------------------------
-  const openModal = (account, action) => {
-    if (!isAdmin && action !== 'view') return;
+  const clearAccountModal = useCallback(() => {
+    setActiveModal(null);
+    setSelectedAccount(null);
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+  }, []);
 
+  const openModal = (account, action) => {
+    if (busyId !== null || credentialOperation.current) return;
+    if (!isAdmin && action !== 'view') return;
     setSelectedAccount(account);
     setActiveModal(action);
     setPassword('');
@@ -384,85 +418,133 @@ const AccountManagement = () => {
     setShowPassword(false);
   };
 
-  const closeModal = async () => {
-    if (busyId !== null) return;
-    if (activeModal !== 'view' && (password || confirmPassword) && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+  // While provisioning, check the directory for the committed account state.
+  // This is a read-only check; never repeat the credential POST automatically.
+  useEffect(() => {
+    const operation = credentialOperation.current;
+    if (busyId === null || operation?.mode !== 'provision') return;
+    const timer = window.setInterval(() => {
+      if (credentialOperation.current === operation && !operation.provisioned) {
+        void loadAccounts(true);
+      }
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [busyId, loadAccounts]);
 
-    setActiveModal(null);
-    setSelectedAccount(null);
-    setPassword('');
-    setConfirmPassword('');
-    setShowPassword(false);
+  useEffect(() => {
+    const operation = credentialOperation.current;
+    if (busyId === null || operation?.mode !== 'provision' || operation.provisioned) return;
+    const latest = accounts.find(account => String(account.id) === String(operation.id));
+    if (!isProvisioned(latest)) return;
+    operation.provisioned = true;
+    if (!operation.closed) clearAccountModal();
+    operation.closed = true;
+    toast.info('Account is provisioned. Checking credential email status…', { toastId: `provision-pending-${operation.id}` });
+  }, [accounts, busyId, clearAccountModal]);
+
+  const closeModal = async () => {
+    const operation = credentialOperation.current;
+    if (busyId !== null) {
+      if (!operation || !operation.started) return;
+      // Closing the dialog does not cancel the already submitted request.
+      operation.closed = true;
+      clearAccountModal();
+      toast.info('Account operation is still processing. You will receive an update.');
+      return;
+    }
+    if (operation) return;
+    if (activeModal !== 'view' && (password || confirmPassword) && !(await ask({title:'Discard Changes',message:'Unsaved changes will be lost.',confirmLabel:'Discard',variant:'danger'}))) return;
+    clearAccountModal();
   };
 
   // ----------------------------------------------------------
   // API: provision credentials or reset password
   // ----------------------------------------------------------
   const handlePasswordSubmit = async () => {
-    if (!isAdmin || !selectedAccount || busyId !== null) return;
-
+    if (!isAdmin || !selectedAccount || busyId !== null || credentialOperation.current) return;
     if (!isPasswordValid(password)) {
-      toast.warning(
-        'Use 8+ characters, uppercase, lowercase, number and special character.'
-      );
+      toast.warning('Use 8+ characters, uppercase, lowercase, number and special character.');
       return;
     }
-
     if (password !== confirmPassword) {
       toast.warning('Passwords do not match.');
       return;
     }
-
-    const action = activeModal === 'provision' ? 'Provision Account' : activeModal === 'resend' ? 'Regenerate Credentials' : 'Reset Password';
-    if (!(await ask({title:action,message:activeModal === 'provision' ? 'Issue temporary credentials?' : 'Replace the existing password?',confirmLabel:activeModal === 'provision' ? 'Provision' : 'Reset'}))) return;
-    setBusyId(selectedAccount.id);
+    const mode = activeModal;
+    if (!['provision', 'resend', 'reset'].includes(mode)) return;
+    const id = selectedAccount.id;
+    const key = String(id);
+    if (pendingAccountWrites.has(key)) {
+      toast.info('An account operation is already in progress.');
+      return;
+    }
+    const submittedPassword = password;
+    const authConfig = getAuthHeaders();
+    const sameSession = () => getAuthHeaders().headers.Authorization === authConfig.headers.Authorization;
+    const notify = (type, message, options) => {
+      if (sameSession()) toast[type](message, options);
+    };
+    const operation = { id, mode, started: false, closed: false, provisioned: false };
+    credentialOperation.current = operation; // lock before async confirmation
+    pendingAccountWrites.add(key);
+    const action = mode === 'provision' ? 'Provision Account' : mode === 'resend' ? 'Regenerate Credentials' : 'Reset Password';
 
     try {
-      if (activeModal === 'provision') {
-        const response = await axios.post(
-          `${API_BASE}/accounts/${selectedAccount.id}/provision`,
-          { password },
-          getAuthHeaders()
-        );
+      if (!(await ask({title:action,message:mode === 'provision' ? 'Issue temporary credentials?' : 'Replace the existing password?',confirmLabel:mode === 'provision' ? 'Provision' : 'Reset'}))) return;
+      if (!mountedRef.current || !sameSession()) return;
+      operation.started = true;
+      setBusyId(id);
+      const config = {...authConfig, timeout: 30000};
+      const response = mode === 'reset'
+        ? await axios.put(`${API_BASE}/users/${id}/reset-password`, { newPassword: submittedPassword }, config)
+        : await axios.post(`${API_BASE}/accounts/${id}/${mode === 'provision' ? 'provision' : 'resend-credentials'}`, { password: submittedPassword }, config);
 
-        if (response.data?.emailSent === false) {
-          toast.warning('Credentials saved, but email was NOT sent. Use Regenerate & Email Credentials to retry.', { autoClose: 10000 });
-        } else {
-          toast.success('Credentials provisioned. Email accepted by provider. Assign a role in Role Management.');
-        }
-      } else if (activeModal === 'resend') {
-        const response = await axios.post(
-          `${API_BASE}/accounts/${selectedAccount.id}/resend-credentials`,
-          { password }, getAuthHeaders()
-        );
-        if (response.data?.emailSent === false) {
-          toast.warning('New credentials saved, but the email was NOT sent. Retry or contact the administrator.', { autoClose: 10000 });
-        } else {
-          toast.success('New temporary credentials accepted by email provider. Previous password invalidated.');
-        }
-      } else if (activeModal === 'reset') {
-        await axios.put(
-          `${API_BASE}/users/${selectedAccount.id}/reset-password`,
-          { newPassword: password },
-          getAuthHeaders()
-        );
-
-        toast.success('Account password reset successfully.');
+      if (response.data?.success !== true) throw new Error('Unable to confirm account operation.');
+      if (mode === 'provision') operation.provisioned = true;
+      if (mode === 'reset') {
+        notify('success', 'Account password reset successfully.');
+      } else if (response.data.emailSent === true) {
+        notify('success', mode === 'provision'
+          ? 'Account provisioned. Email accepted by provider. Assign a role in Role Management.'
+          : 'New credentials saved. Email accepted by provider. Previous password invalidated.');
+      } else if (response.data.emailSent === false) {
+        notify('warning', 'Credentials saved, but email was not accepted. Check with the employee before regenerating credentials.', { autoClose: 10000 });
       } else {
-        return;
+        notify('warning', 'Credentials saved. Email delivery could not be confirmed. Check with the employee before regenerating credentials.', { autoClose: 10000 });
       }
-
-      setActiveModal(null);
-      setSelectedAccount(null);
-      setPassword('');
-      setConfirmPassword('');
-      await loadAccounts();
+      if (mountedRef.current && !operation.closed) clearAccountModal();
     } catch (error) {
-      toast.error(
-        error.response?.data?.message || 'Account operation failed.'
-      );
+      if (!operation.started) {
+        notify('error', 'Unable to start the account operation.');
+      } else {
+        const status = error.response?.status;
+        const uncertain = !status || status >= 500 || status === 408;
+        // A missing response is not proof of a failed database write. Check the
+        // server directly, including when the user has left this page.
+        if (mode === 'provision' && sameSession() && (uncertain || status === 409 || operation.provisioned)) {
+          operation.provisioned = operation.provisioned || await confirmProvisionedAccount(id, authConfig);
+        }
+        if (mode === 'provision' && operation.provisioned) {
+          if (mountedRef.current && !operation.closed) clearAccountModal();
+          notify('warning', 'Account is already provisioned. Email delivery could not be confirmed. Check with the employee before regenerating credentials.', { autoClose: 10000 });
+        } else if (uncertain) {
+          if (mountedRef.current && !operation.closed) clearAccountModal();
+          notify('warning', mode === 'provision'
+            ? 'Provisioning status is not confirmed. Refresh the account before retrying.'
+            : 'Password update is not confirmed. Check with the employee before retrying.', { autoClose: 10000 });
+        } else {
+          if (mountedRef.current && status === 409 && !operation.closed) clearAccountModal();
+          notify('error', error.response?.data?.message || 'Account operation failed.');
+        }
+      }
     } finally {
-      setBusyId(null);
+      toast.dismiss(`provision-pending-${id}`);
+      credentialOperation.current = null;
+      pendingAccountWrites.delete(key);
+      if (operation.started && mountedRef.current) {
+        setBusyId(null);
+        void loadAccounts();
+      }
     }
   };
 
@@ -470,7 +552,11 @@ const AccountManagement = () => {
   // API: activate or deactivate account
   // ----------------------------------------------------------
   const handleAccountStatusChange = async (account, status) => {
-    if (!isAdmin || busyId !== null) return;
+    if (!isAdmin || busyId !== null || credentialOperation.current) return;
+    if (pendingAccountWrites.has(String(account.id))) {
+      toast.info('Wait for the current account operation to finish.');
+      return;
+    }
 
     if (String(account.id) === String(currentUserId)) {
       toast.error('You cannot change your own account status.');
@@ -782,11 +868,13 @@ const AccountManagement = () => {
                         autoComplete="new-password"
                         type={showPassword ? 'text' : 'password'}
                         value={password}
+                        disabled={busyId !== null}
                         onChange={(event) => setPassword(event.target.value)}
                       />
                       <button
                         type="button"
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        disabled={busyId !== null}
                         onClick={() => setShowPassword((value) => !value)}
                       >
                         {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
@@ -800,6 +888,7 @@ const AccountManagement = () => {
                       autoComplete="new-password"
                       type={showPassword ? 'text' : 'password'}
                       value={confirmPassword}
+                      disabled={busyId !== null}
                       onChange={(event) => setConfirmPassword(event.target.value)}
                     />
                   </label>

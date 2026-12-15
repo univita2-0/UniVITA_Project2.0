@@ -184,7 +184,7 @@ function ProfileStack() {
       screenOptions={{
         headerShown: true,
         headerTintColor: colors.textPrimary,
-        headerTitleStyle: { fontFamily: 'Inter_18pt-Bold', fontSize: 16 },
+        headerTitleStyle: { fontFamily: 'Inter_18pt-Medium', fontSize: 16 },
         headerTitleAlign: 'center',
         headerBackTitleVisible: false,
         headerStyle: { backgroundColor: colors.surface },
@@ -263,7 +263,7 @@ function MainTabs() {
           tabBarInactiveTintColor: colors.textSecondary,
           tabBarStyle: {
             // Make room for the system gesture area while lifting labels above it.
-            height: 58 + bottomInset + Math.max(0,Math.min(24,(fontScale-1)*16)),
+            height: 60 + bottomInset + Math.max(0,Math.min(24,(fontScale-1)*16)),
             paddingBottom: bottomInset + 5,
             paddingTop: 5,
             backgroundColor: colors.surface,
@@ -273,8 +273,8 @@ function MainTabs() {
             shadowOpacity: 0,
           },
           tabBarHideOnKeyboard: true,
-          tabBarItemStyle: { paddingVertical: 2, marginHorizontal:2,borderRadius:12 },
-          tabBarActiveBackgroundColor: colors.selection,
+          tabBarItemStyle: { paddingVertical: 2, marginHorizontal:0 },
+          tabBarActiveBackgroundColor: 'transparent',
           tabBarLabelStyle: { fontFamily: 'Inter_18pt-Medium', fontSize: 11, marginTop: 1 },
         }}
       >
@@ -686,12 +686,12 @@ function AppContent() {
               <Stack.Screen name="Login" component={LoginScreen} />
               <Stack.Screen name="Main" component={MainTabs} />
               <Stack.Screen name="Requests" component={RequestsScreen} options={{ headerShown: false }} />
-              <Stack.Screen name="MyPayroll" component={MyPayrollScreen} options={{ headerShown: true, title: 'My Payroll', headerTintColor: colors.textPrimary, headerTitleStyle: { fontFamily: 'Inter_18pt-Bold' }, headerStyle: { backgroundColor: colors.surface }, headerShadowVisible: false }} />
+              <Stack.Screen name="MyPayroll" component={MyPayrollScreen} options={{ headerShown: true, title: 'My Payroll', headerTintColor: colors.textPrimary, headerTitleStyle: { fontFamily: 'Inter_18pt-Medium' }, headerStyle: { backgroundColor: colors.surface }, headerShadowVisible: false }} />
               <Stack.Screen name="LeaveHistory" component={LeaveHistoryScreen} options={{ headerShown: false }} />
               
               <Stack.Screen name="AppealHistory" component={AppealHistoryScreen} options={{ headerShown: false }} />
               <Stack.Screen name="CorrectionHistory" component={CorrectionHistoryScreen} options={{ headerShown: false }} /> 
-              <Stack.Screen name="OvertimeHistory" component={OvertimeHistoryScreen} options={{ headerTintColor: colors.textPrimary, headerTitleStyle: { fontFamily: 'Inter_18pt-Bold' }, headerStyle: { backgroundColor: colors.surface }, headerShadowVisible: false }} />
+              <Stack.Screen name="OvertimeHistory" component={OvertimeHistoryScreen} options={{ headerTintColor: colors.textPrimary, headerTitleStyle: { fontFamily: 'Inter_18pt-Medium' }, headerStyle: { backgroundColor: colors.surface }, headerShadowVisible: false }} />
               <Stack.Screen name="AttendanceHistory" component={AttendanceHistoryScreen} options={{ headerShown: false }} />
               <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ headerShown: false }} />
             </Stack.Navigator>
@@ -724,7 +724,7 @@ function AppContent() {
           <StatusBar barStyle={isDark?"light-content":"dark-content"} backgroundColor={colors.background} />
           <View style={styles.splashCenterContent}>
             <Text style={styles.splashBrand}><Text style={{ color: colors.textPrimary }}>Uni</Text><Text style={{ color: colors.primary }}>VITA</Text></Text>
-            <Text style={[styles.splashTagline,{color:colors.textSecondary}]}>Instructor workspace</Text>
+            <Text style={[styles.splashTagline,{color:colors.textSecondary}]}>HCT Academy</Text>
           </View>
           <View style={styles.progressBarWrapper}>
             <View style={[styles.progressBarTrack,{backgroundColor:colors.border}]}>

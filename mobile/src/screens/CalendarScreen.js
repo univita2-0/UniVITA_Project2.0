@@ -4,19 +4,46 @@ import { useMobileLayout, responsiveMobileStyles, mobilePalette } from './Mobile
 import React, { useState, useEffect, useCallback, useContext } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, RefreshControl,
-  Modal, TouchableOpacity, FlatList, StatusBar
+  Modal, TouchableOpacity, StatusBar, ActivityIndicator
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Calendar } from 'react-native-calendars';
-import { MapPin, Clock, Calendar as CalendarIcon, X, List, Star } from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { MapPin, Clock, Calendar as CalendarIcon, X, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { API_URL } from './api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemeContext, themeColors } from '../context/ThemeContext';
 
 const getPHDateString = (date = new Date()) => date.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+const agendaDate = date => new Date(date+'T12:00:00Z');
+const agendaFormat = (date, options) => agendaDate(date).toLocaleDateString('en-PH',{...options,timeZone:'UTC'});
+const weekStart = date => { const d=agendaDate(date); d.setUTCDate(d.getUTCDate()-d.getUTCDay()); return d.toISOString().slice(0,10); };
+const weekLabel = date => { const start=agendaDate(date);const end=new Date(start);end.setUTCDate(end.getUTCDate()+6);const crossesYear=start.getUTCFullYear()!==end.getUTCFullYear();const options={month:'short',day:'numeric',...(crossesYear?{year:'numeric'}:{})};return `${agendaFormat(date,options)} – ${agendaFormat(end.toISOString().slice(0,10),options)}`; };
+// Only existing institutional events and generated reference holidays are presented.
+export function buildCalendarAgenda(events, holidays, from, filter='all') {
+  const entries=[...(filter==='holidays'?[]:events.map(item=>({item,kind:'event',date:String(item.date||'').slice(0,10)}))), ...(filter==='events'?[]:holidays.map(item=>({item,kind:'holiday',date:item.date})))];
+  const grouped=new Map();
+  entries.filter(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.date)&&e.date>=from&&e.date.slice(0,4)===from.slice(0,4)).sort((a,b)=>a.date.localeCompare(b.date)||String(a.item.start_time||'').localeCompare(String(b.item.start_time||''))).forEach(entry=>{
+    if(!grouped.has(entry.date))grouped.set(entry.date,[]);
+    grouped.get(entry.date).push(entry);
+  });
+  return Array.from(grouped,([date,items])=>({date,items,week:weekStart(date),month:date.slice(0,7)}));
+}
+
+// UTC date arithmetic avoids shifting Philippine calendar dates across time zones.
+export function buildMonthGrid(monthDate) {
+  const first = agendaDate(monthDate.slice(0, 7) + '-01');
+  const last = new Date(first);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const leading = first.getUTCDay();
+  const count = Math.ceil((leading + last.getUTCDate()) / 7) * 7;
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(first);
+    day.setUTCDate(1 - leading + index);
+    const dateString = day.toISOString().slice(0, 10);
+    return { dateString, day: day.getUTCDate(), inMonth: dateString.slice(0, 7) === monthDate.slice(0, 7) };
+  });
+}
 
 export default function CalendarScreen() {
-  const insets = useSafeAreaInsets();
   const { isDark } = useContext(ThemeContext);
   const colors = mobilePalette(isDark ? themeColors.dark : themeColors.light, !isDark);
   const isLight = !isDark;
@@ -27,21 +54,26 @@ export default function CalendarScreen() {
 
   const [events, setEvents] = useState([]);
   const [holidays, setHolidays] = useState([]);
-  const [markedDates, setMarkedDates] = useState({});
+  const [loading,setLoading]=useState(true);
+  const loadSequence=React.useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [visibleYear, setVisibleYear] = useState(Number(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).slice(0,4)));
   const [displayDate, setDisplayDate] = useState(getPHDateString());
   const [visibleMonth, setVisibleMonth] = useState(getPHDateString());
   
-  const [showEventsModal, setShowEventsModal] = useState(false);
-  const [showHolidaysModal, setShowHolidaysModal] = useState(false);
-  const [showDateModal, setShowDateModal] = useState(false);
-  
-  const [selectedDate, setSelectedDate] = useState('');
-  const [selectedDateEvents, setSelectedDateEvents] = useState([]);
+  const [showMonth,setShowMonth]=useState(true);
+  const agendaScroll = React.useRef(null);
+  const monthDays = React.useMemo(() => buildMonthGrid(visibleMonth), [visibleMonth]);
+  const toggleMonth = () => {
+    // Keep the selected date, filters and event data; reopen at the top of the agenda.
+    if (!showMonth) agendaScroll.current?.scrollTo({ y: 0, animated: false });
+    setShowMonth(v => !v);
+  };
+  const [agendaFilter,setAgendaFilter]=useState('all');
+  const [detail,setDetail]=useState(null);
 
-const todayStr = getPHDateString();
+  const todayStr = getPHDateString();
   const leaveCategories = ['Sick Leave', 'Vacation', 'Emergency', 'Other', 'Leave'];
 
   const getPHHolidays = (year) => [
@@ -59,12 +91,15 @@ const todayStr = getPHDateString();
   ];
 
   const loadData = useCallback(async () => {
+    const sequence=++loadSequence.current;
+    setLoading(true);
     try {
       const token = await AsyncStorage.getItem('auth_token');
       if (!token) throw new Error('Not signed in');
       const response = await mobileFetch(`${API_URL}/events`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
       if (!response.ok) throw new Error(`Events service returned HTTP ${response.status}`);
       const eventData = await response.json();
+      if(sequence!==loadSequence.current) return;
       const phHolidays = getPHHolidays(visibleYear);
       setLoadError('');
 
@@ -82,28 +117,12 @@ const todayStr = getPHDateString();
       // Upcoming lists filter by date; the calendar itself retains historical events.
       setHolidays(cleanHolidays);
 
-      const marks = {};
-      
-      // Dynamic thematic today marker
-      marks[todayStr] = { 
-        selected: false, 
-        selectedColor: '#08766B', 
-        selectedTextColor: '#FFFFFF' 
-      };
-
-      cleanEvents.forEach(event => {
-        const date = event.date.split('T')[0];
-        marks[date] = { ...marks[date], marked: true, dotColor: '#08766B' };
-      });
-
-      cleanHolidays.forEach(holiday => {
-        marks[holiday.date] = { ...marks[holiday.date], marked: true, dotColor: '#EF4444' };
-      });
-
-      setMarkedDates(marks);
     } catch (error) {
+      if(sequence!==loadSequence.current) return;
       console.warn('Calendar load failed:', error);
       setLoadError('Unable to load calendar events. Tap Retry to try again.');
+    } finally {
+      if(sequence===loadSequence.current) setLoading(false);
     }
   }, [todayStr, visibleYear]);
 
@@ -115,16 +134,35 @@ const todayStr = getPHDateString();
     setRefreshing(false);
   };
 
-  const onDayPress = (day) => {
-    const date = day.dateString;
-    const dayEvents = events.filter(e => e.date?.split('T')[0] === date);
-    const dayHolidays = holidays.filter(h => h.date === date);
-    const allItems = [...dayEvents, ...dayHolidays];
-    setDisplayDate(date);
-    setSelectedDate(date);
-    setSelectedDateEvents(allItems);
-    // Inline date details stay visible without requiring a modal.
+  const selectMonth = (date) => {
+    const month=date.slice(0,7);
+    setVisibleYear(Number(month.slice(0,4)));
+    setVisibleMonth(prev=>prev.slice(0,7)===month?prev:month+'-01');
+    setDisplayDate(prev=>prev.slice(0,7)===month?prev:todayStr.slice(0,7)===month?todayStr:month+'-01');
   };
+  const onDayPress = (day) => {
+    const date=day.dateString;
+    if(date.slice(0,7)!==visibleMonth.slice(0,7))selectMonth(date);
+    setDisplayDate(date);
+  };
+  const changeMonth = offset => {
+    const date=agendaDate(visibleMonth.slice(0,7)+'-01');
+    date.setUTCMonth(date.getUTCMonth()+offset);
+    selectMonth(date.toISOString().slice(0,10));
+  };
+  const agenda=React.useMemo(()=>buildCalendarAgenda(events,holidays,displayDate,agendaFilter),[events,holidays,displayDate,agendaFilter]);
+  const selectedHasItems=agenda.some(group=>group.date===displayDate);
+  const calendarMarks=React.useMemo(()=>{
+    const marks={};
+    const add=(date,key,color)=>{
+      if(!marks[date])marks[date]={dots:[]};
+      if(!marks[date].dots.some(dot=>dot.key===key))marks[date].dots.push({key,color,selectedDotColor:colors.buttonText});
+    };
+    events.forEach(e=>add(e.date.slice(0,10),'event',colors.primary));
+    holidays.forEach(h=>add(h.date,'holiday',colors.danger));
+    marks[displayDate]={...(marks[displayDate]||{}),selected:true,selectedColor:colors.buttonBg,selectedTextColor:colors.buttonText};
+    return marks;
+  },[events,holidays,displayDate,colors]);
 
   const renderEventItem = ({ item }) => (
     <View style={styles.modalEventCard}>
@@ -165,144 +203,88 @@ const todayStr = getPHDateString();
     <>
       <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={styles.safeArea.backgroundColor} />
       <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+        <View style={styles.calendarTopBar}>
+          <View style={styles.monthHeadingRow}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={showMonth ? 'Hide month calendar' : 'Show month calendar'}
+              accessibilityState={{ expanded: showMonth }}
+              onPress={toggleMonth}
+              style={styles.monthHeadingButton}
+            >
+              <Text style={styles.monthHeadingText}>
+                {agendaFormat(visibleMonth.slice(0,7)+'-01',{month:'long',year:'numeric'})}
+              </Text>
+              {showMonth ? <ChevronUp size={18} color={colors.textSecondary}/> : <ChevronDown size={18} color={colors.textSecondary}/>}
+            </TouchableOpacity>
+            <View style={styles.monthNavigationRow}>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Previous month" onPress={()=>{changeMonth(-1);agendaScroll.current?.scrollTo({y:0,animated:false});}} style={styles.monthArrow}><ChevronLeft size={20} color={colors.textPrimary}/></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Next month" onPress={()=>{changeMonth(1);agendaScroll.current?.scrollTo({y:0,animated:false});}} style={styles.monthArrow}><ChevronRight size={20} color={colors.textPrimary}/></TouchableOpacity>
+            </View>
+          </View>
+        </View>
         <ScrollView
+          ref={agendaScroll}
           contentContainerStyle={styles.scroll}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={isLight ? colors.textPrimary : "#FFFFFF"} />}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.header}>
-            
-            <Text style={styles.title}>Shared Calendar</Text>
+          {showMonth && <View style={styles.monthGrid}>
+            <View style={styles.weekRow}>
+              {['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map((day)=><View key={day} style={styles.weekdayCell}><Text style={styles.weekdayText}>{day.slice(0,1)}</Text></View>)}
+            </View>
+            {Array.from({length:monthDays.length/7},(_,week)=><View key={week} style={styles.weekRow}>
+              {monthDays.slice(week*7,week*7+7).map(day=>{
+                const mark=calendarMarks[day.dateString];
+                const selected=day.dateString===displayDate;
+                const today=day.dateString===todayStr;
+                return <TouchableOpacity key={day.dateString} accessibilityRole="button" accessibilityLabel={`${agendaFormat(day.dateString,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}${today?', today':''}${mark?.dots?.length?', calendar items available':''}`} accessibilityState={{selected}} onPress={()=>onDayPress(day)} style={styles.dayCell}>
+                  <View style={[styles.dayNumber,selected&&{backgroundColor:colors.buttonBg},!selected&&today&&{borderWidth:1,borderColor:colors.primary}]}>
+                    <Text style={[styles.dayNumberText,{color:selected?colors.buttonText:!day.inMonth?colors.muted:today?colors.primary:colors.textPrimary}]}>{day.day}</Text>
+                  </View>
+                  <View style={styles.dotRow}>{mark?.dots?.map(dot=><View key={dot.key} style={[styles.dayDot,{backgroundColor:dot.color}]}/>)}</View>
+                </TouchableOpacity>;
+              })}
+            </View>)}
+          </View>}
+          {!!loadError && <TouchableOpacity onPress={loadData} accessibilityRole="button" style={{padding:12,borderRadius:10,borderWidth:1,borderColor:colors.warning,marginBottom:12}}><Text style={{color:colors.textPrimary}}>{loadError}</Text><Text style={{color:colors.primary,marginTop:4}}>Retry</Text></TouchableOpacity>}
+          <View style={{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8,marginTop:8}}>
+            {[['all','All'],['events','Events'],['holidays','Holidays']].map(([key,label])=><TouchableOpacity key={key} accessibilityRole="button" accessibilityState={{selected:agendaFilter===key}} onPress={()=>setAgendaFilter(key)} style={{flexGrow:1,alignItems:'center',justifyContent:'center',minHeight:44,paddingHorizontal:12,borderRadius:8,backgroundColor:agendaFilter===key?colors.selection:'transparent'}}><View style={{flexDirection:'row',alignItems:'center',gap:5}}>{key!=='all'&&<View style={{width:7,height:7,borderRadius:4,backgroundColor:key==='holidays'?colors.danger:colors.primary}}/>}<Text style={{color:agendaFilter===key?colors.primary:colors.textSecondary,fontSize:13,fontFamily:'Inter_18pt-Medium'}}>{label}</Text></View></TouchableOpacity>)}
           </View>
-
-          {!!loadError && (
-            <TouchableOpacity onPress={loadData} style={{ padding: 12, borderRadius: 12, borderWidth: 1, borderColor: '#D97706', marginBottom: 16 }}>
-              <Text style={{ color: colors.textPrimary }}>{loadError}</Text>
-              <Text style={{ color: colors.primary, marginTop: 4 }}>Retry</Text>
+          <View style={styles.agendaHeading}>
+            <Text accessibilityRole="header" style={styles.agendaHeadingText}>Agenda · {agendaFormat(displayDate,{month:'short',day:'numeric'})}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go to today" onPress={()=>{selectMonth(todayStr);setDisplayDate(todayStr);agendaScroll.current?.scrollTo({y:0,animated:false});}} style={styles.todayButton}>
+              <CalendarIcon size={16} color={colors.primary}/><Text style={styles.todayText}>Today</Text>
             </TouchableOpacity>
-          )}
-          <View style={styles.buttonRow}>
-            <TouchableOpacity style={styles.actionButton} onPress={() => setShowEventsModal(true)} activeOpacity={0.8}>
-              
-              <Text style={styles.actionButtonText}>Upcoming events</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionButton, styles.holidayButton]} onPress={() => setShowHolidaysModal(true)} activeOpacity={0.8}>
-              
-              <Text style={styles.actionButtonText}>Holidays</Text>
-            </TouchableOpacity>
           </View>
-
-          <View style={styles.card}>
-            <Calendar
-              key={isDark ? "dark-calendar" : "light-calendar"}
-              current={visibleMonth}
-              markedDates={{ ...Object.fromEntries(Object.entries(markedDates).map(([date,mark])=>[date,{...mark,dotColor:mark.dotColor==='#EF4444'?colors.danger:colors.primary}])), [displayDate]: { ...(markedDates[displayDate] || {}), dotColor:markedDates[displayDate]?.dotColor==='#EF4444'?colors.danger:colors.primary, selected: true, selectedColor: colors.buttonBg, selectedTextColor: colors.buttonText } }}
-              onDayPress={onDayPress}
-              onMonthChange={month => { setVisibleYear(month.year); setVisibleMonth(month.dateString); }}
-              theme={{
-                calendarBackground: 'transparent',
-                todayTextColor: colors.primary,
-                arrowColor: colors.primary,
-                dayTextColor: colors.textPrimary,
-                monthTextColor: colors.textPrimary,
-                textSectionTitleColor: colors.textSecondary, textDisabledColor: colors.textSecondary,
-                textDayFontFamily: 'Inter_18pt-Medium',
-                textMonthFontFamily: 'Inter_18pt-Bold',
-                textDayHeaderFontFamily: 'Inter_18pt-Medium',
-                textDayFontSize: 13,
-                textMonthFontSize: 15,
-                textDayHeaderFontSize: 11,
-              }}
-            />
-          </View>
-          <View style={{ flexDirection: 'row', flexWrap:'wrap', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 8 }}>
-            <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colors.primary }} />
-            <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Institutional events</Text>
-            <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: '#EF4444', marginLeft: 12 }} />
-            <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Reference holidays</Text>
-          </View>
-          <View style={[styles.card, { padding: 16, marginTop: 12, marginBottom: 12 }]}>
-            <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary, fontSize: 14, marginBottom: 8 }}>Events · {new Date(displayDate+'T12:00:00Z').toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})}</Text>
-            {(() => {
-              const dayEvents = events.filter(e => e.date?.split('T')[0] === displayDate);
-              const dayHolidays = holidays.filter(h => h.date === displayDate);
-              const items = [...dayEvents, ...dayHolidays];
-              return items.length ? items.map((item, i) => (
-                <View key={String(item.id || i)} style={{ marginBottom: 12 }}>
-                  <Text style={{ fontFamily: 'Inter_18pt-Bold', color: colors.textPrimary }}>{item.title || 'Untitled event'}</Text>
-                  <Text style={{ color: colors.textSecondary, marginTop: 4 }}>{item.start_time ? `${item.start_time.slice(0,5)}${item.end_time ? ' – ' + item.end_time.slice(0,5) : ''}` : item.type === 'Holiday' ? 'Reference holiday' : 'All day'}{item.place ? ` · ${item.place}` : ''}</Text>
+          {loading ? <View style={{padding:20}}><ActivityIndicator color={colors.primary}/></View>:!loadError && <>
+            {agenda.length>0&&!selectedHasItems && <Text style={{fontSize:13,color:colors.textSecondary,paddingVertical:8}}>{agendaFilter==='all'?'No events on this date.':'No matching items on this date.'}</Text>}
+            {agenda.map((group,index)=>{
+              const prev=agenda[index-1];
+              return <View key={group.date}>
+                {((!prev&&group.month!==visibleMonth.slice(0,7))||(prev&&prev.month!==group.month))&&<View style={{marginTop:12,paddingVertical:10,borderBottomWidth:1,borderBottomColor:colors.border}}><Text style={{fontSize:17,fontFamily:'Inter_18pt-Medium',color:colors.textPrimary}}>{agendaFormat(group.date,{month:'long',year:'numeric'})}</Text></View>}
+                {(!prev||prev.week!==group.week||prev.month!==group.month)&&<Text style={{fontSize:12,color:colors.textSecondary,marginTop:14,marginBottom:8,paddingLeft:52}}>{weekLabel(group.week)}</Text>}
+                <View style={{flexDirection:'row',gap:10,alignItems:'flex-start',marginBottom:10}}>
+                  <View style={{width:42,alignItems:'center',paddingTop:6}}><Text style={{fontSize:11,color:colors.textSecondary}}>{agendaFormat(group.date,{weekday:'short'})}</Text><Text style={{fontSize:22,color:colors.textPrimary,fontFamily:'Inter_18pt-Medium'}}>{Number(group.date.slice(8,10))}</Text></View>
+                  <View style={{flex:1,minWidth:0,gap:6}}>{group.items.map(({item,kind},i)=><TouchableOpacity key={`${kind}-${item.id||i}-${i}`} accessibilityRole="button" onPress={()=>setDetail({item,kind,date:group.date})} style={{backgroundColor:kind==='holiday'?colors.secondarySurface:colors.selection,borderLeftWidth:3,borderLeftColor:kind==='holiday'?colors.danger:colors.primary,borderRadius:10,paddingHorizontal:12,paddingVertical:10,minHeight:48,justifyContent:'center',gap:3}}>
+                    <Text style={{fontSize:14,fontFamily:'Inter_18pt-Medium',color:colors.textPrimary}}>{item.title||'Untitled event'}</Text>
+                    <Text style={{fontSize:12,color:colors.textSecondary}}>{kind==='holiday'?'Reference holiday':item.start_time?`${String(item.start_time).slice(0,5)}${item.end_time?' – '+String(item.end_time).slice(0,5):''}`:'All day'}{item.place?` · ${item.place}`:''}</Text>
+                  </TouchableOpacity>)}</View>
                 </View>
-              )) : <Text style={{ color: colors.textSecondary }}>No events scheduled for this date.</Text>;
-            })()}
-          </View>
-          <Text style={{fontSize:12,color:colors.textSecondary,marginBottom:12}}>Reference holidays are informational and do not change assigned shifts.</Text>
-          <Text style={[styles.modalEventTitle,{marginTop:8}]}>Upcoming events</Text>
-          {events.filter(e=>e.date.slice(0,10)>=todayStr).slice(0,5).map((item,i)=><View key={String(item.id||i)}>{renderEventItem({item})}</View>)}
+              </View>;
+            })}
+            {agenda.length===0&&<Text style={{fontSize:13,color:colors.textSecondary,marginTop:8}}>No upcoming {agendaFilter==='holidays'?'reference holidays':agendaFilter==='events'?'institutional events':'events or reference holidays'} in this year.</Text>}
+          </>}
+          <Text style={{fontSize:11,lineHeight:16,color:colors.textSecondary,marginTop:14}}>Reference holidays are informational and do not change assigned shifts.</Text>
         </ScrollView>
-
-        {/* Static Modals */}
-        <Modal visible={showEventsModal} animationType="fade" transparent onRequestClose={()=>setShowEventsModal(false)}>
+        <Modal visible={!!detail} animationType="fade" transparent onRequestClose={()=>setDetail(null)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Upcoming events</Text>
-                <TouchableOpacity onPress={() => setShowEventsModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
-                </TouchableOpacity>
+                <Text style={styles.modalTitle}>{detail?.kind==='holiday'?'Reference holiday':'Event details'}</Text>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close details" onPress={()=>setDetail(null)} style={{minHeight:48,minWidth:48,alignItems:'center',justifyContent:'center'}}><X size={22} color={colors.textPrimary}/></TouchableOpacity>
               </View>
-              {events.length === 0 ? (
-                <Text style={styles.emptyModalText}>No upcoming events found.</Text>
-              ) : (
-                <FlatList
-                  data={events.filter(e => e.date?.split('T')[0] >= todayStr)}
-                  keyExtractor={(item, idx) => (item.id ? item.id.toString() : `event-${idx}`)}
-                  renderItem={renderEventItem}
-                  showsVerticalScrollIndicator={false}
-                />
-              )}
-            </View>
-          </View>
-        </Modal>
-
-        <Modal visible={showHolidaysModal} animationType="fade" transparent onRequestClose={()=>setShowHolidaysModal(false)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContainer}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Reference Holidays</Text>
-                <TouchableOpacity onPress={() => setShowHolidaysModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
-                </TouchableOpacity>
-              </View>
-              {holidays.length === 0 ? (
-                <Text style={styles.emptyModalText}>No upcoming reference holidays.</Text>
-              ) : (
-                <FlatList
-                  data={holidays.filter(h => h.date >= todayStr)}
-                  keyExtractor={item => item.id}
-                  renderItem={renderHolidayItem}
-                  showsVerticalScrollIndicator={false}
-                />
-              )}
-            </View>
-          </View>
-        </Modal>
-
-        <Modal visible={showDateModal} animationType="fade" transparent onRequestClose={()=>setShowDateModal(false)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalContainer}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Events on {selectedDate}</Text>
-                <TouchableOpacity onPress={() => setShowDateModal(false)} activeOpacity={0.8}>
-                  <X size={24} color={isLight ? colors.textSecondary : colors.textSecondary} />
-                </TouchableOpacity>
-              </View>
-              <FlatList
-                data={selectedDateEvents}
-                keyExtractor={(item, idx) => (item.id ? item.id.toString() : `date-${idx}`)}
-                renderItem={({item}) => item.type === 'Holiday' || item.id?.toString().startsWith('ph-') ? renderHolidayItem({item}) : renderEventItem({item})}
-                showsVerticalScrollIndicator={false}
-                ListEmptyComponent={<Text style={styles.emptyModalText}>No events scheduled.</Text>}
-              />
+              {detail && <ScrollView showsVerticalScrollIndicator={false}>{detail.kind==='holiday'?renderHolidayItem({item:detail.item}):renderEventItem({item:detail.item})}</ScrollView>}
             </View>
           </View>
         </Modal>
@@ -316,6 +298,25 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   safeArea: { flex: 1, backgroundColor: isLight ? '#F8FAFC' : colors.background },
   scroll: { paddingHorizontal: 22, paddingBottom: 120, paddingTop: 10 },
   
+  calendarTopBar: { width:'100%', maxWidth:layout.maxContent, alignSelf:'center', paddingHorizontal:layout.gutter, paddingTop:6, paddingBottom:2, borderBottomWidth:1, borderBottomColor:colors.border, backgroundColor:colors.background },
+  monthHeadingRow: { flexDirection:'row', alignItems:'center', gap:8 },
+  monthHeadingButton: { flex:1, minWidth:0, flexDirection:'row', alignItems:'center', gap:6, minHeight:48, paddingVertical:5 },
+  monthHeadingText: { flexShrink:1, color:colors.textPrimary, fontSize:layout.narrow?18:22, fontFamily:'Inter_18pt-Medium' },
+  todayButton: { minHeight:48, minWidth:48, paddingHorizontal:6, flexDirection:'row', alignItems:'center', justifyContent:'center', gap:4 },
+  todayText: { color:colors.primary, fontSize:12, fontFamily:'Inter_18pt-Medium' },
+  monthNavigationRow: { flexDirection:'row', alignItems:'center', gap:0 },
+  monthArrow: { minWidth:44, minHeight:44, alignItems:'center', justifyContent:'center' },
+  monthGrid: { paddingBottom:8, borderBottomWidth:1, borderBottomColor:colors.border },
+  weekRow: { flexDirection:'row', alignItems:'stretch' },
+  weekdayCell: { flex:1, minWidth:0, alignItems:'center', paddingVertical:6 },
+  weekdayText: { color:colors.textSecondary, fontSize:12, fontFamily:'Inter_18pt-Regular' },
+  dayCell: { flex:1, minWidth:0, minHeight:44, alignItems:'center', justifyContent:'center', paddingVertical:2 },
+  dayNumber: { minWidth:32, minHeight:32, paddingHorizontal:3, paddingVertical:4, borderRadius:18, alignItems:'center', justifyContent:'center' },
+  dayNumberText: { fontSize:14, fontFamily:'Inter_18pt-Regular' },
+  dotRow: { minHeight:8, flexDirection:'row', alignItems:'center', justifyContent:'center', gap:3 },
+  dayDot: { width:5, height:5, borderRadius:3 },
+  agendaHeading: { flexDirection:'row', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:4, marginTop:4, marginBottom:2 },
+  agendaHeadingText: { flexShrink:1, color:colors.textPrimary, fontSize:16, fontFamily:'Inter_18pt-Medium' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, marginBottom: 28 },
   title: { fontFamily: 'Inter_18pt-Bold', fontSize: 26, color: isLight ? '#0F172A' : colors.textPrimary, letterSpacing: -0.5 },
   

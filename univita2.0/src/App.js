@@ -6,11 +6,7 @@ import AppointmentPage from './pages/AppointmentPage';
 import { isRequestRoute, requestRouteOptions } from './utils/employeeRequests';
 import useInactivityTimer from './hooks/useInactivityTimer';
 
-import ToastNotification from './components/ToastNotification';
-import { NotificationProvider } from './contexts/NotificationContext';
 
-import EmergencyAlertBanner from './components/EmergencyAlertBanner';
-import 'leaflet/dist/leaflet.css';
 import 'react-toastify/dist/ReactToastify.css';
 import './App.css';
 import './EnterpriseTheme.css';
@@ -21,7 +17,11 @@ import './CareersDirectory.css';
 import { ROUTE_ROLES, getUserRole, decodeJwtPayload, canAccessRoute } from './permissions';
 
 const LandingPageManagement = lazy(() => import('./pages/LandingPageManagement'));
-const Layout = lazy(() => import('./components/Layout'));
+const loadLayout = () => import('./components/Layout');
+const Layout = lazy(loadLayout);
+const AdminServices = lazy(() => Promise.all([
+  import('./components/AdminServices'), loadLayout()
+]).then(([services]) => services));
 const Login = lazy(() => import('./pages/Login'));
 const Profile = lazy(() => import('./pages/Profile'));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
@@ -420,10 +420,19 @@ if (
   }
 
   return (
-    <NotificationProvider>
-      <div className="global-alerts-overlay">
-        <EmergencyAlertBanner />
-      </div>
+    <WorkspaceBoundary route="admin-services">
+    <Suspense fallback={<LoadingPanel label="Loading workspace" standalone />}>
+    <AdminServices afterWorkspace={showPinModal && (
+        <WorkspaceBoundary route="pin">
+        <Suspense fallback={<LoadingPanel label="Loading PIN settings" />}>
+        <PinChangeModal
+          show={showPinModal}
+          onClose={() => setShowPinModal(false)}
+          adminEmail={pinAdminEmail}
+        />
+        </Suspense>
+        </WorkspaceBoundary>
+      )}>
 
       <WorkspaceBoundary route="shell">
       <Suspense fallback={<LoadingPanel label="Loading workspace" standalone />}>
@@ -450,20 +459,9 @@ if (
       </Suspense>
       </WorkspaceBoundary>
 
-      <ToastNotification />
-
-      {showPinModal && (
-        <WorkspaceBoundary route="pin">
-        <Suspense fallback={<LoadingPanel label="Loading PIN settings" />}>
-        <PinChangeModal
-          show={showPinModal}
-          onClose={() => setShowPinModal(false)}
-          adminEmail={pinAdminEmail}
-        />
-        </Suspense>
-        </WorkspaceBoundary>
-      )}
-    </NotificationProvider>
+    </AdminServices>
+    </Suspense>
+    </WorkspaceBoundary>
   );
 }
 
