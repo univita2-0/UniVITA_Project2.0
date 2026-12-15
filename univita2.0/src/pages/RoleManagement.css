@@ -1052,3 +1052,108 @@
 :where(html[data-uv-app]) .rm-confirm-dialog button:focus-visible{ outline: 2px solid var(--uvx-accent);
 }
 @media(max-width:520px) { .rm-confirm-header,.rm-confirm-body,.rm-confirm-footer { padding-inline: 15px; } }
+
+
+/* Role directory — aligned, page-scoped controls. */
+.uv-admin-roles .rm-directory-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  box-sizing: border-box;
+}
+.uv-admin-roles .rm-directory-toolbar > .rm-status-tabs {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  overflow-x: auto;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.uv-admin-roles .rm-directory-toolbar .rm-status-tab {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 2px;
+  margin: 0;
+  white-space: nowrap;
+}
+.uv-admin-roles .rm-directory-controls {
+  display: flex;
+  flex: 1 1 440px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: min(100%, 440px);
+  max-width: 580px;
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+.uv-admin-roles .rm-directory-controls > .rm-search-group {
+  flex: 1 1 210px;
+  width: auto;
+  min-width: min(100%, 210px);
+  max-width: none;
+  height: 40px;
+  margin: 0;
+  box-sizing: border-box;
+}
+.uv-admin-roles .rm-directory-controls > .rm-filter-group {
+  flex: 0 1 200px;
+  width: auto;
+  min-width: min(100%, 180px);
+  max-width: none;
+  margin: 0;
+}
+.uv-admin-roles .rm-directory-controls .rm-select-filter {
+  display: block;
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+  box-sizing: border-box;
+}
+@media (max-width: 768px) {
+  .uv-admin-roles .rm-directory-controls {
+    flex-basis: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+}
+@media (max-width: 520px) {
+  .uv-admin-roles .rm-directory-controls > .rm-search-group,
+  .uv-admin-roles .rm-directory-controls > .rm-filter-group {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+  }
+}
+/* Role details — concise access information and consistent spacing. */
+.uv-admin-roles .rm-confirm-dialog .rm-role-access {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.uv-admin-roles .rm-confirm-dialog .rm-role-access > strong {
+  font-weight: 600;
+}
+.uv-admin-roles .rm-confirm-dialog .rm-role-access > .rm-confirm-note {
+  margin: 0;
+}
+.uv-admin-roles .rm-confirm-dialog .rm-role-access > .ew-access-list {
+  margin: 0;
+}
+.uv-admin-roles .rm-confirm-dialog .rm-confirm-details {
+  margin-top: 0;
+}

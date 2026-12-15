@@ -484,41 +484,32 @@ const EmployeeManagement = ({ actionsTarget = null }) => {
           <span className="em4-panel-count">{shown.length} records</span>
         </div>
 
-        <div className="uv-registry-controls">
-        <div className="em4-category ew-status" role="group" aria-label="Employment status">
-          {[['active','Active'],['separated','Separated'],['review','Review Required'],['all','All']].map(([key,label]) => <button type="button" key={key} aria-pressed={filter === key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}
-        </div>
-        <div className="em4-category" role="tablist" aria-label="Employee category">
-          {[
-            ['all', 'All personnel'],
-            ['instructor', 'Instructors'],
-            ['staff', 'Staff']
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={directory === key}
-              className={directory === key ? 'selected' : ''}
-              onClick={() => setDirectory(key)}
+        <div className="em4-directory-controls">
+          <div className="em4-category ew-status" role="group" aria-label="Employment status">
+            {[['active','Active'],['separated','Separated'],['review','Review Required'],['all','All']].map(([key,label]) => <button type="button" key={key} aria-pressed={filter === key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}
+          </div>
+
+          <div className="em4-toolbar em4-directory-toolbar">
+            <select
+              className="em4-directory-select"
+              aria-label="Employee category"
+              value={directory}
+              onChange={event => setDirectory(event.target.value)}
             >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className="em4-toolbar">
-          <label className="em4-search">
-            <Search size={16} aria-hidden="true" />
-            <input
-              aria-label="Search employees"
-              placeholder="Search name or ID"
-              value={search}
-              onChange={event => setSearch(event.target.value)}
-            />
-          </label>
-        </div>
-
+              <option value="all">All personnel</option>
+              <option value="instructor">Instructors</option>
+              <option value="staff">Staff</option>
+            </select>
+            <label className="em4-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                aria-label="Search employees"
+                placeholder="Search name or ID"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+              />
+            </label>
+          </div>
         </div>
         <div className="em4-scroll">
           <table className="em4-table">

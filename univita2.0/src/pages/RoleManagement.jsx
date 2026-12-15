@@ -179,10 +179,6 @@ const RoleManagement = () => {
 
   return (
     <div className="expert-container uv-admin-roles">
-      <div className="expert-header">
-        
-      </div>
-
       {!isAdmin && (
         <div className="rm-readonly-banner">
           <ShieldAlert size={16} />
@@ -196,22 +192,21 @@ const RoleManagement = () => {
 
       <div className="expert-card">
         <div className="uv-admin-section-heading">
-          <span>Active accounts by role · Directory</span>
-          <span>{totalUsers} matching accounts</span>
+          <span>Role Directory</span>
+          <span>{totalUsers} {totalUsers === 1 ? 'account' : 'accounts'}</span>
         </div>
-        <div className="uv-role-toolbar">
-<div className="rm-status-tabs" role="tablist" aria-label="Account lifecycle">
-          {roleTabs.map(tab => (
-            <button type="button" role="tab" key={tab.key}
-              aria-selected={accountTab === tab.key}
-              className={`rm-status-tab ${accountTab === tab.key ? 'active' : ''}`}
-              onClick={() => { setAccountTab(tab.key); setSearchTerm(''); setRoleFilter(''); setCurrentPage(1); }}>
-              {tab.label} <span>{roleTabCounts[tab.key]}</span>
-            </button>
-          ))}
-        </div>
-        <div className="expert-search-card">
-          <div className="rm-filters">
+        <div className="rm-directory-toolbar">
+          <div className="rm-status-tabs" role="tablist" aria-label="Account lifecycle">
+            {roleTabs.map(tab => (
+              <button type="button" role="tab" key={tab.key}
+                aria-selected={accountTab === tab.key}
+                className={`rm-status-tab ${accountTab === tab.key ? 'active' : ''}`}
+                onClick={() => { setAccountTab(tab.key); setSearchTerm(''); setRoleFilter(''); setCurrentPage(1); }}>
+                {tab.label} <span>{roleTabCounts[tab.key]}</span>
+              </button>
+            ))}
+          </div>
+          <div className="rm-directory-controls">
             <div className="rm-search-group">
               <Search size={18} className="text-muted" />
               <input
@@ -223,7 +218,6 @@ const RoleManagement = () => {
                 className="expert-clean-input"
               />
             </div>
-
             <div className="rm-filter-group">
               <select
                 className="rm-select-filter"
@@ -232,12 +226,11 @@ const RoleManagement = () => {
                 onChange={e => { setRoleFilter(e.target.value); setCurrentPage(1); }}
               >
                 <option value="">All Roles</option>
-                {ROLE_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+                {ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
             </div>
           </div>
         </div>
-</div>
 
         <div className="expert-table-wrapper">
           <table className="expert-table">
@@ -256,8 +249,8 @@ const RoleManagement = () => {
                 <tr>
                   <td colSpan="6" className="expert-empty">
                     <Users size={48} className="text-muted" />
-                    <p>No users found matching your criteria.</p>
-                    <span>Try broadening your search or filter settings.</span>
+                    <p>No matching accounts.</p>
+                    <span>Adjust your search or filter.</span>
                   </td>
                 </tr>
               ) : (
@@ -274,7 +267,7 @@ const RoleManagement = () => {
                     </td>
                     <td>
                       <span className={`rm-badge ${getRoleBadgeClass(user.role)}`}>
-                        {ROLE_OPTIONS.find(option => option.value === user.role)?.label || 'Unassigned'}
+                        {ROLE_OPTIONS.find(option => option.value === user.role)?.label || 'Not Assigned'}
                       </span>
                     </td>
                     <td>
@@ -344,14 +337,13 @@ const RoleManagement = () => {
         <section className="rm-confirm-dialog" role="dialog" aria-modal="true" aria-label="Role Details">
           <header className="rm-confirm-header"><div><h2>Role Details</h2><p>{roleDetails.full_name} · {roleDetails.employee_id}</p></div><button type="button" className="rm-confirm-close" aria-label="Close" disabled={updating !== null} onClick={closeRole}><X size={18}/></button></header>
           <div className="rm-confirm-body">
-            <dl className="rm-confirm-details"><div><dt>Recommended Role</dt><dd>{roleName(roleDetails.requested_role)}</dd></div><div><dt>Assigned Role</dt><dd>{roleName(roleDetails.role)}</dd></div><div><dt>Account Status</dt><dd>{({active:'Active',deactivated:'Deactivated',pending_role:'Pending Role'})[roleDetails.account_status] || 'Review Required'}</dd></div></dl>
+            <dl className="rm-confirm-details"><div><dt>Recommended Role</dt><dd>{ROLE_OPTIONS.find(o => o.value === roleDetails.requested_role)?.label || 'Not Specified'}</dd></div><div><dt>Assigned Role</dt><dd>{roleName(roleDetails.role)}</dd></div><div><dt>Account Status</dt><dd>{({active:'Active',deactivated:'Deactivated',pending_role:'Pending Role'})[roleDetails.account_status] || 'Review Required'}</dd></div></dl>
             {canAssign(roleDetails) && <label className="ew-role-field">Assign Role<select className="rm-select" value={newRole} onChange={e=>setNewRole(e.target.value)} disabled={updating !== null}><option value="" disabled>Select role</option>{ROLE_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
-            {newRole && roleDetails.requested_role && newRole!==roleDetails.requested_role && <div className="rm-confirm-warning"><AlertTriangle size={17}/><span>Selected role differs from HR recommendation.</span></div>}
-            {!canAssign(roleDetails) && <p className="rm-confirm-note">Role assignment unavailable for this account.</p>}
-            <section aria-label="Role access preview">
+            {newRole && roleDetails.requested_role && newRole!==roleDetails.requested_role && <div className="rm-confirm-warning"><AlertTriangle size={17}/><span>Role differs from HR recommendation.</span></div>}
+            {!canAssign(roleDetails) && <p className="rm-confirm-note">Role assignment unavailable.</p>}
+            <section className="rm-role-access" aria-label="Role access preview">
               <strong>Role Access</strong>
-              {(newRole || roleDetails.role) === 'instructor' ? <p className="rm-confirm-note">Mobile instructor access; no administrative web access.</p> : <ul className="ew-access-list">{[['employee-management','Employee Records'],['account-management','Accounts'],['role-management','Roles'],['attendance','Attendance Log'],['employee-requests','Employee Requests'],['payroll-main','Payroll'],['schedule','Scheduling'],['job-postings','Recruitment'],['manage-request','Visitor Appointments'],['today-visitors','Visitor Check-In'],['track-visitor','Visitor Monitoring'],['manage-ble','Tracking Devices'],['reports','Reports'],['system-config','System Settings'],['audit-logs','Audit Logs']].filter(([path])=>canAccessRoute(newRole || roleDetails.role,path)).map(([path,label])=><li key={path}>{label}</li>)}</ul>}
-              <p className="rm-confirm-note">Web navigation preview only. Backend permissions govern actions.</p>
+              {!(newRole || roleDetails.role) ? <p className="rm-confirm-note">No role assigned.</p> : (newRole || roleDetails.role) === 'instructor' ? <p className="rm-confirm-note">Mobile application access only.</p> : <ul className="ew-access-list">{[['employee-management','Employee Records'],['account-management','Accounts'],['role-management','Roles'],['attendance','Attendance Log'],['employee-requests','Employee Requests'],['payroll-main','Payroll'],['schedule','Scheduling'],['job-postings','Recruitment'],['manage-request','Visitor Appointments'],['today-visitors','Visitor Check-In'],['track-visitor','Visitor Monitoring'],['manage-ble','Tracking Devices'],['reports','Reports'],['system-config','System Settings'],['audit-logs','Audit Logs']].filter(([path])=>canAccessRoute(newRole || roleDetails.role,path)).map(([path,label])=><li key={path}>{label}</li>)}</ul>}
             </section>
           </div>
           <footer className="rm-confirm-footer"><button type="button" className="rm-confirm-cancel" disabled={updating !== null} onClick={closeRole}>Close</button>{canAssign(roleDetails) && <button type="button" className="rm-confirm-submit" disabled={updating !== null || !newRole || newRole===roleDetails.role} onClick={confirmRoleChange}>{updating !== null ? 'Saving…' : roleDetails.role ? 'Save Role' : 'Assign Role'}</button>}</footer>
