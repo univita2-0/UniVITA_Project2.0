@@ -45,13 +45,13 @@ export default function LoginScreen({ navigation }) {
     if (!deviceOffer?.resetToken || deviceSubmitLock.current) return;
     const details = deviceDetails.trim();
     if (details.length < 5 || details.length > 500) {
-      setDeviceError('Enter an explanation of 5–500 characters.'); return;
+      setDeviceError('Enter 5–500 characters.'); return;
     }
     deviceSubmitLock.current = true; setDeviceSubmitting(true); setDeviceError('');
     try {
       const result = await submitMobileDeviceReset(deviceOffer.resetToken, deviceReason, details);
       if (result?.success || result?.code === 'DEVICE_REQUEST_PENDING') {
-        setDeviceOffer({pending:true, message:result.message || 'A request is pending review.'});
+        setDeviceOffer({pending:true});
         setDeviceDetails('');
       } else {
         setDeviceError(result?.message || 'Unable to submit request.');
@@ -199,19 +199,19 @@ const handleLogin = async () => {
 
   // 1. Validate email and password
   if (!emailClean || !password) {
-    showToast('Please enter both email and password', 'error');
+    showToast('Enter your email and password.', 'error');
     return;
   }
 
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!emailRegex.test(emailClean)) {
-    showToast('Please enter a valid email address', 'error');
+    showToast('Enter a valid email address.', 'error');
     return;
   }
 
   if (password.length < 6) {
-    showToast('Password must be at least 6 characters long', 'error');
+    showToast('Use at least 6 characters.', 'error');
     return;
   }
 
@@ -221,6 +221,15 @@ const handleLogin = async () => {
   try {
     // 2. Verify email and password
     const result = await loginUser(emailClean, password);
+
+    // Password-verified device restriction; never create a session here.
+    if (result?.code === 'MOBILE_DEVICE_BOUND' && (result.resetToken || result.resetPending)) {
+      setDeviceOffer({resetToken: result.resetToken || null, pending: !!result.resetPending,
+        message: 'Account linked to another device.'});
+      setDeviceReason('lost'); setDeviceDetails(''); setDeviceError('');
+      setPendingLoginToken(''); setOtp(''); setShowOtpModal(false); setPassword('');
+      return;
+    }
 
     if (!result || !result.success) {
       showToast(
@@ -235,7 +244,7 @@ const handleLogin = async () => {
 if (result.requiresPasswordReset) {
   Alert.alert(
     'Password Expired',
-    'Your password has expired. Please reset it using the email verification process.',
+    'Reset your password via email.',
     [
       {
         text: 'Reset Password',
@@ -262,7 +271,7 @@ if (result.requiresPasswordReset) {
     // 4. C04: Require a temporary token from backend
     if (!result.tempToken) {
       showToast(
-        'Unable to start security verification. Please log in again.',
+        'Verification unavailable. Log in again.',
         'error'
       );
       return;
@@ -285,13 +294,13 @@ if (result.requiresPasswordReset) {
       startResendTimer(setResendTimer);
 
       showToast(
-        'OTP verification code sent to your email',
+        'Code sent to your email.',
         'success'
       );
 
     } else {
       showToast(
-        otpRes?.message || 'Failed to send OTP verification code',
+        otpRes?.message || 'Unable to send code.',
         'error'
       );
     }
@@ -300,7 +309,7 @@ if (result.requiresPasswordReset) {
     console.error('Mobile login error:', error);
 
     showToast(
-      'Connection error. Please check your internet connection and try again.',
+      'Check your internet connection and retry.',
       'error'
     );
 
@@ -315,13 +324,13 @@ const handleVerifyOtp = async () => {
   const cleanOtp = String(otp || '').trim();
 
   if (!/^\d{6}$/.test(cleanOtp)) {
-    showToast('Please enter a valid 6-digit OTP', 'error');
+    showToast('Enter a valid 6-digit code.', 'error');
     return;
   }
 
   if (!pendingLoginToken) {
     showToast(
-      'Verification session missing. Please log in again.',
+      'Verification unavailable. Log in again.',
       'error'
     );
     setShowOtpModal(false);
@@ -347,7 +356,7 @@ const handleVerifyOtp = async () => {
       return;
     }
     if (['MOBILE_DEVICE_BOUND','MOBILE_DEVICE_REQUIRED'].includes(result?.code)) {
-      showToast(result.message || 'This account is registered to another device.', 'error');
+      showToast(result.message || 'Account linked to another device.', 'error');
       setPendingLoginToken(''); setOtp(''); setShowOtpModal(false); setPassword('');
       return;
     }
@@ -370,7 +379,7 @@ const handleVerifyOtp = async () => {
     if (result?.success && result?.user && result?.token) {
       if (result.user.role !== 'instructor') {
         showToast(
-          'Mobile access is restricted to instructors.',
+          'Mobile access is for instructors only.',
           'error'
         );
         setPendingLoginToken('');
@@ -413,7 +422,7 @@ const handleVerifyOtp = async () => {
         setShowOtpModal(false);
 
         showToast(
-          'Please enter your password again.',
+          'Log in again.',
           'error'
         );
       }
@@ -423,7 +432,7 @@ const handleVerifyOtp = async () => {
     console.error('OTP verification error:', error);
 
     showToast(
-      'Connection failed. Please try again.',
+      'Connection failed. Try again.',
       'error'
     );
 
@@ -436,18 +445,18 @@ const handleVerifyOtp = async () => {
   
 const handleFirstLoginPasswordChange = async () => {
   if (!firstLoginToken) {
-    setFirstLoginError('Password setup has expired. Log in again.');
+    setFirstLoginError('Password setup expired. Log in again.');
     setShowFirstLoginModal(false);
     return;
   }
   if (firstLoginPassword.length < 8 || !/[A-Z]/.test(firstLoginPassword) ||
     !/[a-z]/.test(firstLoginPassword) || !/[0-9]/.test(firstLoginPassword) ||
     !/[!@#$%^&*(),.?":{}|<>]/.test(firstLoginPassword)) {
-  setFirstLoginError('Use at least 8 characters with uppercase, lowercase, a number and a special character.');
+  setFirstLoginError('Use 8+ characters: uppercase, lowercase, number and symbol.');
   return;
 }
   if (firstLoginPassword !== firstLoginConfirm) {
-    setFirstLoginError('Confirmation password does not match.');
+    setFirstLoginError('Passwords do not match.');
     return;
   }
   setFirstLoginError('');
@@ -465,7 +474,7 @@ const handleFirstLoginPasswordChange = async () => {
     setFirstLoginConfirm('');
     setPassword('');
     setShowFirstLoginModal(false);
-    Alert.alert('Password Created', 'Log in again with your new personal password.');
+    Alert.alert('Password Created', 'Log in with your new password.');
   } catch (error) {
     setFirstLoginError(error.response?.data?.message || error.message || 'Unable to change password.');
   } finally {
@@ -476,7 +485,7 @@ const handleFirstLoginPasswordChange = async () => {
 const handleResendOtp = async () => {
   if (!pendingLoginToken) {
     showToast(
-      'Verification session expired. Please log in again.',
+      'Verification expired. Log in again.',
       'error'
     );
     setOtp('');
@@ -499,10 +508,10 @@ const handleResendOtp = async () => {
     if (result?.success) {
       setOtp('');
       startResendTimer(setResendTimer);
-      showToast('A new code has been sent', 'success');
+      showToast('New code sent.', 'success');
     } else {
       showToast(
-        result?.message || 'Failed to resend OTP',
+        result?.message || 'Unable to resend code.',
         'error'
       );
 
@@ -521,7 +530,7 @@ const handleResendOtp = async () => {
 
   } catch (error) {
     console.error('OTP resend error:', error);
-    showToast('Connection error. Please try again.', 'error');
+    showToast('Connection error. Try again.', 'error');
 
   } finally {
     setSendingOtpResend(false);
@@ -536,7 +545,7 @@ const handleResendOtp = async () => {
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(resetEmail)) {
-      showToast('Email invalid', 'error');
+      showToast('Enter a valid email address.', 'error');
       return;
     }
     setResetLoading(true);
@@ -545,12 +554,12 @@ const handleResendOtp = async () => {
       if (result.success) {
         setResetStep('otp');
         startResendTimer(setResetTimer);
-        showToast('Verification code sent to your email', 'success');
+        showToast('Code sent to your email.', 'success');
       } else {
         showToast(result.message || 'No account found with this email', 'error');
       }
     } catch (err) {
-      showToast('Network error. Please try again.', 'error');
+      showToast('Network error. Try again.', 'error');
     } finally {
       setResetLoading(false);
     }
@@ -558,7 +567,7 @@ const handleResendOtp = async () => {
 
   const handleVerifyRecoveryOtp = async () => {
     if (!resetOtp || resetOtp.length !== 6) {
-      showToast('Please enter the 6-digit OTP code', 'error');
+      showToast('Enter the 6-digit code.', 'error');
       return;
     }
 
@@ -567,7 +576,7 @@ const handleResendOtp = async () => {
       const result = await verifyResetOtp(resetEmail, resetOtp);
       if (result.success) {
         setResetStep('new-password');
-        showToast('OTP verified successfully', 'success');
+        showToast('Code verified.', 'success');
       } else {
         showToast(result.message || 'Invalid OTP', 'error');
       }
@@ -585,7 +594,7 @@ const handleResendOtp = async () => {
       !/[A-Z]/.test(resetNewPassword) || 
       !/[!@#$%^&*(),.?":{}|<>]/.test(resetNewPassword)
     ) {
-      showToast('Password must be at least 8 chars, contain 1 uppercase & 1 special char', 'error');
+      showToast('Use 8+ characters, an uppercase letter and a symbol.', 'error');
       return;
     }
     if (resetNewPassword !== resetConfirmPassword) {
@@ -597,13 +606,13 @@ const handleResendOtp = async () => {
     try {
       const result = await resetPassword(resetEmail, resetOtp, resetNewPassword);
       if (result.success) {
-        showToast('Password reset successfully!', 'success');
+        showToast('Password reset.', 'success');
         closeForgotModal();
       } else {
         showToast(result.message || 'Password reset failed', 'error');
       }
     } catch (err) {
-      showToast('Network error. Please try again.', 'error');
+      showToast('Network error. Try again.', 'error');
     } finally {
       setResetLoading(false);
     }
@@ -626,7 +635,7 @@ const handleResendOtp = async () => {
       const result = await forgotPassword(resetEmail);
       if (result.success) {
         startResendTimer(setResetTimer);
-        showToast('A new OTP was sent', 'success');
+        showToast('New code sent.', 'success');
       } else {
         showToast(result.message, 'error');
       }
@@ -726,14 +735,14 @@ const handleResendOtp = async () => {
         </View></ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Verified recovery-only flow; no account session is created. */}
+      {/* Recovery-only flow; no account session is created. */}
       <Modal visible={!!deviceOffer} transparent animationType="fade" onRequestClose={closeDeviceOffer}>
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[styles.modalCard, {maxWidth:390, maxHeight:'90%'}]}>
             <ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
               <Text style={styles.modalTitle}>{deviceOffer?.pending ? 'Request pending' : 'Device reset request'}</Text>
-              <Text style={styles.modalSubtitle}>{deviceOffer?.message || 'This account is registered to another device.'}</Text>
-              {deviceOffer?.previousDecision ? <Text style={styles.firstLoginHelp}>Previous request: {deviceOffer.previousDecision}</Text> : null}
+              <Text style={styles.modalSubtitle}>{deviceOffer?.pending ? 'Awaiting administrator review. Check your email for updates.' : (deviceOffer?.message || 'Account linked to another device.')}</Text>
+              {!deviceOffer?.pending && deviceOffer?.previousDecision ? <Text style={styles.firstLoginHelp}>Previous request: {deviceOffer.previousDecision}</Text> : null}
               {!deviceOffer?.pending && !!deviceOffer?.resetToken && <>
                 <Text style={styles.inputLabel}>Reason</Text>
                 <View style={{flexDirection:'row', flexWrap:'wrap', gap:8, marginBottom:14}}>
@@ -746,17 +755,16 @@ const handleResendOtp = async () => {
                 <Text style={styles.inputLabel}>Explanation</Text>
                 <TextInput keyboardAppearance="dark" style={[styles.resetInput,{height:96,textAlignVertical:'top',paddingTop:10,marginBottom:8}]} multiline maxLength={500}
                   editable={!deviceSubmitting} value={deviceDetails} onChangeText={setDeviceDetails}
-                  placeholder="Briefly explain why you need a replacement." placeholderTextColor={colors.placeholder} accessibilityLabel="Reset explanation" />
-                <Text style={styles.firstLoginHelp}>An administrator must approve this phone. Your account records will not be deleted.</Text>
+                  placeholder="Enter reset reason." placeholderTextColor={colors.placeholder} accessibilityLabel="Reset explanation" />
+                <Text style={styles.firstLoginHelp}>Administrator approval required.</Text>
               </>}
               {!!deviceError && <Text accessibilityRole="alert" style={styles.firstLoginError}>{deviceError}</Text>}
               {!deviceOffer?.pending && !!deviceOffer?.resetToken && <TouchableOpacity disabled={deviceSubmitting} onPress={submitDeviceRequest} style={[styles.modalButton,deviceSubmitting&&styles.buttonDisabled]}>
                 {deviceSubmitting ? <ActivityIndicator color="#FFFFFF"/> : <Text style={styles.modalButtonText}>Submit request</Text>}
               </TouchableOpacity>}
               <TouchableOpacity disabled={deviceSubmitting} onPress={closeDeviceOffer} style={{minHeight:48,justifyContent:'center',marginTop:4}}>
-                <Text style={styles.cancelText}>Back to sign in</Text>
+                <Text style={styles.cancelText}>Back to log in</Text>
               </TouchableOpacity>
-              {deviceOffer?.pending && <Text style={styles.firstLoginHelp}>Check your registered email for the decision. You can also sign in again to check the status.</Text>}
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
@@ -768,8 +776,8 @@ const handleResendOtp = async () => {
           {renderToast()}
           
           <View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
-            <Text style={styles.modalTitle}>Verify your sign-in</Text>
-            <Text style={styles.modalSubtitle}>Enter the 6-digit security code sent to your email.</Text>
+            <Text style={styles.modalTitle}>Verify login</Text>
+            <Text style={styles.modalSubtitle}>Enter the 6-digit code sent to your email.</Text>
             <TextInput keyboardAppearance="dark"
               style={styles.otpInput}
               placeholder="000000"
@@ -812,7 +820,7 @@ const handleResendOtp = async () => {
           <View style={[styles.modalCard, { maxWidth: 390 }]}><ScrollView keyboardShouldPersistTaps="handled" bounces={false}>
             <Text style={styles.modalTitle}>Create personal password</Text>
             <Text style={styles.modalSubtitle}>
-              Your seven-day temporary password period has ended. Set a personal password to continue using UniVITA.
+              Your 7-day temporary password period has ended.
             </Text>
             <Text style={styles.firstLoginHelp}>New password</Text>
             <View style={styles.firstLoginPasswordRow}>
@@ -843,10 +851,10 @@ const handleResendOtp = async () => {
               </TouchableOpacity>
             </View>
             <Text style={styles.firstLoginHelp}>
-              Minimum 8 characters, uppercase and lowercase letters, a number, and a special character.
+              8+ characters: uppercase, lowercase, number and symbol.
             </Text>
-            {!!firstLoginConfirm && firstLoginPassword !== firstLoginConfirm &&
-              <Text style={styles.firstLoginError}>Confirmation password does not match.</Text>}
+            {!firstLoginError && !!firstLoginConfirm && firstLoginPassword !== firstLoginConfirm &&
+              <Text style={styles.firstLoginError}>Passwords do not match.</Text>}
             {!!firstLoginError && <Text style={styles.firstLoginError}>{firstLoginError}</Text>}
             <TouchableOpacity style={[styles.modalButton, firstLoginSaving && styles.buttonDisabled]}
               disabled={firstLoginSaving} onPress={handleFirstLoginPasswordChange}>
@@ -855,7 +863,7 @@ const handleResendOtp = async () => {
             <TouchableOpacity disabled={firstLoginSaving}
               onPress={() => { setShowFirstLoginModal(false); setFirstLoginToken(''); setFirstLoginPassword(''); setFirstLoginConfirm(''); setFirstLoginError(''); }}
               style={{ marginTop: 16 }}>
-              <Text style={styles.cancelText}>Cancel and Return to Log In</Text>
+              <Text style={styles.cancelText}>Back to log in</Text>
             </TouchableOpacity>
           </ScrollView></View>
         </KeyboardAvoidingView>
@@ -870,10 +878,10 @@ const handleResendOtp = async () => {
             {resetStep === 'email' && (
               <>
                 <Text style={styles.modalTitle}>Password Recovery</Text>
-                <Text style={styles.modalSubtitle}>Enter your registered instructor email address.</Text>
+                <Text style={styles.modalSubtitle}>Enter your registered instructor email.</Text>
                 <TextInput keyboardAppearance="dark"
                   style={styles.resetInput}
-                  placeholder="Enter your Email"
+                  placeholder="Email address"
                   placeholderTextColor={colors.placeholder}
                   value={resetEmail}
                   onChangeText={(text) => setResetEmail(text.trim())}
@@ -923,11 +931,11 @@ const handleResendOtp = async () => {
             {resetStep === 'new-password' && (
               <>
                 <Text style={styles.modalTitle}>Create new password</Text>
-                <Text style={styles.modalSubtitle}>Enter and confirm your new secure password.</Text>
+                <Text style={styles.modalSubtitle}>8+ characters, an uppercase letter and a symbol.</Text>
                 <TextInput keyboardAppearance="dark"
                   style={styles.resetInput}
                   secureTextEntry
-                  placeholder="New password (8+ chars, 1 upper, 1 special)"
+                  placeholder="New password"
                   placeholderTextColor={colors.placeholder}
                   value={resetNewPassword}
                   onChangeText={setResetNewPassword}
@@ -942,7 +950,7 @@ const handleResendOtp = async () => {
                   onChangeText={setResetConfirmPassword}
                 />
                 <TouchableOpacity style={styles.modalButton} onPress={handleResetPassword} disabled={resetLoading} activeOpacity={0.8}>
-                  <Text style={styles.modalButtonText}>{resetLoading ? 'Updating System...' : 'Update Password'}</Text>
+                  <Text style={styles.modalButtonText}>{resetLoading ? 'Updating...' : 'Update Password'}</Text>
                 </TouchableOpacity>
               </>
             )}

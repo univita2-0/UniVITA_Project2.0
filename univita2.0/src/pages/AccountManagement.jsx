@@ -17,7 +17,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-import { API_BASE, fetchDeviceRequests, reviewDeviceRequest } from '../api';
+import { API_BASE } from '../api';
 import { NotificationContext } from '../contexts/NotificationContext';
 import { getUserRole, decodeJwtPayload } from '../permissions';
 import './AccountManagement.css';
@@ -121,6 +121,34 @@ const DEVICE_REASON_LABELS = {lost:'Lost',stolen:'Stolen',damaged:'Damaged',repl
 const deviceTime = value => value ? new Date(String(value).replace(' ','T')+'Z').toLocaleString('en-PH',{timeZone:'Asia/Manila',dateStyle:'medium',timeStyle:'short'}) : '—';
 const deviceStatus = account => account.role !== 'instructor' ? '—' : account.mobile_registered == null ? 'Unavailable' : Number(account.mobile_registered) === 1 ? 'Registered' : 'Not registered';
 
+// Keep a submitted review locked across tab changes. Never retry a write automatically.
+const pendingDeviceWrites = new Set();
+const DEVICE_REQUEST_URL = `${API_BASE}/admin/mobile-device-requests`;
+const DEVICE_STATUS_LABELS = { pending:'Pending', approved:'Approved', rejected:'Rejected', expired:'Expired' };
+
+async function readDeviceRequests(status, page, signal, query, authConfig = getAuthHeaders()) {
+  const { data } = await axios.get(DEVICE_REQUEST_URL, {
+    ...authConfig, params: { status, page, q: query }, signal, timeout: 8000
+  });
+  if (!Array.isArray(data?.items) || !Number.isFinite(Number(data.total)) || !(Number(data.pageSize) > 0)) {
+    throw new Error('Invalid request list response.');
+  }
+  return data;
+}
+
+// Search all statuses by employee ID and match the exact request ID.
+// Absence from the Pending tab alone is not proof of a successful review.
+async function readReviewedDevice(target, authConfig, signal) {
+  const query = target.employee_id || target.full_name || '';
+  for (let page = 1; page <= 5; page++) {
+    const result = await readDeviceRequests('all', page, signal, query, authConfig);
+    const match = result.items.find(item => String(item.id) === String(target.id));
+    if (match) return match;
+    if (page * Number(result.pageSize) >= Number(result.total)) break;
+  }
+  return null;
+}
+
 function DeviceRequestsPanel({onReviewed, initialSearch = ''}) {
   const [status,setStatus]=useState('pending');
   const [page,setPage]=useState(1);
@@ -134,35 +162,145 @@ function DeviceRequestsPanel({onReviewed, initialSearch = ''}) {
   const [attendance,setAttendance]=useState(false);
   const [busy,setBusy]=useState(false);
   const busyRef=useRef(false);
+  const reviewOperation=useRef(null);
+  const mounted=useRef(false);
   const requestRef=useRef(null);
+  useEffect(()=>{
+    mounted.current=true;
+    return ()=>{mounted.current=false;};
+  },[]);
   const {ask,confirmation}=useFormalConfirm();
   const load=useCallback(async (quiet=false)=>{
     if(quiet===true && requestRef.current)return;
     requestRef.current?.abort();const controller=new AbortController();requestRef.current=controller;
     if(quiet!==true)setLoading(true);
     try{
-      const result=await fetchDeviceRequests(status,page,controller.signal,query);
+      const result=await readDeviceRequests(status,page,controller.signal,query);
       if(!controller.signal.aborted){if(!Array.isArray(result?.items)||!Number.isFinite(Number(result.total))||!(Number(result.pageSize)>0))throw new Error('Invalid request list response.');setData(result);setError('');}
     }catch(e){if(!controller.signal.aborted)setError(e.response?.data?.message||'Unable to load device requests.');}
     finally{if(requestRef.current===controller){requestRef.current=null;if(!controller.signal.aborted)setLoading(false);}}
   },[status,page,query]);
   useEffect(()=>{load();const timer=window.setInterval(()=>{if(document.visibilityState!=='hidden')load(true);},20000);return()=>{requestRef.current?.abort();requestRef.current=null;window.clearInterval(timer);};},[load]);
+  const loadRef=useRef(load);
+  loadRef.current=load;
   const pages=Math.max(1,Math.ceil(data.total/data.pageSize));
   useEffect(()=>{if(!loading && !error && page>pages)setPage(pages);},[page,pages,loading,error]);
-  const open=item=>{setSelected(item);setRemarks('');setIdentity(false);setAttendance(false);};
+  const open=item=>{
+    if (busyRef.current || pendingDeviceWrites.has(String(item.id))) return;
+    setSelected(item);setRemarks('');setIdentity(false);setAttendance(false);
+  };
+  const closeReview=()=>{
+    const op=reviewOperation.current;
+    // Do not dismiss the underlying dialog while its confirmation is open.
+    if (op && !op.started) return;
+    setSelected(null);
+    if (op?.started && !op.observed) toast.info('Review submitted. Check the request status for the result.');
+  };
   const decide=async decision=>{
     if(!selected||busyRef.current||selected.status!=='pending')return;
     if(decision==='approved'&&(!identity||!attendance)){toast.warning('Complete both review checks.');return;}
     if(decision==='rejected'&&remarks.trim().length<5){toast.warning('Enter rejection remarks (at least 5 characters).');return;}
+
+    const target=selected;
+    const key=String(target.id);
+    if(pendingDeviceWrites.has(key)){toast.info('This request is already being reviewed.');return;}
+    const authConfig=getAuthHeaders();
+    const sameSession=()=>getAuthHeaders().headers.Authorization===authConfig.headers.Authorization;
+    const op={decision,started:false,observed:null,uiReleased:false};
+    const payload={decision,remarks:remarks.trim(),identity_verified:identity,attendance_reviewed:attendance};
+    const controller=new AbortController();
+    const toastId=`device-review-${key}`;
+    let timer;
+    let checking=null;
+    let stopped=false;
     busyRef.current=true;setBusy(true);
+    reviewOperation.current=op;
+    pendingDeviceWrites.add(key);
+
+    const notify=(type,message)=>{
+      if(!sameSession())return;
+      toast.dismiss(toastId);
+      toast[type](message,{autoClose:7000});
+    };
+    const refresh=()=>{
+      if(!mounted.current||!sameSession())return;
+      void loadRef.current();
+      onReviewed?.();
+      window.dispatchEvent(new Event('univita:device-requests-changed'));
+    };
+    const releaseUI=(close)=>{
+      if(op.uiReleased)return;
+      op.uiReleased=true;
+      if(reviewOperation.current!==op)return;
+      reviewOperation.current=null;
+      busyRef.current=false;
+      if(mounted.current&&sameSession()){
+        if(close)setSelected(current=>String(current?.id)===key?null:current);
+        setBusy(false);
+      }
+    };
+    const check=()=>{
+      if(stopped||op.observed||!sameSession())return Promise.resolve(op.observed);
+      if(checking)return checking;
+      checking=(async()=>{
+        try{
+          const latest=await readReviewedDevice(target,authConfig,controller.signal);
+          if(stopped||!sameSession()||!latest||!['approved','rejected','expired'].includes(latest.status))return null;
+          op.observed=latest;
+          releaseUI(true);
+          refresh();
+          if(latest.status===decision){
+            toast.info(`Request ${decision}. Checking email status…`,{toastId,autoClose:false});
+          }else{
+            notify('warning',`Request status: ${DEVICE_STATUS_LABELS[latest.status]}.`);
+          }
+          return latest;
+        }catch{return null;}
+        finally{checking=null;}
+      })();
+      return checking;
+    };
     try{
       if(!(await ask({title:decision==='approved'?'Approve Device Replacement':'Reject Device Request',message:decision==='approved'?'The current device will lose access. Only the verified replacement will be registered.':'The existing device registration will remain unchanged.',confirmLabel:decision==='approved'?'Approve':'Reject',variant:decision==='rejected'?'danger':'default'})))return;
-      const result=await reviewDeviceRequest(selected.id,{decision,remarks:remarks.trim(),identity_verified:identity,attendance_reviewed:attendance});
-      if(!result?.success)throw new Error(result?.message||'Review failed.');
-      if(result.emailSent===false)toast.warning('Decision saved, but email was not accepted. Notify the instructor securely.');else toast.success('Device request decision saved.');
-      setSelected(null);await load();onReviewed();window.dispatchEvent(new Event('univita:device-requests-changed'));
-    }catch(e){toast.error(e.response?.data?.message||e.message||'Unable to review request.');await load();}
-    finally{busyRef.current=false;setBusy(false);}
+      if(!mounted.current||!sameSession())return;
+      op.started=true;
+      // Check the committed record while the review response may still be waiting for email.
+      timer=window.setInterval(()=>{if(mounted.current)void check();},1500);
+      const {data:result}=await axios.post(`${DEVICE_REQUEST_URL}/${encodeURIComponent(target.id)}/review`,payload,{...authConfig,timeout:45000});
+      if(!result?.success)throw new Error(result?.message||'Review not confirmed.');
+      stopped=true;controller.abort();
+      releaseUI(true);
+      refresh();
+      if(result.emailSent===true)notify('success',`Request ${decision}.`);
+      else if(result.emailSent===false)notify('warning',`Request ${decision}. Email not accepted. Notify the instructor securely.`);
+      else notify('warning',`Request ${decision}. Email status unconfirmed.`);
+    }catch(e){
+      if(!op.started){notify('error','Unable to start review.');return;}
+      // A timeout is not evidence that the review failed. Reconcile before reporting.
+      window.clearInterval(timer);
+      const latest=op.observed||await check();
+      if(latest?.status===decision){
+        releaseUI(true);
+        notify(latest.email_sent!=null&&Number(latest.email_sent)===1?'success':'warning',
+          latest.email_sent!=null&&Number(latest.email_sent)===1?`Request ${decision}.`:`Request ${decision}. Email status unconfirmed.`);
+      }else if(latest){
+        releaseUI(true);
+        notify('warning',`Request status: ${DEVICE_STATUS_LABELS[latest.status]}.`);
+      }else{
+        const code=e.response?.status;
+        const uncertain=!code||code>=500||code===408||code===409;
+        releaseUI(uncertain);
+        notify(uncertain?'warning':'error',uncertain?'Review status unconfirmed. Refresh before retrying.':e.response?.data?.message||'Unable to review request.');
+      }
+      refresh();
+    }finally{
+      stopped=true;
+      window.clearInterval(timer);
+      controller.abort();
+      toast.dismiss(toastId);
+      pendingDeviceWrites.delete(key);
+      releaseUI(false);
+    }
   };
   return <>
     <div className="ac4-toolbar ac4-device-toolbar">
@@ -175,14 +313,14 @@ function DeviceRequestsPanel({onReviewed, initialSearch = ''}) {
         <td className="ac4-employee-cell"><strong>{item.full_name}</strong><small>{item.employee_id}</small></td>
         <td>{DEVICE_REASON_LABELS[item.reason]||item.reason}</td><td>{deviceTime(item.submitted_at)}</td>
         <td><span className={`ac4-pill ${item.status==='pending'?'pending':item.status==='approved'?'active':'muted'}`}>{item.status}</span></td>
-        <td><button className="ac4-button" type="button" disabled={busy} onClick={()=>open(item)}>{item.status==='pending'?'Review':'View'}</button></td>
+        <td><button className="ac4-button" type="button" disabled={busy||(item.status==='pending'&&pendingDeviceWrites.has(String(item.id)))} onClick={()=>open(item)}>{item.status==='pending'?'Review':'View'}</button></td>
       </tr>)}
     </tbody></table></div>
     <footer className="ac4-pagination"><span>{data.total} records</span><div><button type="button" aria-label="Previous page" disabled={page<=1||loading} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={16}/></button><span>{page} / {pages}</span><button type="button" aria-label="Next page" disabled={page>=pages||loading} onClick={()=>setPage(p=>p+1)}><ChevronRight size={16}/></button></div></footer>
-    {selected&&<div className="ac4-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)setSelected(null);}}><section className="ac4-dialog" role="dialog" aria-modal="true" aria-label="Device request review">
-      <header><div><h2>Device reset request</h2><p>{selected.full_name} · {selected.employee_id}</p></div><button type="button" aria-label="Close" disabled={busy} onClick={()=>setSelected(null)}><X size={19}/></button></header>
+    {selected&&<div className="ac4-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeReview();}}><section className="ac4-dialog" role="dialog" aria-modal="true" aria-label="Device request review">
+      <header><div><h2>Device Reset Request</h2><p>{selected.full_name} · {selected.employee_id}</p></div><button type="button" aria-label="Close" onClick={closeReview}><X size={19}/></button></header>
       <div className="ac4-dialog-body">
-        {[["Email",selected.email],["Reason",DEVICE_REASON_LABELS[selected.reason]||selected.reason],["Submitted",deviceTime(selected.submitted_at)],["Status",selected.status],["Current open attendance today",selected.open_attendance],["Pending corrections",selected.pending_corrections]].map(([k,v])=><div key={k} className="ac4-detail"><span>{k}</span><strong>{v??'—'}</strong></div>)}
+        {[["Email",selected.email],["Reason",DEVICE_REASON_LABELS[selected.reason]||selected.reason],["Submitted",deviceTime(selected.submitted_at)],["Status",DEVICE_STATUS_LABELS[selected.status]||selected.status],["Current open attendance today",selected.open_attendance],["Pending corrections",selected.pending_corrections]].map(([k,v])=><div key={k} className="ac4-detail"><span>{k}</span><strong>{v??'—'}</strong></div>)}
         <div className="ac4-device-explanation"><strong>Explanation</strong><p>{selected.explanation}</p></div>
         {selected.status==='pending'?<>
           <p className="ac4-hint">Verify identity independently. Review open attendance with HR; unsynchronized records on the old phone may be unavailable.</p>
@@ -191,7 +329,7 @@ function DeviceRequestsPanel({onReviewed, initialSearch = ''}) {
           <label className="ac4-field">Remarks (required for rejection)<textarea value={remarks} maxLength={500} disabled={busy} rows={3} onChange={e=>setRemarks(e.target.value)}/></label>
         </>:<><div className="ac4-detail"><span>Reviewed by</span><strong>{selected.reviewer_name||'—'}</strong></div><div className="ac4-detail"><span>Reviewed</span><strong>{deviceTime(selected.reviewed_at)}</strong></div><div className="ac4-detail"><span>Email decision</span><strong>{selected.email_sent===null?'Not recorded':Number(selected.email_sent)===1?'Accepted by provider':'Not accepted'}</strong></div>{selected.remarks&&<div className="ac4-device-explanation"><strong>Remarks</strong><p>{selected.remarks}</p></div>}</>}
       </div>
-      <footer><button type="button" className="ac4-button" disabled={busy} onClick={()=>setSelected(null)}>Close</button>{selected.status==='pending'&&<><button type="button" className="ac4-button ac4-action-danger" disabled={busy||remarks.trim().length<5} onClick={()=>decide('rejected')}>Reject</button><button type="button" className="ac4-primary" disabled={busy||!identity||!attendance} onClick={()=>decide('approved')}>{busy?'Saving…':'Approve'}</button></>}</footer>
+      <footer><button type="button" className="ac4-button" onClick={closeReview}>Close</button>{selected.status==='pending'&&<><button type="button" className="ac4-button ac4-action-danger" disabled={busy||remarks.trim().length<5} onClick={()=>decide('rejected')}>{busy&&reviewOperation.current?.decision==='rejected'?'Processing…':'Reject'}</button><button type="button" className="ac4-primary" disabled={busy||!identity||!attendance} onClick={()=>decide('approved')}>{busy&&reviewOperation.current?.decision==='approved'?'Processing…':'Approve'}</button></>}</footer>
     </section></div>}{confirmation}
   </>;
 }

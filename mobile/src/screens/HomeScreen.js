@@ -16,11 +16,11 @@ import NetInfo from '@react-native-community/netinfo';
 import * as TaskManager from 'expo-task-manager';
 import axios from 'axios';
 import {
-  clockIn, clockOut, fetchAttendanceHistory, fetchUserSchedule, setTrackingEnabled, checkLocationServicesEnabled, sendLocationPing, API_URL, OFFLINE_QUEUE_KEY, fetchC12AttendanceRecovery, getC12LocalAttendanceEvents, fetchC14AttendanceNotifications
+  clockIn, clockOut, fetchAttendanceHistory, fetchUserSchedule, setTrackingEnabled, sendLocationPing, API_URL, OFFLINE_QUEUE_KEY, fetchC12AttendanceRecovery, getC12LocalAttendanceEvents, fetchC14AttendanceNotifications
 } from './api';
 import { ThemeContext, themeColors } from '../context/ThemeContext'; 
 import {
-  Clock, MapPin, X, CheckCircle, XCircle, AlertCircle, TrendingUp, FileText, Calendar, ArrowUpRight, Eye, Filter, Bell, Inbox, ChevronDown
+  Clock, MapPin, X, CheckCircle, XCircle, AlertCircle, TrendingUp, FileText, Calendar, ArrowUpRight, Eye, Filter, Bell, Inbox, ChevronDown, ChevronRight
 } from 'lucide-react-native';
 
 import { isMockingLocation } from 'react-native-turbo-mock-location-detector';
@@ -88,90 +88,157 @@ const isRecoveryClockOutOverdue = (item, referenceDate = new Date()) => {
 
 
 
+// Attendance must use a recent, accurate, non-mocked device reading.
+const ATTENDANCE_MAX_ACCURACY = 50;
+const ATTENDANCE_MAX_AGE = 30000;
+const ATTENDANCE_LOCATION_TIMEOUT = 45000;
+
+const ensureAttendanceLocationReady = async (requestPermission = false) => {
+  if (!await Location.hasServicesEnabledAsync()) {
+    throw new Error('Location services are off. Turn on Location and try again.');
+  }
+  let permission = await Location.getForegroundPermissionsAsync();
+  if (requestPermission && permission.status !== 'granted' && permission.canAskAgain !== false) {
+    permission = await Location.requestForegroundPermissionsAsync();
+  }
+  if (permission.status !== 'granted') {
+    throw new Error('Allow UniVITA to access your location in phone settings.');
+  }
+  // Android can grant approximate location while reporting status as granted.
+  if (Platform.OS === 'android' && permission.android?.accuracy === 'coarse') {
+    throw new Error('Enable Precise location for UniVITA in phone settings.');
+  }
+};
+
+const waitForAttendanceForeground = async () => {
+  const deadline = Date.now() + 5000;
+  while (AppState.currentState && AppState.currentState !== 'active') {
+    if (Date.now() >= deadline) {
+      throw new Error('Return to UniVITA and try again.');
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+};
+
 const getReliableAttendanceLocation = async () => {
-  const MAX_ACCURACY_METERS = 50;
-  const MAX_LOCATION_AGE_MS = 30000;
-  const MAX_ATTEMPTS = 2;
+  // The native camera can resolve just before the app becomes active again.
+  await waitForAttendanceForeground();
+  await ensureAttendanceLocationReady();
+  const startedAt = Date.now();
 
-  const gpsEnabled = await Location.hasServicesEnabledAsync();
+  const location = await new Promise((resolve, reject) => {
+    let settled = false;
+    let subscription = null;
+    let deadlineTimer = null;
+    let cacheTimer = null;
+    let cacheBusy = false;
+    let sawReading = false;
+    let sawLowAccuracy = false;
+    let sawOldReading = false;
+    let nativeError = false;
 
-  if (!gpsEnabled) {
-    throw new Error(
-      'GPS is turned off. Please enable Location Services.'
-    );
-  }
-
-  const { status } =
-    await Location.requestForegroundPermissionsAsync();
-
-  if (status !== 'granted') {
-    throw new Error(
-      'Location permission is required for attendance.'
-    );
-  }
-
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    let location;
-
-    try {
-      location = await Promise.race([
-        Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High
-        }),
-        new Promise((_, reject) =>
-          setTimeout(
-            () => reject(new Error('GPS request timed out.')),
-            15000
-          )
-        )
-      ]);
-    } catch (error) {
-      if (attempt === MAX_ATTEMPTS) {
-        throw new Error(
-          'Unable to get your GPS location. ' +
-          'Move to an open area and try again.'
-        );
+    const removeSubscription = sub => {
+      try { sub?.remove(); } catch (error) {
+        console.warn('Attendance location cleanup failed:', error?.message || error);
       }
-      continue;
-    }
+    };
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadlineTimer);
+      clearInterval(cacheTimer);
+      removeSubscription(subscription);
+      subscription = null;
+      if (error) reject(error);
+      else resolve(value);
+    };
 
-    const { latitude, longitude, accuracy } =
-      location.coords || {};
+    const inspect = reading => {
+      if (settled || !reading || (AppState.currentState && AppState.currentState !== 'active')) return;
+      if (reading.mocked === true) {
+        finish(new Error('Mock location detected. Disable mock-location settings.'));
+        return;
+      }
+      const { latitude, longitude, accuracy } = reading.coords || {};
+      const timestamp = reading.timestamp;
+      const age = Date.now() - timestamp;
+      const validCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude)
+        && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+        && !(latitude === 0 && longitude === 0);
+      if (!validCoordinates) return;
+      sawReading = true;
+      // Accept only measurements made during this attempt, allowing 5 seconds
+      // for an initial provider fix just before the subscription was started.
+      const fresh = Number.isFinite(timestamp) && age >= -5000 && age <= ATTENDANCE_MAX_AGE
+        && timestamp >= startedAt - 5000;
+      const accurate = Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= ATTENDANCE_MAX_ACCURACY;
+      if (!fresh) sawOldReading = true;
+      if (!accurate) sawLowAccuracy = true;
+      if (fresh && accurate) finish(null, reading);
+    };
 
-    const age = Date.now() - location.timestamp;
+    const reportNativeError = error => {
+      if (settled) return;
+      nativeError = true;
+      console.warn('Attendance location provider error:', error?.message || String(error));
+      // Keep the deadline and fresh-fix fallback active. A provider failure
+      // is not proof that the device's location services are disabled.
+    };
 
-    const coordinatesValid =
-      Number.isFinite(latitude) &&
-      Number.isFinite(longitude) &&
-      latitude >= -90 &&
-      latitude <= 90 &&
-      longitude >= -180 &&
-      longitude <= 180 &&
-      !(latitude === 0 && longitude === 0);
+    const checkRecentFix = async () => {
+      if (settled || cacheBusy || (AppState.currentState && AppState.currentState !== 'active')) return;
+      cacheBusy = true;
+      try {
+        const reading = await Location.getLastKnownPositionAsync({
+          maxAge: 10000,
+          requiredAccuracy: ATTENDANCE_MAX_ACCURACY,
+        });
+        // Never use a cached reading from before this attendance attempt.
+        if (reading && Number.isFinite(reading.timestamp) && reading.timestamp >= startedAt
+          && Date.now() - reading.timestamp <= 10000) inspect(reading);
+      } catch (error) {
+        if (!settled) console.warn('Attendance recent location unavailable:', error?.message || error);
+      } finally { cacheBusy = false; }
+    };
 
-    const accuracyValid =
-      Number.isFinite(accuracy) &&
-      accuracy >= 0 &&
-      accuracy <= MAX_ACCURACY_METERS;
+    deadlineTimer = setTimeout(() => {
+      const message = sawLowAccuracy
+        ? 'Location accuracy is insufficient. Enable Precise location and try again.'
+        : sawOldReading
+          ? 'A recent location could not be verified. Try again.'
+          : nativeError
+            ? 'Location provider unavailable. Check your phone location settings and try again.'
+            : sawReading
+              ? 'Unable to verify your location. Try again.'
+              : 'No location reading received. Check location accuracy settings and try again.';
+      finish(new Error(message));
+    }, ATTENDANCE_LOCATION_TIMEOUT);
 
-    const freshnessValid =
-      Number.isFinite(age) &&
-      age >= -5000 &&
-      age <= MAX_LOCATION_AGE_MS;
+    // One continuous foreground subscription allows accuracy to improve.
+    // Unlike racing a one-shot request against a timer, it can be removed.
+    Promise.resolve().then(() => Location.watchPositionAsync({
+      accuracy: Location.Accuracy.High,
+      timeInterval: 1000,
+      distanceInterval: 0,
+      mayShowUserSettingsDialog: true,
+    }, inspect, reportNativeError)).then(sub => {
+      // A valid reading or timeout can occur before registration resolves.
+      if (settled) removeSubscription(sub);
+      else subscription = sub;
+    }).catch(reportNativeError);
 
-    if (
-      coordinatesValid &&
-      accuracyValid &&
-      freshnessValid
-    ) {
-      return location;
-    }
+    // A newly measured OS fix can also be available through the native cache.
+    cacheTimer = setInterval(checkRecentFix, 5000);
+  });
+
+  // Recheck device state and age before submitting attendance.
+  await waitForAttendanceForeground();
+  await ensureAttendanceLocationReady();
+  const age = Date.now() - location.timestamp;
+  if (age < -5000 || age > ATTENDANCE_MAX_AGE) {
+    throw new Error('Location reading expired. Try again.');
   }
-
-  throw new Error(
-    'GPS accuracy is too low or the location is outdated. ' +
-    'Move near a window or an open area, then try again.'
-  );
+  return location;
 };
 
 
@@ -292,12 +359,14 @@ export default function HomeScreen({ navigation }) {
   // C11.2: Keep the attendance UI locked through GPS, selfie and upload.
   const c11ActionRef = useRef(false);
   const [c11ActionBusy, setC11ActionBusy] = useState(false);
+  const [attendanceProgress, setAttendanceProgress] = useState('');
   const c11RunAttendance = async task => {
     if (c11ActionRef.current) return;
     c11ActionRef.current = true;
     setC11ActionBusy(true);
+    setAttendanceProgress('Preparing attendance…');
     try { await task(); }
-    finally { c11ActionRef.current = false; setC11ActionBusy(false); }
+    finally { c11ActionRef.current = false; setC11ActionBusy(false); setAttendanceProgress(''); }
   };
 
   
@@ -679,6 +748,9 @@ let permissionObservedAt = null;
           return;
         }
 
+        // Attendance acquisition has priority over periodic foreground fixes.
+        // The existing background task remains active during this brief deferral.
+        if (c11ActionRef.current || AppState.currentState !== 'active') return;
         const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         const latitude = Number(loc?.coords?.latitude);
         const longitude = Number(loc?.coords?.longitude);
@@ -1016,10 +1088,7 @@ const handleClockIn = async () => {
       }
 
       // Verify GPS services and permission
-      const isGpsReady =
-        await checkLocationServicesEnabled();
-
-      if (!isGpsReady) return;
+      await ensureAttendanceLocationReady(true);
 
       // Capture required selfie
       const selfieUri = await captureSelfie();
@@ -1033,8 +1102,9 @@ const handleClockIn = async () => {
       }
 
       // C08: Request fresh, accurate GPS after selfie
-      const location =
-        await getReliableAttendanceLocation();
+      setAttendanceProgress('Verifying location…');
+      const location = await getReliableAttendanceLocation();
+      setAttendanceProgress('Submitting attendance…');
 
       // Submit clock-in to backend
       
@@ -1244,10 +1314,7 @@ const handleClockOut = async () => {
 
   // 7. C08: Verify GPS and submit clock-out
   try {
-    const isGpsReady =
-      await checkLocationServicesEnabled();
-
-    if (!isGpsReady) return;
+    await ensureAttendanceLocationReady(true);
 
     // Capture selfie
     const selfieUri = await captureSelfie();
@@ -1261,8 +1328,9 @@ const handleClockOut = async () => {
     }
 
     // C08: Obtain accurate and recent GPS
-    const location =
-      await getReliableAttendanceLocation();
+    setAttendanceProgress('Verifying location…');
+      const location = await getReliableAttendanceLocation();
+      setAttendanceProgress('Submitting attendance…');
 
     // 8. Submit clock-out
     
@@ -1381,11 +1449,11 @@ if (result.success || result.queued) DeviceEventEmitter.emit('univita:shift-chan
     return `${hour12}:${String(m).padStart(2, '0')} ${ampm}`;
   };
 
-  const formatMonthDisplay = (yyyyMm) => {
+  const formatMonthDisplay = (yyyyMm, month = 'long') => {
     if (!yyyyMm || !yyyyMm.includes('-')) return yyyyMm;
     const [y, m] = yyyyMm.split('-');
     const dateObj = new Date(parseInt(y, 10), parseInt(m, 10) - 1, 1);
-    return dateObj.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return dateObj.toLocaleDateString('en-US', { month, year: 'numeric' });
   };
 
   const monthlySummaries = useMemo(() => {
@@ -1652,7 +1720,7 @@ const canClockOutNow =
                 </TouchableOpacity>;
               })}
             </View>
-            {c11ActionBusy && <Text accessibilityLiveRegion="polite" style={{color:colors.textSecondary,fontSize:12,textAlign:'center'}}>Recording attendance…</Text>}
+            {c11ActionBusy && <Text accessibilityLiveRegion="polite" style={{color:colors.textSecondary,fontSize:12,textAlign:'center'}}>{attendanceProgress || 'Recording attendance…'}</Text>}
             {todaySchedule && !finalCanClockIn && !canClockOutNow && <View accessibilityRole="text" style={{paddingTop:8,paddingBottom:2,gap:2}}>
               <Text style={{fontSize:13,fontFamily:'Inter_18pt-Medium',color:colors.textPrimary}}>{isPendingCorrection?'Correction under review':isAppealPending?'Appeal under review':isLeavePending?'Leave request pending':isBlockedByLeave?'On approved leave':attendanceStatus.clockOutReason==='already-clocked-out'?'Attendance completed':attendanceStatus.clockOutReason==='too-early'?'Shift in progress':attendanceStatus.clockOutReason==='grace-expired'?'Clock-out window closed':'Attendance not available'}</Text>
               {attendanceStatus.clockOutReason==='too-early' && <Text style={{fontSize:12,color:colors.textSecondary,marginTop:4}}>Clock-out opens at {formatTo12H(attendanceStatus.earlyOpenStr)}.</Text>}
@@ -1696,12 +1764,23 @@ const canClockOutNow =
           )}
 
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle,{flexGrow:1,flexShrink:1}]}>Attendance Summary</Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Select attendance month, ${formatMonthDisplay(selectedMonth)}`} onPress={() => setShowMonthlyModal(true)}
-              style={[styles.monthCycleInput,{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:6,minHeight:48,paddingHorizontal:10,paddingVertical:8,flexShrink:1,maxWidth:'100%',borderRadius:10}]}>
-              <Calendar size={16} color={colors.primary} />
-              <Text style={{color:colors.textPrimary,fontSize:12,fontFamily:'Inter_18pt-Medium',flexShrink:1}}>{formatMonthDisplay(selectedMonth)}</Text>
-              <ChevronDown size={15} color={colors.textSecondary} />
+            <Text style={[styles.sectionTitle, { flexGrow: 1, flexShrink: 1 }]}>
+              Attendance Summary
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Select attendance month, ${formatMonthDisplay(selectedMonth)}`}
+              onPress={() => setShowMonthlyModal(true)}
+              style={styles.summaryMonthTouch}
+              activeOpacity={0.8}
+            >
+              <View style={styles.summaryMonthChip}>
+                <Calendar size={14} color={colors.primary} strokeWidth={1.8} />
+                <Text style={styles.summaryMonthLabel}>
+                  {formatMonthDisplay(selectedMonth, 'short')}
+                </Text>
+                <ChevronDown size={13} color={colors.textSecondary} strokeWidth={1.8} />
+              </View>
             </TouchableOpacity>
           </View>
           
@@ -1709,9 +1788,32 @@ const canClockOutNow =
             {[["Present",stats.present],["Absent",stats.absent],["Late",stats.late]].map(([label,value])=><View key={label} style={styles.statCard}><Text style={styles.statValue}>{value}</Text><Text style={styles.statLabel}>{label}</Text></View>)}
           </View>
 
-          <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Quick access</Text></View>
-          <View style={styles.modulesGrid}>
-            {[["My Requests","Requests"],["My Payroll","MyPayroll"],["Attendance History","AttendanceHistory"]].map(([label,route])=><TouchableOpacity key={route} accessibilityRole="button" style={styles.moduleCard} onPress={()=>navigation.navigate(route)} activeOpacity={0.8}><Text style={styles.moduleText}>{label}</Text><Text style={{color:colors.primary,fontSize:16}}>›</Text></TouchableOpacity>)}
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Quick access</Text>
+          </View>
+          <View style={styles.quickAccessList}>
+            {[
+              { label: 'My Requests', route: 'Requests', icon: FileText },
+              { label: 'My Payroll', route: 'MyPayroll', icon: TrendingUp },
+              { label: 'Attendance History', route: 'AttendanceHistory', icon: Clock },
+            ].map(({ label, route, icon: Icon }) => (
+              <TouchableOpacity
+                key={route}
+                accessibilityRole="button"
+                accessibilityLabel={label}
+                style={styles.quickAccessRow}
+                onPress={() => navigation.navigate(route)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.quickAccessLeading}>
+                  <View style={styles.quickAccessIcon}>
+                    <Icon size={17} color={colors.primary} strokeWidth={1.8} />
+                  </View>
+                  <Text style={styles.quickAccessLabel}>{label}</Text>
+                </View>
+                <ChevronRight size={16} color={colors.textSecondary} strokeWidth={1.8} />
+              </TouchableOpacity>
+            ))}
           </View>
         </ScrollView>
 
@@ -1884,18 +1986,20 @@ const getDynamicStyles = (colors, isLight, layout) => StyleSheet.create(responsi
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 },
   sectionTitle: { fontFamily: 'Inter_18pt-Bold', fontSize: 18, color: isLight ? '#0F172A' : colors.textPrimary, flexShrink: 1 },
   eyeIconBtn: { padding: 4, backgroundColor: isLight ? '#F1F5F9' : colors.iconBg, borderRadius: 8, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border },
-  monthCycleInput: { fontFamily: 'Inter_18pt-Bold', fontSize: 13, color: isLight ? '#0F172A' : colors.textPrimary, backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderWidth: 1, borderColor: isLight ? '#CBD5E1' : colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, minWidth: 120, textAlign: 'center' },
+  summaryMonthTouch: { minHeight: 44, justifyContent: 'center', alignItems: 'flex-end', flexShrink: 0, maxWidth: '100%' },
+  summaryMonthChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 32, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  summaryMonthLabel: { fontFamily: 'Inter_18pt-Medium', fontSize: 12, color: colors.textPrimary, flexShrink: 1 },
   statsScroll: { flexDirection: 'row', marginBottom: 32 },
   statCard: { backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 24, paddingVertical: 20, paddingHorizontal: 16, width: 110, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border, alignItems: 'center' },
   statIconWrapper: { width: 48, height: 48, borderRadius: 24, justifyContent: 'center', alignItems: 'center', marginBottom: 12 },
   statValue: { fontFamily: 'Inter_18pt-Bold', fontSize: 24, color: isLight ? '#0F172A' : colors.textPrimary, marginBottom: 4 },
   statLabel: { fontFamily: 'Inter_18pt-Medium', fontSize: 10, color: isLight ? '#64748B' : colors.textSecondary, letterSpacing: 1 },
   
-  modulesGrid: { flexDirection: 'row', gap: 14, marginBottom: 14 },
-  moduleCard: { flex: 1, backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 24, padding: 20, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border, height: 130, justifyContent: 'space-between' },
-  moduleTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  moduleIconWrapper: { width: 44, height: 44, borderRadius: 22, backgroundColor: isLight ? '#F8FAFC' : colors.iconBg, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border },
-  moduleText: { fontFamily: 'Inter_18pt-Bold', fontSize: 14, color: isLight ? '#0F172A' : colors.textPrimary, lineHeight: 20 },
+  quickAccessList: { gap: 8, marginBottom: 14 },
+  quickAccessRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 52, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  quickAccessLeading: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0, gap: 10 },
+  quickAccessIcon: { width: 32, height: 32, borderRadius: 8, backgroundColor: colors.selection, justifyContent: 'center', alignItems: 'center', flexShrink: 0 },
+  quickAccessLabel: { fontFamily: 'Inter_18pt-Medium', fontSize: 14, color: colors.textPrimary, lineHeight: 20, flexShrink: 1 },
   
   attendanceHistoryCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: isLight ? '#FFFFFF' : colors.surface, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: isLight ? '#E2E8F0' : colors.border, marginBottom: 24 },
   attendanceHistoryLeft: { flexDirection: 'row', alignItems: 'center', gap: 14 },

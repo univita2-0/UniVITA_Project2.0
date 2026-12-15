@@ -737,7 +737,7 @@ export const loginUser = async (email, password) => {
     const response = await apiFetch(`${API_URL}/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, isMobile: true })
+      body: JSON.stringify({ email, password, isMobile: true, earlyDeviceCheck: true })
     }, 0); // 0 retries for login to prevent account lockout loops
     return await handleResponse(response);
   } catch (error) {

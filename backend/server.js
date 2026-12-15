@@ -2469,6 +2469,61 @@ app.post('/api/login', loginLimiter, async (req, res) => {
       });
     }
 
+    // Check device registration before OTP verification.
+if (isMobile === true && req.body.earlyDeviceCheck === true) {
+  const key = req.get('X-UniVITA-Device');
+  const hash = uvDeviceHash(key);
+
+  if (!hash) {
+    return res.status(403).json({
+      success: false,
+      code: 'MOBILE_DEVICE_REQUIRED',
+      message: 'Update UniVITA and log in again.'
+    });
+  }
+
+  if (user.mobile_device_hash || user.mobile_binding_id) {
+    if (!user.mobile_device_hash || !user.mobile_binding_id) {
+      return res.status(409).json({
+        success: false,
+        message: 'Device registration requires administrator assistance.'
+      });
+    }
+
+    if (user.mobile_device_hash !== hash) {
+      try {
+        const offer = await uvResetOffer(
+          user, key, user.mobile_binding_id, false
+        );
+
+        if (!offer.resetToken && !offer.resetPending) {
+          return res.status(409).json({
+            success: false,
+            message: 'Account changed. Log in again.'
+          });
+        }
+
+        return res.status(403).json({
+          success: false,
+          code: 'MOBILE_DEVICE_BOUND',
+          message: 'Account linked to another device.',
+          ...offer
+        });
+
+      } catch (error) {
+        console.error(
+          'Device reset lookup failed:',
+          error.message
+        );
+
+        return res.status(503).json({
+          success: false,
+          message: 'Device verification unavailable. Try again.'
+        });
+      }
+    }
+  }
+}
     
 const tempToken = jwt.sign(
   {
@@ -13454,11 +13509,13 @@ const uvResetCurrent = (r, u) =>
   r.password_version === uvResetVersion(u.password);
 
 
-// Called only after successful password
-// and OTP verification on a mismatched device.
-
-async function uvResetOffer(user, key, binding) {
-
+// Recovery offer after credential verification.
+async function uvResetOffer(
+  user,
+  key,
+  binding,
+  otpVerified = true
+) {
   const hash = uvDeviceHash(key);
 
   if (!hash || !binding) return {};
@@ -13510,9 +13567,7 @@ async function uvResetOffer(user, key, binding) {
   ) {
     return {
       resetPending: true,
-      message:
-        'A device reset request is awaiting Administrator review. ' +
-        'Check your registered email or sign in again to check the status.'
+      message: 'Awaiting administrator review.'
     };
   }
 
@@ -13526,6 +13581,9 @@ async function uvResetOffer(user, key, binding) {
       {
         id: user.id,
         purpose: 'mobile-device-reset',
+        auth_method: otpVerified
+          ? 'password_otp'
+          : 'password',
         email: account.email,
         device: hash,
         binding,
@@ -13536,7 +13594,7 @@ async function uvResetOffer(user, key, binding) {
       { expiresIn: '10m' }
     ),
 
-    ...(rejected
+    ...(otpVerified && rejected
       ? {
           previousDecision:
             'Rejected. ' + (rejected.remarks || '')
@@ -13583,7 +13641,7 @@ app.post(
       return res.status(403).json({
         success: false,
         message:
-          'Complete login and OTP verification on this device.'
+          'Log in again on this device.'
       });
     }
 
@@ -13681,6 +13739,24 @@ app.post(
         });
       }
 
+      // Limit reset requests per account.
+const [[recent]] = await conn.query(
+  `SELECT COUNT(*) AS total
+   FROM mobile_device_reset_requests
+   WHERE user_id = ?
+     AND submitted_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY`,
+  [u.id]
+);
+
+if (Number(recent.total) >= 3) {
+  await conn.rollback();
+
+  return res.status(429).json({
+    success: false,
+    message: 'Request limit reached. Contact the administrator.'
+  });
+}
+
       const [insert] = await conn.query(
         `INSERT INTO mobile_device_reset_requests (
           user_id,
@@ -13720,19 +13796,20 @@ app.post(
         u.id,
         null,
         {
-          request_id: insert.insertId,
-          reason
-        }
+  request_id: insert.insertId,
+  reason,
+  auth_method: claims.auth_method === 'password'
+    ? 'password'
+    : 'password_otp'
+}
       );
 
       await conn.commit();
 
-      res.status(201).json({
-        success: true,
-        message:
-          'Request submitted. The Administrator will review it. ' +
-          'Check your registered email for the decision.'
-      });
+     res.status(201).json({
+  success: true,
+  message: 'Request submitted.'
+});
 
     } catch (e) {
       if (conn) {
