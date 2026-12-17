@@ -296,17 +296,6 @@ const JobPostings = () => {
     finally {if(request===detailRequest.current)setLoadingInterview(false);}
   };
   const openApplicantDetails = applicant => {setSelectedApplicant(applicant);setProfileTab(appView==='interviews'?'interview':appView==='onboarding'?'onboarding':'profile');setShowApplicantDetailsModal(true);loadApplicantInterview(applicant.id);};
-  const refreshApplicant = async applicantId => {
-    const jobId=selectedApplicant?.job_id;
-    const res=await axios.get(`${API_BASE}/jobs/${jobId}/applicants`,getAuthHeaders());
-    if(!Array.isArray(res.data))throw new Error('Invalid applicant response');
-    const updated=res.data.map(a=>({...a,job_id:a.job_id??jobId,job_title:selectedApplicant.job_title}));
-    setApplicants(prev=>[...prev.filter(a=>String(a.job_id)!==String(jobId)),...updated]);
-    const latest=updated.find(a=>Number(a.id)===Number(applicantId));
-    if(latest)setSelectedApplicant(latest);
-    await fetchJobs();return latest;
-  };
-
   const updateApplicantStatus = async (applicantId, newStatus, reason = '') => {
     if (!can('applicants:update') || saving || pendingRef.current) return;
     const current = selectedApplicant?.id === applicantId ? selectedApplicant : applicants.find(a => Number(a.id) === Number(applicantId));
@@ -325,14 +314,16 @@ const JobPostings = () => {
     setSaving(true);
     try {
       const response = await axios.put(`${API_BASE}/applicants/${applicantId}`,
-        { status: newStatus, decision_reason: reason.trim() || null }, getAuthHeaders());
+        { status: newStatus, decision_reason: reason.trim() || null }, {...getAuthHeaders(), timeout: 15000});
+      if (response.data?.success !== true) throw new Error("Invalid decision response");
       // A successful status write must not be reported as failed if the subsequent refresh fails.
-      setSelectedApplicant(prev=>prev&&Number(prev.id)===Number(applicantId)?{...prev,status:newStatus}:prev);
-      setApplicants(prev=>prev.map(a=>Number(a.id)===Number(applicantId)?{...a,status:newStatus}:a));
-      try {await refreshApplicant(applicantId);} catch(refreshError) {toast.warning('Decision saved. Refresh to load updated details.');}
+      setSelectedApplicant(prev=>prev&&Number(prev.id)===Number(applicantId)?{...prev,status:newStatus,decision_reason:reason.trim()||null}:prev);
+      setApplicants(prev=>prev.map(a=>Number(a.id)===Number(applicantId)?{...a,status:newStatus,decision_reason:reason.trim()||null}:a));
       setShowCandidateDecision(false);
       setCandidateDecisionReason('');
-      if (['hired', 'rejected'].includes(newStatus) && response.data?.emailSent === false) {
+      if (response.data?.notificationQueued) {
+        toast.success(`Candidate status updated to ${newStatus}. Notification will be attempted separately.`);
+      } else if (['hired', 'rejected'].includes(newStatus) && response.data?.emailSent === false) {
         toast.warning('Candidate status saved, but notification email was not sent. Contact the applicant.');
       } else if (['hired', 'rejected'].includes(newStatus) && response.data?.emailSent === true) {
         toast.success(`Candidate status updated to ${newStatus}. Email accepted by provider.`);
@@ -340,7 +331,25 @@ const JobPostings = () => {
         toast.success(`Candidate status updated to ${newStatus}.`);
       }
     } catch (err) {
-      toast.error(getRecruitmentError(err, 'Failed to update candidate status.'));
+      if (!err.response) {
+        toast.warning('Unable to confirm the decision. Checking saved status…');
+        try {
+          const res = await axios.get(`${API_BASE}/jobs/${current.job_id}/applicants`, {...getAuthHeaders(), timeout: 8000});
+          const latest = res.data.find(a => Number(a.id) === Number(applicantId));
+          if (latest) {
+            const updated = {...current, ...latest};
+            setApplicants(prev => prev.map(a => Number(a.id) === Number(applicantId) ? updated : a));
+            setSelectedApplicant(prev => Number(prev?.id) === Number(applicantId) ? updated : prev);
+            if (latest.status === newStatus) {
+              setShowCandidateDecision(false);
+              setCandidateDecisionReason('');
+              toast.success('Candidate status saved. Email status is unconfirmed.');
+              return;
+            }
+          }
+        } catch (checkError) { console.error(checkError); }
+        toast.warning('Decision could not be confirmed. Refresh before retrying.');
+      } else toast.error(getRecruitmentError(err, 'Failed to update candidate status.'));
     } finally {
       setSaving(false);
     }

@@ -16106,6 +16106,7 @@ app.put(
       hired: []
     };
 
+    // Validate applicant ID.
     if (!Number.isSafeInteger(applicantId) || applicantId <= 0) {
       return res.status(400).json({
         success: false,
@@ -16113,6 +16114,7 @@ app.put(
       });
     }
 
+    // Validate candidate status.
     if (!['reviewed', 'shortlisted', 'rejected', 'hired'].includes(status)) {
       return res.status(400).json({
         success: false,
@@ -16120,6 +16122,7 @@ app.put(
       });
     }
 
+    // Validate decision reason.
     if (
       reason.length > 500 ||
       (status === 'rejected' && reason.length < 5)
@@ -16137,6 +16140,7 @@ app.put(
       connection = await db.promise().getConnection();
       await connection.beginTransaction();
 
+      // Retrieve and lock the applicant record.
       const [rows] = await connection.query(
         `SELECT id, status, full_name, email, job_id
          FROM job_applicants
@@ -16147,14 +16151,17 @@ app.put(
 
       if (!rows.length) {
         await connection.rollback();
+
         return res.status(404).json({
           success: false,
           message: 'Applicant not found.'
         });
       }
 
-      const currentStatus = rows[0].status;
+      const decisionRecord = rows[0];
+      const currentStatus = decisionRecord.status;
 
+      // Validate allowed status transitions.
       if (!transitions[currentStatus]?.includes(status)) {
         await connection.rollback();
 
@@ -16164,6 +16171,7 @@ app.put(
         });
       }
 
+      // Require a completed and passed interview before hiring.
       if (status === 'hired') {
         const [interviews] = await connection.query(
           `SELECT id
@@ -16185,6 +16193,7 @@ app.put(
         }
       }
 
+      // Save the applicant decision.
       await connection.query(
         `UPDATE job_applicants
          SET status = ?,
@@ -16195,149 +16204,201 @@ app.put(
         [status, reason || null, req.user.id, applicantId]
       );
 
+      // Commit the database transaction.
       await connection.commit();
       committed = true;
 
+      // Release the database connection immediately.
+      connection.release();
+      connection = null;
 
-// The hiring decision has been committed.
-// Sending email is a separate operation.
+      // Determine whether a notification email is required.
+      const requiresNotification =
+        status === 'hired' || status === 'rejected';
 
-const decisionRecord = rows[0];
-let decisionEmail = { emailSent: false };
-try {
-
-if (status === 'hired' || status === 'rejected') {
-  const [jobRows] = await db.promise().query(
-    `SELECT title
-     FROM job_postings
-     WHERE id = ?
-     LIMIT 1`,
-    [decisionRecord.job_id]
-  ).catch(error => {
-    console.error(
-      'Unable to retrieve job title for decision notification:',
-      error
-    );
-
-    return [[]];
-  });
-
-  const jobTitle =
-    jobRows[0]?.title || 'your applied position';
-
-  const hired = status === 'hired';
-
-  decisionEmail = await sendUniVitaAccountEmail({
-    to: decisionRecord.email,
-
-    subject: hired
-      ? 'Application Update - Hired - HCT Academy'
-      : 'Application Update - HCT Academy',
-
-    text: hired
-      ? [
-          `Dear ${decisionRecord.full_name},`,
-          '',
-          `Congratulations! Your application for ${jobTitle} at HCT Academy has been marked Hired.`,
-          '',
-          'The System Administrator will provision your UniVITA account separately.',
-          '',
-          'Once provisioned, you will receive another email containing your temporary password and sign-in instructions.',
-          '',
-          'The temporary password can be used for seven days after provisioning.',
-          'After that, you will be required to create a personal password.',
-          '',
-          'Please wait for your account email before attempting to sign in.',
-          '',
-          'Best regards,',
-          'Human Resources Department',
-          'HCT Academy'
-        ].join('\n')
-      : [
-          `Dear ${decisionRecord.full_name},`,
-          '',
-          `Thank you for applying for ${jobTitle} at HCT Academy.`,
-          '',
-          'After careful consideration, we regret to inform you that your application was not selected.',
-          '',
-          'We appreciate your interest and wish you success in your future endeavors.',
-          '',
-          'Best regards,',
-          'Human Resources Department',
-          'HCT Academy'
-        ].join('\n')
-  });
-}
-} catch (emailError) {
-  console.error(
-    'Applicant status saved, but notification failed:',
-    emailError
-  );
-}
-
-
-      logAction(
-        req.user.id,
-        'UPDATE_APPLICANT_STATUS',
-        'job_applicant',
+      // Return success immediately.
+      // Do not wait for audit logging or email processing.
+      res.status(200).json({
+        success: true,
+        status,
         applicantId,
-        req,
-        { status: currentStatus },
-        { status, decision_reason: reason || null }
-      );
+        emailSent: null,
+        notificationQueued: requiresNotification,
+        message: 'Applicant status updated successfully.'
+      });
 
-      
-return res.json({
-  success: true,
+      // Process audit logging separately.
+      setImmediate(async () => {
+        try {
+          await logAction(
+            req.user.id,
+            'UPDATE_APPLICANT_STATUS',
+            'job_applicant',
+            applicantId,
+            req,
+            { status: currentStatus },
+            {
+              status,
+              decision_reason: reason || null
+            }
+          );
+        } catch (auditError) {
+          console.error(
+            'Applicant status saved, but audit logging failed:',
+            auditError
+          );
+        }
+      });
 
-  emailSent:
-    status === 'hired' || status === 'rejected'
-      ? decisionEmail.emailSent
-      : null,
+      // Process notification email in the background.
+      // This operation no longer blocks the API response.
+      if (requiresNotification) {
+        setImmediate(async () => {
+          try {
+            const [jobRows] = await db.promise().query(
+              `SELECT title
+               FROM job_postings
+               WHERE id = ?
+               LIMIT 1`,
+              [decisionRecord.job_id]
+            ).catch(error => {
+              console.error(
+                'Unable to retrieve job title for decision notification:',
+                error
+              );
 
-  message:
-    (status === 'hired' || status === 'rejected') &&
-    !decisionEmail.emailSent
-      ? 'Applicant status saved, but notification email was not sent.'
-      : 'Applicant status updated successfully.'
-});
+              return [[]];
+            });
 
-    
-} catch (err) {
-  // A committed hiring decision must not be rolled back.
-  if (connection && !committed) {
-    try {
-      await connection.rollback();
-    } catch (rollbackError) {
+            const jobTitle =
+              jobRows[0]?.title || 'your applied position';
+
+            const hired = status === 'hired';
+
+            const decisionEmail = await sendUniVitaAccountEmail({
+              to: decisionRecord.email,
+
+              subject: hired
+                ? 'Application Update - Hired - HCT Academy'
+                : 'Application Update - HCT Academy',
+
+              text: hired
+                ? [
+                    `Dear ${decisionRecord.full_name},`,
+                    '',
+                    `Congratulations! Your application for ${jobTitle} at HCT Academy has been marked Hired.`,
+                    '',
+                    'The System Administrator will provision your UniVITA account separately.',
+                    '',
+                    'Once provisioned, you will receive another email containing your temporary password and sign-in instructions.',
+                    '',
+                    'The temporary password can be used for seven days after provisioning.',
+                    'After that, you will be required to create a personal password.',
+                    '',
+                    'Please wait for your account email before attempting to sign in.',
+                    '',
+                    'Best regards,',
+                    'Human Resources Department',
+                    'HCT Academy'
+                  ].join('\n')
+                : [
+                    `Dear ${decisionRecord.full_name},`,
+                    '',
+                    `Thank you for applying for ${jobTitle} at HCT Academy.`,
+                    '',
+                    'After careful consideration, we regret to inform you that your application was not selected.',
+                    '',
+                    'We appreciate your interest and wish you success in your future endeavors.',
+                    '',
+                    'Best regards,',
+                    'Human Resources Department',
+                    'HCT Academy'
+                  ].join('\n')
+            });
+
+            if (decisionEmail?.emailSent) {
+              console.info(
+                '[RECRUITMENT EMAIL] Notification accepted by email provider.',
+                {
+                  applicantId,
+                  status
+                }
+              );
+            } else {
+              console.warn(
+                '[RECRUITMENT EMAIL] Notification was not sent.',
+                {
+                  applicantId,
+                  status
+                }
+              );
+            }
+
+          } catch (emailError) {
+            console.error(
+              '[RECRUITMENT EMAIL] Applicant status saved, but notification failed:',
+              {
+                applicantId,
+                status,
+                error: emailError.message
+              }
+            );
+          }
+        });
+      }
+
+      return;
+
+    } catch (err) {
+      // Roll back only if the transaction has not been committed.
+      if (connection && !committed) {
+        try {
+          await connection.rollback();
+        } catch (rollbackError) {
+          console.error(
+            'Applicant rollback error:',
+            rollbackError
+          );
+        }
+      }
+
       console.error(
-        'Applicant rollback error:',
-        rollbackError
+        'Applicant status update error:',
+        err
       );
+
+      // Prevent duplicate API responses.
+      if (res.headersSent) {
+        return;
+      }
+
+      // A committed decision must not be reported as failed.
+      if (committed) {
+        return res.status(200).json({
+          success: true,
+          status,
+          applicantId,
+          emailSent: null,
+          notificationQueued: false,
+          message:
+            'Applicant status was saved, but a follow-up operation failed.'
+        });
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to update applicant status.'
+      });
+
+    } finally {
+      // Release any remaining database connection.
+      if (connection) {
+        connection.release();
+        connection = null;
+      }
     }
   }
-
-  console.error('Applicant status update error:', err);
-
-  if (committed) {
-    return res.status(200).json({
-      success: true,
-      emailSent: false,
-      message:
-        'Applicant status was saved, but a follow-up operation failed.'
-    });
-  }
-
-  return res.status(500).json({
-    success: false,
-    message: 'Unable to update applicant status.'
-  });
-} finally {
-  if (connection) connection.release();
-}
-
-  }
 );
-
 
 
 
