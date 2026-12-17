@@ -128,23 +128,88 @@ const acknowledgeEmergencyAlert = async (id, token) => {
   if (!response.data?.success) throw new Error('Emergency alert acknowledgment was not saved.');
 };
 
-const c155DescribeAttendanceEvent = notification => {
-  const event = String(notification?.event_type || '').toUpperCase();
-  const target = String(notification?.target_type || '').toLowerCase();
-  const category = target === 'appeal' || event.startsWith('APPEAL_') ? 'Appeal' : 'Correction';
-  if (event === 'CORRECTION_PENDING' || event === 'APPEAL_PENDING') {
-    return { title: `${category} submitted`, status: 'pending' };
+// Classify by the event, not by the name of the inbox that stores it.
+// The missing-attendance events use target_type "schedule", but belong to Attendance.
+const describeNotification = notification => {
+  const event = String(notification?.event_type || '').trim().toUpperCase();
+  const target = String(notification?.target_type || '').trim().toLowerCase();
+  const calendarEvents = {
+    EVENT_CREATED: 'New Event',
+    EVENT_ADDED: 'New Event',
+    EVENT_UPDATED: 'Event Updated',
+    EVENT_CHANGED: 'Event Updated',
+    EVENT_DELETED: 'Event Cancelled',
+    EVENT_REMOVED: 'Event Cancelled',
+    EVENT_CANCELLED: 'Event Cancelled',
+    CALENDAR_EVENT_CREATED: 'New Event',
+    CALENDAR_EVENT_ADDED: 'New Event',
+    CALENDAR_EVENT_UPDATED: 'Event Updated',
+    CALENDAR_EVENT_CHANGED: 'Event Updated',
+    CALENDAR_EVENT_DELETED: 'Event Cancelled',
+    CALENDAR_EVENT_REMOVED: 'Event Cancelled',
+    CALENDAR_EVENT_CANCELLED: 'Event Cancelled',
+    CALENDAR_REMINDER_TOMORROW: 'Event Tomorrow',
+    CALENDAR_REMINDER_TODAY: 'Event Today'
+  };
+  if (calendarEvents[event] || target === 'event') {
+    return {
+      type: 'Calendar',
+      category: 'Calendar',
+      title: calendarEvents[event] || notification?.title || 'Calendar Update',
+      status: 'info'
+    };
   }
-  if (event === 'CORRECTION_DECISION' || event === 'APPEAL_DECISION') {
+  const attendanceEvents = {
+    MISSING_CLOCK_IN: 'Missing Clock-In',
+    CLOCK_IN_MISSING: 'Missing Clock-In',
+    MISSING_CLOCK_OUT: 'Missing Clock-Out',
+    CLOCK_OUT_MISSING: 'Missing Clock-Out',
+    MISSED_SCHEDULE: 'Missed Schedule',
+    CLOCK_IN_REMINDER: 'Clock-In Reminder',
+    CLOCK_OUT_REMINDER: 'Clock-Out Reminder'
+  };
+  if (attendanceEvents[event]) {
+    return { type: 'Attendance', category: 'Attendance', title: attendanceEvents[event], status: 'attention' };
+  }
+  const requestKinds = [
+    { prefix: 'LEAVE', target: 'leave', type: 'Leave', label: 'Leave request' },
+    { prefix: 'OVERTIME', target: 'overtime', type: 'Overtime', label: 'Overtime request' },
+    { prefix: 'CORRECTION', target: 'correction', type: 'Correction', label: 'Attendance correction' },
+    { prefix: 'APPEAL', target: 'appeal', type: 'Appeal', label: 'Attendance appeal' }
+  ];
+  const request = requestKinds.find(k => event.startsWith(k.prefix + '_')) ||
+    requestKinds.find(k => k.target === target);
+  if (request) {
+    const explicit = String(notification?.status || '').toLowerCase();
     const message = String(notification?.message || '').toLowerCase();
-    const decision = /\breject(?:ed|ion)?\b|\bdeclined\b/.test(message) ? 'rejected'
-      : /\bapprov(?:ed|al)?\b/.test(message) ? 'approved' : 'info';
-    return { title: decision === 'info' ? `${category} reviewed` : `${category} ${decision}`, status: decision };
+    const decision = explicit === 'approved' || explicit === 'rejected' ? explicit
+      : event.endsWith('_REJECTED') ? 'rejected'
+      : event.endsWith('_APPROVED') ? 'approved'
+      : event.endsWith('_DECISION')
+        ? (/\breject(?:ed|ion)?\b|\bdeclined\b/.test(message) ? 'rejected'
+          : /\bapprov(?:ed|al)?\b/.test(message) ? 'approved' : 'info')
+        : event.endsWith('_PENDING') ? 'pending' : 'info';
+    const suffix = decision === 'pending' ? 'submitted'
+      : decision === 'info' ? 'reviewed' : decision;
+    return {
+      type: request.type, category: 'Requests',
+      title: `${request.label} ${suffix}`, status: decision
+    };
   }
-  if (event.includes('MISSING_CLOCK_OUT') || event.includes('CLOCK_OUT_MISSING')) {
-    return { title: 'Missing Clock-Out', status: 'attention' };
+  const scheduleTitles = {
+    SCHEDULE_ADDED: 'New Schedule',
+    SCHEDULE_CREATED: 'New Schedule',
+    SCHEDULE_ASSIGNED: 'New Schedule',
+    SCHEDULE_UPDATED: 'Schedule Updated',
+    SCHEDULE_CHANGED: 'Schedule Updated',
+    SCHEDULE_REMOVED: 'Schedule Removed',
+    SCHEDULE_DELETED: 'Schedule Removed',
+    SCHEDULE_CANCELLED: 'Schedule Removed'
+  };
+  if (scheduleTitles[event]) {
+    return { type: 'Schedule', category: 'Schedule', title: scheduleTitles[event], status: 'info' };
   }
-  return { title: notification?.title || 'Attendance update', status: 'info' };
+  return { type: 'Attendance', category: 'Attendance', title: notification?.title || 'Attendance update', status: 'info' };
 };
 
 export default function NotificationsScreen({ navigation }) {
@@ -160,14 +225,10 @@ export default function NotificationsScreen({ navigation }) {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const categoryOptions = ['All', 'Requests', 'Attendance', 'Schedule', 'Announcements']
+  const categoryOptions = ['All', 'Requests', 'Attendance', 'Schedule', 'Calendar', 'Announcements']
     .map(value => ({ value, label: value === 'All' ? 'All notifications' : value }));
   const filteredNotifications = notifications.filter(item => (!unreadOnly || item.unread) && (
-    categoryFilter === 'All' ||
-    (categoryFilter === 'Announcements' && item.emergency) ||
-    (categoryFilter === 'Attendance' && item.type === 'Attendance') ||
-    (categoryFilter === 'Schedule' && item.type === 'Schedule') ||
-    (categoryFilter === 'Requests' && ['Leave','Overtime','Correction','Appeal'].includes(item.type))));
+    categoryFilter === 'All' || item.category === categoryFilter));
   const [c14Error, setC14Error] = useState('');
   const [requestLoadError,setRequestLoadError]=useState('');
   const [c15ReadError, setC15ReadError] = useState('');
@@ -199,26 +260,25 @@ export default function NotificationsScreen({ navigation }) {
           const config = { headers: { Authorization: `Bearer ${token}` } };
 
           // Fetch all request modules in parallel
-          const [leavesRes, overtimeRes, correctionsRes, appealsRes, schedulesRes] = await Promise.allSettled([
+          const [leavesRes, overtimeRes, correctionsRes, appealsRes] = await Promise.allSettled([
             axios.get(`${API_URL}/leave-requests/history/${employeeId}`, config),
             axios.get(`${API_URL}/overtime-requests`, config),
             axios.get(`${API_URL}/attendance/corrections/user/${employeeId}`, config),
-            axios.get(`${API_URL}/attendance-appeals/user/${employeeId}`, config),
-            axios.get(`${API_URL}/schedule-requests/my`, config)
+            axios.get(`${API_URL}/attendance-appeals/user/${employeeId}`, config)
           ]);
 
           let aggregated = [];
-          if (active) setRequestLoadError([leavesRes,overtimeRes,correctionsRes,appealsRes,schedulesRes].some(r=>r.status!=='fulfilled'||!Array.isArray(r.value?.data))?'Some request updates could not be retrieved. Refresh to retry.':'');
+          if (active) setRequestLoadError([leavesRes,overtimeRes,correctionsRes,appealsRes].some(r=>r.status!=='fulfilled'||!Array.isArray(r.value?.data))?'Some request updates could not be retrieved. Refresh to retry.':'');
 
-          const processItems = (res, type, titleField, dateField) => {
+          const processItems = (res, type, dateField) => {
             if (res.status === 'fulfilled' && Array.isArray(res.value.data)) {
               res.value.data.forEach(item => {
                 const status = String(item.status || '').toLowerCase();
                 if (status === 'approved' || status === 'rejected') {
                   aggregated.push({
                     id: `${type}_${item.id}`, targetId: item.id,
-                    type: type,
-                    title: `${type} Request: ${item[titleField] || ''}`,
+                    type, category: 'Requests',
+                    title: `${type === 'Correction' ? 'Attendance correction' : type === 'Appeal' ? 'Attendance appeal' : type + ' request'} ${status}`,
                     status: status,
                     date: item.reviewed_at || item[dateField] || item.updated_at || item.created_at,
                     remarks: item.admin_remarks || (status === 'approved' ? 'Your request has been approved.' : 'Your request was not approved.')
@@ -228,11 +288,10 @@ export default function NotificationsScreen({ navigation }) {
             }
           };
 
-          processItems(leavesRes, 'Leave', 'type', 'request_date');
-          processItems(overtimeRes, 'Overtime', 'date', 'created_at');
-          processItems(correctionsRes, 'Correction', 'attendance_date', 'attendance_date');
-          processItems(appealsRes, 'Appeal', 'date', 'submitted_at');
-          processItems(schedulesRes, 'Schedule', 'request_type', 'created_at');
+          processItems(leavesRes, 'Leave', 'request_date');
+          processItems(overtimeRes, 'Overtime', 'created_at');
+          processItems(correctionsRes, 'Correction', 'attendance_date');
+          processItems(appealsRes, 'Appeal', 'submitted_at');
 
           // C14: server-side durable inbox; do not show duplicate legacy
           // correction/appeal decision entries when C14 has those decisions.
@@ -240,22 +299,27 @@ export default function NotificationsScreen({ navigation }) {
             const inbox = await fetchC14AttendanceNotifications();
             if (!inbox?.success) throw new Error(inbox?.message || 'Attendance inbox unavailable.');
             if (inbox.success) {
-              const c14 = (inbox.data || []).map(n => ({
-                id: `c14_${n.id}`, notificationId: n.id, type: 'Attendance',
-                targetType: n.target_type, targetId: n.target_id, eventType: n.event_type,
-                title: c155DescribeAttendanceEvent(n).title,
-                remarks: n.message, date: n.created_at,
-                status: c155DescribeAttendanceEvent(n).status,
-                unread: !n.read_at && !pendingReadIds.has(Number(n.id))
-              }));
-              const decided = new Set((inbox.data || []).filter(n => n.event_type?.endsWith('_DECISION'))
-                .map(n => `${n.target_type === 'correction' ? 'Correction' : 'Appeal'}_${n.target_id}`));
+              const c14 = (inbox.data || []).map(n => {
+                const description = describeNotification(n);
+                return {
+                  id: `c14_${n.id}`, notificationId: n.id,
+                  ...description,
+                  targetType: n.target_type, targetId: n.target_id, eventType: n.event_type,
+                  remarks: n.message, date: n.created_at,
+                  unread: !n.read_at && !pendingReadIds.has(Number(n.id))
+                };
+              });
+              // Prefer the durable notification (with read state) over a duplicate
+              // request-history entry. Attendance and Schedule IDs are independent.
+              const decided = new Set(c14.filter(n =>
+                n.category === 'Requests' && (n.status === 'approved' || n.status === 'rejected')
+              ).map(n => `${n.type}_${n.targetId}`));
               aggregated = aggregated.filter(item => !decided.has(item.id));
               aggregated.push(...c14);
             }
             if (active) setC14Error('');
           } catch (err) {
-            if (active) setC14Error('Attendance alerts are temporarily unavailable. Other request updates remain visible.');
+            if (active) setC14Error('Some notifications are temporarily unavailable. Other request updates remain visible.');
           }
           // Emergency alert history remains visible after acknowledgment or expiry.
           // Unlike the active-only endpoint, the history endpoint reads durable receipts.
@@ -265,7 +329,7 @@ export default function NotificationsScreen({ navigation }) {
             aggregated.push(...emergency.map(alert => ({
               id: `emergency_${alert.id}`,
               notificationId: alert.id,
-              type: 'Emergency',
+              type: 'Announcement', category: 'Announcements',
               title: alert.title || 'Announcement',
               remarks: alert.message || '',
               date: alert.sent_at,
@@ -275,7 +339,7 @@ export default function NotificationsScreen({ navigation }) {
               emergency: true
             })));
           } catch (err) {
-            if (active) setEmergencyError('Emergency alert history is temporarily unavailable.');
+            if (active) setEmergencyError('Announcement history is temporarily unavailable.');
           }
           // Sort descending by action date
           aggregated.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
@@ -294,7 +358,15 @@ export default function NotificationsScreen({ navigation }) {
       const stateListener = AppState.addEventListener('change', next => {
         if (next === 'active') fetchNotifications();
       });
-      return () => { active = false; clearInterval(timer); stateListener.remove(); };
+      const notificationListener = DeviceEventEmitter.addListener(
+        'c15:attendance-notifications-changed', fetchNotifications
+      );
+      return () => {
+        active = false;
+        clearInterval(timer);
+        stateListener.remove();
+        notificationListener.remove();
+      };
     }, [refreshVersion])
   );
 
@@ -310,7 +382,7 @@ export default function NotificationsScreen({ navigation }) {
         setNotifications(old => old.map(n => n.id === item.id ? { ...n, unread: false } : n));
         setEmergencyError('');
       } catch (error) {
-        setEmergencyError('Unable to acknowledge the alert. Check your connection and retry.');
+        setEmergencyError('Unable to acknowledge the announcement. Check your connection and retry.');
       }
       return;
     }
@@ -336,10 +408,18 @@ export default function NotificationsScreen({ navigation }) {
       setNotifications(old => old.map(n => n.id === item.id ? { ...n, unread: false } : n));
       DeviceEventEmitter.emit('c15:attendance-notifications-changed');
     }
-    const kind = String(item.targetType || item.type || '').toLowerCase();
+    if (item.category === 'Schedule') {
+      navigation.navigate('Main', { screen: 'Schedule' });
+      return;
+    }
+    if (item.category === 'Calendar') {
+      navigation.navigate('Main', { screen: 'Calendar' });
+      return;
+    }
+    const kind = String(item.type || '').toLowerCase();
     const screen = kind === 'correction' ? 'CorrectionHistory'
       : kind === 'appeal' ? 'AppealHistory'
-      : kind === 'schedule' || kind === 'attendance' ? 'AttendanceHistory'
+      : kind === 'attendance' ? 'AttendanceHistory'
       : kind === 'leave' ? 'LeaveHistory'
       : kind === 'overtime' ? 'OvertimeHistory' : null;
     if (screen) navigation.navigate(screen, { targetId: item.targetId ? String(item.targetId) : undefined });
@@ -351,7 +431,8 @@ export default function NotificationsScreen({ navigation }) {
       case 'Overtime': return <Clock size={20} color={colors.primary} />;
       case 'Correction': return <AlertTriangle size={20} color={colors.primary} />;
       case 'Appeal': return <AlertTriangle size={20} color={colors.primary} />;
-      case 'Schedule': return <Calendar size={20} color={colors.primary} />;
+      case 'Schedule':
+      case 'Calendar': return <Calendar size={20} color={colors.primary} />;
       default: return <Bell size={20} color={colors.primary} />;
     }
   };
@@ -393,8 +474,8 @@ export default function NotificationsScreen({ navigation }) {
         nestedScrollEnabled={true}
         alwaysBounceVertical={true}
       >
-        {!!emergencyError && <Text style={{color:colors.warning,padding:12}}>{emergencyError}</Text>}
-        {!!requestLoadError && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 8 }}>
+        {!!emergencyError && (categoryFilter === 'All' || categoryFilter === 'Announcements') && <Text style={{color:colors.warning,padding:12}}>{emergencyError}</Text>}
+        {!!requestLoadError && (categoryFilter === 'All' || categoryFilter === 'Requests') && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingHorizontal: 8 }}>
           <Text style={{ flex: 1, color: colors.textSecondary, fontSize: 12 }}>Some request updates are unavailable.</Text>
           <TouchableOpacity accessibilityRole="button" onPress={() => setRefreshVersion(v => v + 1)} style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 }}>
             <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '500' }}>Retry</Text>

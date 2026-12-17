@@ -8731,7 +8731,15 @@ app.put('/api/employees/:employeeId/toggle-status', authenticateToken, (req, res
 });
 
 
-const c14Types = new Set(['CORRECTION_PENDING','APPEAL_PENDING','CORRECTION_DECISION','APPEAL_DECISION','MISSING_CLOCK_OUT']);
+const c14Types = new Set([
+  'CORRECTION_PENDING',
+  'APPEAL_PENDING',
+  'CORRECTION_DECISION',
+  'APPEAL_DECISION',
+  'MISSING_CLOCK_OUT',
+  'MISSING_CLOCK_IN',
+  'MISSED_SCHEDULE'
+]);
 async function c14Insert(userId, eventKey, type, title, message, targetType = null, targetId = null, pushNow = false) {
   if (!c14Types.has(type)) return;
   const [write] = await db.promise().query(
@@ -8804,8 +8812,16 @@ async function c14ReconcileForUser(user) {
     return;
   }
   const [[owner]] = await db.promise().query(
-    `SELECT id,employee_id FROM users WHERE id = ? AND status = 'active' LIMIT 1`, [id]);
-  if (!owner || user.role !== 'instructor') return;
+  `SELECT id, employee_id
+   FROM users
+   WHERE id = ?
+     AND status = 'active'
+     AND employment_status = 'active'
+   LIMIT 1`,
+  [id]
+);
+
+if (!owner || user.role !== 'instructor') return;
   const [corrections] = await db.promise().query(
     `SELECT id,status FROM attendance_corrections
      WHERE user_id = ? AND status IN ('approved','rejected')
@@ -8838,9 +8854,175 @@ AND (
        AND NOT EXISTS (SELECT 1 FROM attendance_appeals ap
          WHERE ap.schedule_id = s.id AND ap.status = 'pending')
      ORDER BY s.id DESC LIMIT 30`, [owner.employee_id]);
-  for (const r of missing) await c14Insert(id, `missing-clock-out:${r.id}`, 'MISSING_CLOCK_OUT',
-    'Missing Clock Out', `No Clock Out was recorded for the shift on ${r.shift_date}. Check Attendance History.`,
-    'schedule', r.id);
+  // Missing clock-out notification
+for (const r of missing) {
+  await c14Insert(
+    id,
+    `missing-clock-out:${r.id}`,
+    'MISSING_CLOCK_OUT',
+    'Missing Clock-Out',
+    `No Clock Out was recorded for the shift on ${r.shift_date}. Check Attendance History.`,
+    'schedule',
+    r.id,
+    true
+  );
+}
+
+// Missing clock-in and missed-schedule notifications
+const [missingIn] = await db.promise().query(
+  `WITH work_windows AS (
+    SELECT
+      s.id,
+      s.date,
+      s.start_time,
+      s.end_time,
+
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM leave_requests lr
+          WHERE lr.user_id IN (?, ?)
+            AND DATE(lr.request_date) = DATE(s.date)
+            AND LOWER(lr.status) = 'approved'
+            AND lr.duration = '1st Half'
+        )
+        THEN GREATEST(s.start_time, '12:00:00')
+        ELSE s.start_time
+      END AS work_start,
+
+      CASE
+        WHEN EXISTS (
+          SELECT 1
+          FROM leave_requests lr
+          WHERE lr.user_id IN (?, ?)
+            AND DATE(lr.request_date) = DATE(s.date)
+            AND LOWER(lr.status) = 'approved'
+            AND lr.duration = '2nd Half'
+        )
+        THEN LEAST(s.end_time, '12:00:00')
+        ELSE s.end_time
+      END AS work_end
+
+    FROM schedules s
+
+    LEFT JOIN attendance a
+      ON a.schedule_id = s.id
+
+    WHERE s.user_id = ?
+
+      AND DATE(s.date) =
+          DATE(UTC_TIMESTAMP() + INTERVAL 8 HOUR)
+
+      AND s.start_time IS NOT NULL
+      AND s.end_time > s.start_time
+
+      AND LOWER(
+        COALESCE(s.status, 'scheduled')
+      ) NOT IN (
+        'cancelled',
+        'canceled',
+        'removed',
+        'deleted'
+      )
+
+      AND a.time_in IS NULL
+      AND a.time_out IS NULL
+
+      AND LOWER(
+        COALESCE(a.status, '')
+      ) NOT LIKE '%leave%'
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM leave_requests lr
+        WHERE lr.user_id IN (?, ?)
+          AND DATE(lr.request_date) = DATE(s.date)
+          AND LOWER(lr.status) = 'approved'
+          AND lr.duration = 'Whole Day'
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM attendance_corrections c
+        WHERE c.schedule_id = s.id
+          AND c.status = 'pending'
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM attendance_appeals ap
+        WHERE ap.schedule_id = s.id
+          AND ap.status = 'pending'
+      )
+  )
+
+  SELECT
+    id,
+    DATE_FORMAT(date, '%Y-%m-%d') AS shift_date,
+
+    CASE
+      WHEN
+        TIMESTAMP(DATE(date), end_time)
+        + INTERVAL 15 MINUTE
+        <= (UTC_TIMESTAMP() + INTERVAL 8 HOUR)
+
+      THEN 'MISSED_SCHEDULE'
+
+      WHEN
+        TIMESTAMP(DATE(date), work_start)
+        + INTERVAL 5 MINUTE
+        <= (UTC_TIMESTAMP() + INTERVAL 8 HOUR)
+
+        AND (UTC_TIMESTAMP() + INTERVAL 8 HOUR)
+        < TIMESTAMP(DATE(date), work_end)
+
+      THEN 'MISSING_CLOCK_IN'
+
+      ELSE NULL
+    END AS event_type
+
+  FROM work_windows
+
+  WHERE work_end > work_start
+
+  ORDER BY id DESC`,
+
+  [
+    owner.employee_id,
+    String(id),
+    owner.employee_id,
+    String(id),
+    owner.employee_id,
+    owner.employee_id,
+    String(id)
+  ]
+);
+
+for (const r of missingIn) {
+  if (r.event_type === 'MISSING_CLOCK_IN') {
+    await c14Insert(
+      id,
+      `missing-clock-in:${r.id}`,
+      'MISSING_CLOCK_IN',
+      'Missing Clock-In',
+      `No clock-in is recorded for your assigned shift on ${r.shift_date}. Open UniVITA to check your attendance.`,
+      'schedule',
+      r.id,
+      true
+    );
+  } else if (r.event_type === 'MISSED_SCHEDULE') {
+    await c14Insert(
+      id,
+      `missed-schedule:${r.id}`,
+      'MISSED_SCHEDULE',
+      'Missed Schedule',
+      `No attendance is recorded for your completed shift on ${r.shift_date}. Check Attendance History.`,
+      'schedule',
+      r.id,
+      true
+    );
+  }
+}
 }
 
 
@@ -8915,17 +9097,161 @@ const c14Dispatcher =
 }, 5 * 60 * 1000);
 c14Dispatcher.unref?.();
 
-// ================================================================
-// C15.6: Conservative notification retention / background cleanup.
-// This only purges OLD, ALREADY-READ entries from the auxiliary
-// attendance_notifications table; it never touches official records.
-// Retention is based on BOTH creation and read dates:
-//   - created at least 180 days ago by default, AND
-//   - marked read at least 30 days ago by default.
-// Unread notifications are kept without an automatic expiry.
-// Limits and interval are bounded to prevent a large cleanup query.
-// No new table/column/index is required by this implementation.
-// ================================================================
+// ============================================
+// SHARED CALENDAR EVENT REMINDERS
+// ============================================
+
+async function uvDispatchCalendarReminders() {
+  if (!UV_MOBILE_OUTBOX) return;
+
+  const [events] = await db.promise().query(`
+    SELECT
+      e.id,
+      e.title,
+      e.place,
+      DATE_FORMAT(e.date, '%Y-%m-%d') AS event_date,
+      TIME_FORMAT(e.start_time, '%h:%i %p') AS event_time,
+
+      DATEDIFF(
+        DATE(e.date),
+        DATE(ph.ph_now)
+      ) AS days_until
+
+    FROM events e
+
+    CROSS JOIN (
+      SELECT
+        UTC_TIMESTAMP() + INTERVAL 8 HOUR AS ph_now
+    ) ph
+
+    WHERE e.date IS NOT NULL
+
+      AND LOWER(TRIM(COALESCE(e.type, '')))
+          NOT IN ('holiday', 'leave')
+
+      AND (
+        (
+          DATE(e.date) =
+            DATE(ph.ph_now) + INTERVAL 1 DAY
+
+          AND TIME(ph.ph_now) >= '08:00:00'
+        )
+
+        OR
+
+        (
+          DATE(e.date) = DATE(ph.ph_now)
+
+          AND TIME_TO_SEC(TIME(ph.ph_now)) >=
+            LEAST(
+              25200,
+              GREATEST(
+                0,
+                COALESCE(
+                  TIME_TO_SEC(e.start_time),
+                  28800
+                ) - 3600
+              )
+            )
+
+          AND (
+            e.start_time IS NULL
+            OR TIME(ph.ph_now) < e.start_time
+          )
+        )
+      )
+
+    ORDER BY e.date ASC, e.start_time ASC
+  `);
+
+  for (const event of events) {
+    const tomorrow = Number(event.days_until) === 1;
+
+    const eventType = tomorrow
+      ? 'CALENDAR_REMINDER_TOMORROW'
+      : 'CALENDAR_REMINDER_TODAY';
+
+    const title = tomorrow
+      ? 'Event Tomorrow'
+      : 'Event Today';
+
+    const eventKey =
+      `calendar:${tomorrow ? 'tomorrow' : 'today'}:${event.id}:${event.event_date}`;
+
+    const eventTitle = event.title || 'Scheduled activity';
+
+    const details = [
+      event.event_time
+        ? `Time: ${event.event_time}.`
+        : null,
+
+      event.place
+        ? `Location: ${event.place}.`
+        : null
+    ].filter(Boolean).join(' ');
+
+    const message = (
+      `${eventTitle} is scheduled for ${
+        tomorrow ? 'tomorrow' : 'today'
+      } (${event.event_date}). ${details}`
+    ).trim().slice(0, 500);
+
+    // Insert once per eligible instructor.
+    // Existing attendance notification trigger
+    // sends the event to the mobile push queue.
+
+    await db.promise().query(`
+      INSERT IGNORE INTO attendance_notifications (
+        recipient_id,
+        event_key,
+        event_type,
+        title,
+        message,
+        target_type,
+        target_id
+      )
+
+      SELECT
+        u.id,
+        ?,
+        ?,
+        ?,
+        ?,
+        'event',
+        ?
+
+      FROM users u
+
+      WHERE u.role = 'instructor'
+        AND u.status = 'active'
+        AND u.employment_status = 'active'
+
+        AND NOT EXISTS (
+          SELECT 1
+          FROM attendance_notifications n
+          WHERE n.recipient_id = u.id
+            AND n.event_key = ?
+        )
+    `, [
+      eventKey,
+      eventType,
+      title,
+      message,
+      event.id,
+      eventKey
+    ]);
+  }
+}
+
+// Check calendar reminders every five minutes.
+const uvCalendarReminderDispatcher =
+  uvStartNonOverlappingInterval(
+    uvDispatchCalendarReminders,
+    5 * 60 * 1000
+  );
+
+uvCalendarReminderDispatcher.unref?.();
+
 const c15RetentionInt = (name, fallback, min, max) => {
   const raw = process.env[name];
   if (raw == null || raw.trim() === '') return fallback;
