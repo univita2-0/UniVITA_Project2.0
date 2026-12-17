@@ -240,3 +240,37 @@
   .er-page .er-footer-space { display:block; }
 }
 @media(max-width:390px){ .er-page .er-credit-grid {grid-template-columns:repeat(2,minmax(0,1fr));} .er-page .er-details {gap:7px;} }
+
+/* Instructor Requests: black typography, scoped to this workspace.
+   Preserve the white text of solid action buttons for contrast. */
+.er-page {
+  --er-text: #000000;
+  --er-muted: #000000;
+  color: #000000;
+}
+.er-page :not(svg, svg *, .er-primary, .er-primary *,
+              .lbm-btn-primary, .lbm-btn-primary *,
+              .lbm-btn-toggle-adjust, .lbm-btn-toggle-adjust *) {
+  color: #000000 !important;
+}
+.er-page :is(input, textarea)::placeholder {
+  color: #000000 !important;
+  opacity: 1;
+}
+.er-page :is(.er-primary, .lbm-btn-primary, .lbm-btn-toggle-adjust) {
+  color: #ffffff !important;
+}
+.er-page :is(.er-primary, .lbm-btn-primary, .lbm-btn-toggle-adjust) :not(svg, svg *) {
+  color: #ffffff !important;
+}
+/* Keep the status indicators recognizable without colored text. */
+.er-page .er-status--pending::before {
+  background: var(--uvx-warning, #a76b1c);
+}
+.er-page .er-status--approved::before {
+  background: var(--uvx-success, #24764e);
+}
+.er-page .er-status--rejected::before {
+  background: var(--uvx-danger, #bd4545);
+}
+
