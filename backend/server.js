@@ -894,20 +894,70 @@ function checkPinRateLimit(email) {
   return true;
 }
 
-function verifyPayrollAccess(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
+async function verifyPayrollAccess(req, res, next) {
+  const header = req.get('Authorization') || '';
+  const token = header.startsWith('Bearer ')
+    ? header.slice(7)
+    : '';
 
-  jwt.verify(token, PAYROLL_JWT_SECRET, (err, decoded) => {
-    if (err || decoded.purpose !== 'payroll-access') {
-      return res.status(403).json({ success: false, message: 'Payroll access expired or invalid. Please re-enter your PIN.' });
+  let decoded;
+
+  try {
+    decoded = jwt.verify(token, PAYROLL_JWT_SECRET);
+
+    if (
+      decoded.purpose !== 'payroll-access' ||
+      decoded.role !== 'hr_admin' ||
+      !decoded.id ||
+      !Number.isFinite(decoded.exp)
+    ) {
+      throw Error('Invalid token');
     }
-    
-    
-    req.user = decoded; 
-    next();
-  });
+
+  } catch {
+    return res.status(403).json({
+      success: false,
+      message:
+        'Payroll access expired or invalid. Please re-enter your PIN.'
+    });
+  }
+
+  try {
+    const [rows] = await db.promise().query(
+      `SELECT id
+       FROM users
+       WHERE id = ?
+         AND role = 'hr_admin'
+         AND status = 'active'
+         AND employment_status = 'active'
+       LIMIT 1`,
+      [decoded.id]
+    );
+
+    if (!rows.length) {
+      return res.status(403).json({
+        success: false,
+        message: 'Payroll access is no longer permitted.'
+      });
+    }
+
+    req.user = decoded;
+
+    res.set('Cache-Control', 'no-store');
+
+    return next();
+
+  } catch (error) {
+    console.error(
+      'Payroll access verification:',
+      error.message
+    );
+
+    return res.status(503).json({
+      success: false,
+      message: 'Unable to verify payroll access.'
+    });
+  }
 }
 
 function recordFailedPinAttempt(email) {
@@ -7304,6 +7354,22 @@ app.get('/api/attendance/user/:employeeId', authenticateToken, verifyOwnership, 
 app.get(
   '/api/payroll/employee-history/:employeeId',
   authenticateToken,
+
+  (req, res, next) => {
+    if (req.user.role === 'hr_admin') {
+      return verifyReportPayrollPin(req, res, next);
+    }
+
+    if (req.user.role === 'instructor') {
+      return next();
+    }
+
+    return res.status(403).json({
+      success: false,
+      message: 'Payroll access restricted.'
+    });
+  },
+
   verifyOwnership,
   (req, res) => {
     const { employeeId } = req.params;
@@ -17543,12 +17609,12 @@ const handlePayrollHistory = (req, res) => {
 };
 
 
-// Existing Payroll Processing and Payroll Records
 app.get(
-    '/api/payroll/history',
-    authenticateToken,
-    allowRoles('hr_admin'),
-    handlePayrollHistory
+  '/api/payroll/history',
+  authenticateToken,
+  allowRoles('hr_admin'),
+  verifyReportPayrollPin,
+  handlePayrollHistory
 );
 
 
@@ -18591,10 +18657,41 @@ async function r01InsertPayroll(connection, userId, monthYear, values) {
 }
 
 function r01Error(res, err, context) {
-  if (err && err.code === 'ER_DUP_ENTRY') return res.status(409).json({ success: false, message: 'Payroll for this employee and period was already finalized.' });
-  if (err && err.httpStatus) return res.status(err.httpStatus).json({ success: false, message: err.message });
+  if (err && err.code === 'ER_DUP_ENTRY') {
+    return res.status(409).json({
+      success: false,
+      message:
+        'Payroll for this employee and period was already finalized.'
+    });
+  }
+
+  if (
+    err?.code === 'DEDUCTIONS_EXCEED_GROSS_PAY' &&
+    err.httpStatus === 422 &&
+    err.payrollReview
+  ) {
+    return res.status(422).json({
+      success: false,
+      code: err.code,
+      message: err.message,
+      payroll_review: err.payrollReview
+    });
+  }
+
+  if (err && err.httpStatus) {
+    return res.status(err.httpStatus).json({
+      success: false,
+      message: err.message
+    });
+  }
+
   console.error(context, err);
-  return res.status(500).json({ success: false, message: 'Unable to finalize payroll. Please try again or contact the administrator.' });
+
+  return res.status(500).json({
+    success: false,
+    message:
+      'Unable to finalize payroll. Please try again or contact the administrator.'
+  });
 }
 
 const UV_MONTHS = [
@@ -18674,6 +18771,10 @@ function uvAdjustment(value, name) {
   }
 
   if (
+    (
+      typeof value !== 'number' &&
+      typeof value !== 'string'
+    ) ||
     !/^\d+(?:\.\d{1,2})?$/.test(String(value)) ||
     Number(value) > 1000000
   ) {
@@ -18734,15 +18835,11 @@ async function uvCutoffSource(connection, userId, period) {
 
   const employee = employees[0];
 
-  if (
-    employee.employment_status &&
-    employee.employment_status !== 'active'
-  ) {
-    throw uvPayrollError(
-      'Separated employee cannot be finalized ' +
-      'for an active payroll run.'
-    );
-  }
+  if (employee.employment_status !== 'active') {
+  throw uvPayrollError(
+    'Separated employee cannot be finalized for an active payroll run.'
+  );
+}
 
   let info = {};
 
@@ -19000,28 +19097,18 @@ function uvCutoffCalculate(source, adjustments) {
   const overtimePay =
     source.overtimeHours * hourlyRate * 1.25;
 
-  /*
-   * Actual recorded hours are used as the base.
-   * Late minutes are not deducted again,
-   * to avoid double-reducing compensation.
-   */
   const lateDeduction = 0;
 
-  const grossPay =
-    baseEarnings +
-    overtimePay +
-    adjustments.transport_allowance +
-    adjustments.meal_allowance +
-    adjustments.housing_allowance +
-    adjustments.bonus;
+ const grossPay = uvRound(
+  baseEarnings +
+  overtimePay +
+  adjustments.transport_allowance +
+  adjustments.meal_allowance +
+  adjustments.housing_allowance +
+  adjustments.bonus
+);
 
-  /*
-   * These helpers already exist in server.js.
-   * Do not define duplicate versions:
-   * calcPHSSS
-   * calcPHPhilHealth
-   * calcPHPagIbig
-   */
+
   const fullSSS = calcPHSSS(
     salary,
     source.period.year
@@ -19084,10 +19171,32 @@ function uvCutoffCalculate(source, adjustments) {
   );
 
   if (totalDeductions > grossPay) {
-    throw uvPayrollError(
-      'Deductions exceed gross pay. Review the payroll record.'
-    );
-  }
+  const error = uvPayrollError(
+    'Deductions exceed gross pay. Review the payroll record.',
+    422
+  );
+
+  error.code = 'DEDUCTIONS_EXCEED_GROSS_PAY';
+
+  error.payrollReview = {
+    gross_pay: grossPay,
+    total_deductions: totalDeductions,
+    shortfall: uvRound(totalDeductions - grossPay),
+
+    deductions: {
+      tax_deduction: tax,
+      sss_deduction: sss,
+      philhealth_deduction: philhealth,
+      pagibig_deduction: pagibig,
+      mbf_deduction: adjustments.mbf_deduction,
+      loan_deduction: adjustments.loan_deduction,
+      other_deduction: adjustments.other_deduction,
+      late_deduction: lateDeduction
+    }
+  };
+
+  throw error;
+}
 
   return {
     salary_rate: uvRound(hourlyRate),
@@ -19172,6 +19281,755 @@ async function uvInsertCutoff(
 
   return result.insertId;
 }
+function uvVerifyReviewedPayroll(reviewed, calculated) {
+  if (
+    !reviewed ||
+    typeof reviewed !== 'object' ||
+    Array.isArray(reviewed) ||
+
+    Object.entries(calculated).some(
+      ([key, value]) =>
+        !Object.prototype.hasOwnProperty.call(reviewed, key) ||
+        !['number', 'string'].includes(typeof reviewed[key]) ||
+        String(reviewed[key]).trim() === '' ||
+        !Number.isFinite(Number(reviewed[key])) ||
+        uvRound(reviewed[key]) !== uvRound(value)
+    )
+  ) {
+    throw uvPayrollError(
+      'Payroll calculation changed or has not been reviewed. ' +
+      'Calculate again before finalizing.',
+      409
+    );
+  }
+}
+
+
+async function uvCheckCutoffAvailable(
+  connection,
+  userId,
+  period
+) {
+  const [users] = await connection.query(
+    `SELECT id
+     FROM users
+     WHERE id = ?
+       AND role = 'instructor'
+       AND status = 'active'
+       AND employment_status = 'active'
+     FOR UPDATE`,
+    [userId]
+  );
+
+  if (!users.length) {
+    throw uvPayrollError(
+      'Active instructor not found.',
+      404
+    );
+  }
+
+  const labelForDate = date => {
+    const [year, month] = date.split('-').map(Number);
+
+    return `${UV_MONTHS[month - 1]} ${year}`;
+  };
+
+  const [existing] = await connection.query(
+    `SELECT month_year
+     FROM payroll
+     WHERE user_id = ?
+       AND (
+         month_year = ?
+
+         OR (
+           period_start IS NOT NULL
+           AND period_end IS NOT NULL
+           AND period_start <= ?
+           AND period_end >= ?
+         )
+
+         OR (
+           period_start IS NULL
+           AND month_year IN (?, ?)
+         )
+       )
+     FOR UPDATE`,
+    [
+      userId,
+      period.label,
+      period.end,
+      period.start,
+      labelForDate(period.start),
+      labelForDate(period.end)
+    ]
+  );
+
+  if (
+    existing.some(
+      row => row.month_year === period.label
+    )
+  ) {
+    const error = uvPayrollError(
+      'Payroll for this employee and period was already finalized.',
+      409
+    );
+
+    error.code = 'ER_DUP_ENTRY';
+
+    throw error;
+  }
+
+  if (existing.length) {
+    throw uvPayrollError(
+      'An existing payroll record overlaps this cutoff.',
+      409
+    );
+  }
+}
+
+async function uvPayrollReadiness(connection, userId, period) {
+  const [[employee]] = await connection.query(
+    `SELECT id, employee_id
+     FROM users
+     WHERE id = ?
+       AND role = 'instructor'
+     LIMIT 1`,
+    [userId]
+  );
+
+  if (!employee || !employee.employee_id) {
+    throw uvPayrollError('Instructor record not found.', 404);
+  }
+
+  const owner = [
+    String(employee.id),
+    String(employee.employee_id)
+  ];
+
+  const range = [period.start, period.end];
+  const today = uvLocalToday();
+
+  const [shifts] = await connection.query(`
+    SELECT
+      s.id AS schedule_id,
+      DATE_FORMAT(s.date, '%Y-%m-%d') AS work_date,
+      s.start_time,
+      s.end_time,
+      a.id AS attendance_id,
+      CAST(a.user_id AS CHAR) AS attendance_owner,
+      DATE_FORMAT(a.date, '%Y-%m-%d') AS attendance_date,
+      a.time_in,
+      a.time_out,
+      a.status AS attendance_status,
+
+      EXISTS (
+        SELECT 1
+        FROM leave_requests l
+        WHERE (
+          CAST(l.user_id AS CHAR) IN (?, ?)
+          OR l.employee_id = ?
+        )
+        AND DATE(l.request_date) = DATE(s.date)
+        AND LOWER(TRIM(l.status)) = 'approved'
+        AND LOWER(TRIM(
+          COALESCE(l.duration, 'Whole Day')
+        )) = 'whole day'
+      ) AS on_full_leave
+
+    FROM schedules s
+
+    LEFT JOIN attendance a
+      ON a.schedule_id = s.id
+
+    WHERE CAST(s.user_id AS CHAR) IN (?, ?)
+      AND DATE(s.date) BETWEEN ? AND ?
+
+      AND LOWER(TRIM(
+        COALESCE(s.status, 'scheduled')
+      )) NOT IN (
+        'cancelled',
+        'canceled',
+        'removed',
+        'deleted'
+      )
+
+    ORDER BY s.date, s.start_time, s.id, a.id
+  `, [
+    ...owner,
+    employee.employee_id,
+    ...owner,
+    ...range
+  ]);
+
+  const [pending] = await connection.query(`
+    SELECT
+      'CORRECTION' AS kind,
+      id,
+      DATE_FORMAT(attendance_date, '%Y-%m-%d') AS work_date
+
+    FROM attendance_corrections
+    WHERE CAST(user_id AS CHAR) IN (?, ?)
+      AND DATE(attendance_date) BETWEEN ? AND ?
+      AND LOWER(TRIM(status)) = 'pending'
+
+    UNION ALL
+
+    SELECT
+      'APPEAL',
+      id,
+      DATE_FORMAT(date, '%Y-%m-%d')
+
+    FROM attendance_appeals
+    WHERE CAST(user_id AS CHAR) IN (?, ?)
+      AND DATE(date) BETWEEN ? AND ?
+      AND LOWER(TRIM(status)) = 'pending'
+
+    UNION ALL
+
+    SELECT
+      'OVERTIME',
+      id,
+      DATE_FORMAT(date, '%Y-%m-%d')
+
+    FROM overtime_requests
+    WHERE CAST(user_id AS CHAR) IN (?, ?)
+      AND DATE(date) BETWEEN ? AND ?
+      AND LOWER(TRIM(status)) = 'pending'
+
+    UNION ALL
+
+    SELECT
+      'LEAVE',
+      id,
+      DATE_FORMAT(request_date, '%Y-%m-%d')
+
+    FROM leave_requests
+    WHERE (
+      CAST(user_id AS CHAR) IN (?, ?)
+      OR employee_id = ?
+    )
+      AND DATE(request_date) BETWEEN ? AND ?
+      AND LOWER(TRIM(status)) = 'pending'
+
+    ORDER BY work_date, kind, id
+  `, [
+    ...owner, ...range,
+    ...owner, ...range,
+    ...owner, ...range,
+    ...owner, employee.employee_id, ...range
+  ]);
+
+  const [unmatched] = await connection.query(`
+    SELECT
+      a.id,
+      DATE_FORMAT(a.date, '%Y-%m-%d') AS work_date
+
+    FROM attendance a
+
+    LEFT JOIN schedules s
+      ON s.id = a.schedule_id
+      AND CAST(s.user_id AS CHAR) IN (?, ?)
+      AND DATE(s.date) = DATE(a.date)
+
+      AND LOWER(TRIM(
+        COALESCE(s.status, 'scheduled')
+      )) NOT IN (
+        'cancelled',
+        'canceled',
+        'removed',
+        'deleted'
+      )
+
+    WHERE CAST(a.user_id AS CHAR) IN (?, ?)
+      AND DATE(a.date) BETWEEN ? AND ?
+      AND (
+        a.time_in IS NOT NULL
+        OR a.time_out IS NOT NULL
+      )
+      AND s.id IS NULL
+
+    ORDER BY a.date, a.id
+  `, [...owner, ...owner, ...range]);
+
+  const blockers = pending.map(r => ({
+    code: 'PENDING_' + r.kind,
+    date: r.work_date,
+    request_id: String(r.id),
+    message: 'Pending ' + r.kind.toLowerCase() + ' request.'
+  }));
+
+  for (const r of unmatched) {
+    blockers.push({
+      code: 'UNMATCHED_ATTENDANCE',
+      date: r.work_date,
+      attendance_id: String(r.id),
+      message: 'Recorded attendance has no matching active schedule.'
+    });
+  }
+
+  const reviews = [];
+  const grouped = new Map();
+
+  for (const r of shifts) {
+    const key = String(r.schedule_id);
+
+    if (!grouped.has(key)) {
+      grouped.set(key, []);
+    }
+
+    grouped.get(key).push(r);
+  }
+
+  let completed = 0;
+  let absent = 0;
+  let leave = 0;
+  let notEnded = 0;
+  let assignedMinutes = 0;
+
+  for (const [id, records] of grouped) {
+    const r = records[0];
+
+    const item = {
+      date: r.work_date,
+      schedule_id: id
+    };
+
+    const block = (code, message) =>
+      blockers.push({ ...item, code, message });
+
+    const review = (code, message) =>
+      reviews.push({ ...item, code, message });
+
+    const start = c10ParseTimeSeconds(r.start_time);
+    const end = c10ParseTimeSeconds(r.end_time);
+
+    if (
+      start == null ||
+      end == null ||
+      end <= start
+    ) {
+      block(
+        'INVALID_SCHEDULE',
+        'Invalid assigned shift time.'
+      );
+
+      continue;
+    }
+
+    assignedMinutes += (end - start) / 60;
+
+    if (records.length !== 1) {
+      block(
+        'DUPLICATE_ATTENDANCE',
+        'Multiple attendance records for one schedule.'
+      );
+
+      continue;
+    }
+
+    if (
+      r.attendance_id != null &&
+      (
+        !owner.includes(String(r.attendance_owner)) ||
+        r.attendance_date !== r.work_date
+      )
+    ) {
+      block(
+        'ATTENDANCE_MISMATCH',
+        'Attendance ownership or date does not match the schedule.'
+      );
+
+      continue;
+    }
+
+    const state = String(
+      r.attendance_status || ''
+    ).trim().toLowerCase();
+
+    const missing = value =>
+      value == null ||
+      String(value).trim() === '' ||
+      value === '--:--';
+
+    const hasIn = !missing(r.time_in);
+    const hasOut = !missing(r.time_out);
+
+    if (
+      r.work_date >= today &&
+      (!hasIn || !hasOut)
+    ) {
+      notEnded++;
+      continue;
+    }
+
+    // Approved full-day leave is a valid outcome.
+    if (Number(r.on_full_leave) === 1) {
+      if (hasIn || hasOut) {
+        block(
+          'LEAVE_CONFLICT',
+          'Full-day approved leave conflicts with recorded attendance.'
+        );
+      } else {
+        leave++;
+      }
+
+      continue;
+    }
+
+    if (state === 'system auto-clock out') {
+      block(
+        'AUTO_CLOCK_OUT',
+        'System clock-out requires verified attendance review.'
+      );
+
+    } else if (hasIn !== hasOut) {
+      block(
+        hasIn ? 'MISSING_CLOCK_OUT' : 'MISSING_CLOCK_IN',
+        hasIn ? 'Missing clock-out.' : 'Missing clock-in.'
+      );
+
+    } else if (hasIn && hasOut) {
+      if (
+        c10AttendanceHours(
+          r.time_in,
+          r.time_out
+        ) == null ||
+
+        [
+          'absent',
+          'on leave',
+          'missed schedule',
+          'missing clock-in',
+          'missing clock-out',
+          ''
+        ].includes(state)
+      ) {
+        block(
+          'INVALID_ATTENDANCE',
+          'Recorded attendance times or status require correction.'
+        );
+
+      } else if (
+        String(r.attendance_owner) !==
+        String(employee.employee_id)
+      ) {
+        block(
+          'PAYROLL_OWNER_MISMATCH',
+          'Attendance uses a legacy employee identifier that payroll does not calculate.'
+        );
+
+      } else {
+        completed++;
+      }
+
+    } else if (state === 'absent') {
+      absent++;
+
+    } else if (
+      [
+        'present',
+        'late',
+        'missing clock-in',
+        'missing clock-out'
+      ].includes(state)
+    ) {
+      block(
+        'INVALID_ATTENDANCE',
+        'Attendance status conflicts with missing timestamps.'
+      );
+
+    } else {
+      review(
+        'UNCONFIRMED_ABSENCE',
+        'No attendance recorded. Verify whether this was an absence.'
+      );
+    }
+  }
+
+  if (!grouped.size) {
+    reviews.push({
+      code: 'NO_SCHEDULES',
+      date: null,
+      message:
+        'No assigned schedules in this cutoff. ' +
+        'Verify the instructor’s payable work and leave.'
+    });
+  }
+
+  const reviewKey = crypto
+    .createHash('sha256')
+    .update(JSON.stringify({
+      user_id: String(userId),
+      start: period.start,
+      end: period.end,
+      reviews
+    }))
+    .digest('hex');
+
+  return {
+    period_start: period.start,
+    period_end: period.end,
+    cutoff_closed: period.end < today,
+
+    scheduled_count: grouped.size,
+    scheduled_hours: uvRound(assignedMinutes / 60),
+    completed_count: completed,
+    confirmed_absent_count: absent,
+    approved_leave_count: leave,
+    not_ended_count: notEnded,
+
+    blockers,
+    reviews,
+    review_key: reviewKey
+  };
+}
+
+function uvRequirePayrollReady(
+  readiness,
+  review,
+  batch = false
+) {
+  if (!readiness.cutoff_closed) {
+    throw uvPayrollError(
+      'Cutoff is still open.',
+      409
+    );
+  }
+
+  if (readiness.blockers.length) {
+    throw uvPayrollError(
+      'Resolve payroll readiness issues before proceeding: ' +
+      readiness.blockers[0].message,
+      409
+    );
+  }
+
+  if (!readiness.reviews.length) {
+    return null;
+  }
+
+  if (batch) {
+    throw uvPayrollError(
+      'Individual attendance review is required. ' +
+      'Open the affected instructor before finalizing.',
+      409
+    );
+  }
+
+  const note = typeof review?.note === 'string'
+    ? review.note.trim()
+    : '';
+
+  if (
+    review?.key !== readiness.review_key ||
+    note.length < 5 ||
+    note.length > 500
+  ) {
+    throw uvPayrollError(
+      'Review the attendance exceptions and enter ' +
+      'a reason of 5–500 characters.',
+      409
+    );
+  }
+
+  return {
+    note,
+    issues: readiness.reviews,
+    period_start: readiness.period_start,
+    period_end: readiness.period_end,
+    review_key: readiness.review_key
+  };
+}
+
+
+async function uvLogReadinessReview(
+  connection,
+  req,
+  payrollId,
+  review,
+  action
+) {
+  if (!review) return;
+
+  await connection.query(`
+    INSERT INTO audit_logs (
+      user_id,
+      action,
+      target_type,
+      target_id,
+      old_value,
+      new_value,
+      ip_address,
+      user_agent,
+      created_at
+    )
+    VALUES (?, ?, 'payroll', ?, NULL, ?, ?, ?, ?)
+  `, [
+    req.user.id,
+    action,
+    payrollId,
+    JSON.stringify(uvAuditRedact(review)),
+    req.socket?.remoteAddress || null,
+    req.get('User-Agent') || null,
+    getPHDateTime()
+  ]);
+}
+
+function uvPayrollStoredPeriod(record) {
+  const cutoff = uvCutoff(record.month_year);
+
+  const start = record.readiness_period_start;
+  const end = record.readiness_period_end;
+
+  if (cutoff) {
+    if (
+      (start || end) &&
+      (
+        start !== cutoff.start ||
+        end !== cutoff.end
+      )
+    ) {
+      throw uvPayrollError(
+        'Stored payroll dates do not match the cutoff.',
+        409
+      );
+    }
+
+    return cutoff;
+  }
+
+  const legacy = r01PeriodFromLabel(record.month_year);
+
+  if (!legacy) {
+    throw uvPayrollError(
+      'Payroll period cannot be verified.',
+      409
+    );
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+
+  const first =
+    `${legacy.year}-${pad(legacy.month)}-01`;
+
+  const last =
+    `${legacy.year}-${pad(legacy.month)}-${
+      pad(
+        new Date(
+          Date.UTC(legacy.year, legacy.month, 0)
+        ).getUTCDate()
+      )
+    }`;
+
+  if (
+    (start || end) &&
+    (start !== first || end !== last)
+  ) {
+    throw uvPayrollError(
+      'Stored payroll dates do not match the legacy period.',
+      409
+    );
+  }
+
+  return {
+    start: first,
+    end: last,
+    label: record.month_year
+  };
+}
+
+
+app.post(
+  '/api/payroll/readiness',
+  verifyPayrollAccess,
+  requireAction('payroll:finalize'),
+
+  async (req, res) => {
+    try {
+      let userId;
+      let period;
+
+      if (req.body?.payroll_id != null) {
+        const id = Number(req.body.payroll_id);
+
+        if (
+          !Number.isSafeInteger(id) ||
+          id < 1
+        ) {
+          throw uvPayrollError(
+            'Invalid payroll record.',
+            400
+          );
+        }
+
+        const [[record]] = await db.promise().query(`
+          SELECT
+            user_id,
+            month_year,
+
+            DATE_FORMAT(
+              period_start,
+              '%Y-%m-%d'
+            ) AS readiness_period_start,
+
+            DATE_FORMAT(
+              period_end,
+              '%Y-%m-%d'
+            ) AS readiness_period_end
+
+          FROM payroll
+          WHERE id = ?
+        `, [id]);
+
+        if (!record) {
+          throw uvPayrollError(
+            'Payroll record not found.',
+            404
+          );
+        }
+
+        userId = Number(record.user_id);
+        period = uvPayrollStoredPeriod(record);
+
+      } else {
+        userId = Number(req.body?.user_id);
+
+        period = uvCutoff(
+          req.body?.month_year
+        );
+      }
+
+      if (
+        !period ||
+        !Number.isSafeInteger(userId) ||
+        userId < 1
+      ) {
+        throw uvPayrollError(
+          'Invalid instructor or cutoff.',
+          400
+        );
+      }
+
+      const readiness = await uvPayrollReadiness(
+        db.promise(),
+        userId,
+        period
+      );
+
+      return res.json({
+        success: true,
+        readiness
+      });
+
+    } catch (error) {
+      return r01Error(
+        res,
+        error,
+        'Payroll readiness error:'
+      );
+    }
+  }
+);
 
 async function uvCutoffHandler(
   req,
@@ -19185,6 +20043,8 @@ async function uvCutoffHandler(
     });
   }
 
+  let connection;
+
   try {
     const period = uvCutoff(req.body?.month_year);
     const userId = Number(req.body?.user_id);
@@ -19192,7 +20052,7 @@ async function uvCutoffHandler(
     if (
       !period ||
       !Number.isSafeInteger(userId) ||
-      userId < 1
+      userId <= 0
     ) {
       throw uvPayrollError(
         'Invalid cutoff label or instructor.',
@@ -19200,36 +20060,80 @@ async function uvCutoffHandler(
       );
     }
 
+    if (
+      finalize &&
+      period.end >= uvLocalToday()
+    ) {
+      throw uvPayrollError(
+        'Cutoff is still open. Finalization is available ' +
+        'after the cutoff end date.',
+        400
+      );
+    }
+
     const adjustments = uvAdjustments(req.body);
 
+    if (finalize) {
+      connection =
+        await db.promise().getConnection();
+
+      await connection.beginTransaction();
+
+      await uvCheckCutoffAvailable(
+        connection,
+        userId,
+        period
+      );
+    }
+
     const source = await uvCutoffSource(
-      db.promise(),
+      connection || db.promise(),
       userId,
       period
     );
+
+    // New attendance readiness validation.
+    const readiness = await uvPayrollReadiness(
+      connection || db.promise(),
+      userId,
+      period
+    );
+
+    const review = finalize
+      ? uvRequirePayrollReady(
+          readiness,
+          req.body?.readiness_review
+        )
+      : null;
 
     const calculated = uvCutoffCalculate(
       source,
       adjustments
     );
 
-    if (
-      finalize &&
-      period.end > uvLocalToday()
-    ) {
-      throw uvPayrollError(
-        'Cutoff is still open. Finalization is not permitted.',
-        400
-      );
-    }
-
     if (finalize) {
+      uvVerifyReviewedPayroll(
+        req.body?.reviewed_calculated,
+        calculated
+      );
+
       const payrollId = await uvInsertCutoff(
-        db.promise(),
+        connection,
         userId,
         period,
         calculated
       );
+
+      // Save HR review in the same transaction.
+      await uvLogReadinessReview(
+        connection,
+        req,
+        payrollId,
+        review,
+        'PAYROLL_ATTENDANCE_REVIEW'
+      );
+
+      await connection.commit();
 
       logAction(
         req.user.id,
@@ -19242,13 +20146,16 @@ async function uvCutoffHandler(
       return res.json({
         success: true,
         payroll_id: payrollId,
-        calculated
+        calculated,
+        readiness
       });
     }
 
     return res.json({
       success: true,
       calculated,
+      readiness,
+
       source: {
         regular_hours: uvRound(source.regularHours),
         paid_leave_days: source.paidLeaveDays,
@@ -19256,84 +20163,44 @@ async function uvCutoffHandler(
         late_minutes: uvRound(source.lateMinutes)
       }
     });
+
   } catch (error) {
+    if (connection) {
+      await connection.rollback().catch(
+        err => console.error(
+          'Payroll rollback:',
+          err.message
+        )
+      );
+    }
+
     return r01Error(
       res,
       error,
       'Cutoff payroll error:'
     );
-  }
-}
 
-
-// Authoritative preview for HR confirmation, not a separate payroll record.
-app.post('/api/payroll/preview', verifyPayrollAccess, requireAction('payroll:finalize'), async (req, res) => {
-  if (
-    String(req.body?.month_year || '').includes(' | ')
-  ) {
-    return uvCutoffHandler(req, res, false);
-  }
-  
-  if (!['admin','hr_admin'].includes(req.user.role)) return res.status(403).json({ success: false, message: 'Forbidden.' });
-  const userId = Number(req.body.user_id);
-  const period = r01PeriodFromLabel(req.body.month_year);
-  if (!Number.isSafeInteger(userId) || userId <= 0 || !period) {
-    return res.status(400).json({ success: false, message: 'A valid instructor and non-future payroll period are required.' });
-  }
-  try {
-    const adjustments = {};
-    for (const [key, field] of Object.entries({
-      transport: 'transport_allowance', meal: 'meal_allowance', housing: 'housing_allowance',
-      bonus: 'bonus', loans: 'loan_deduction', other: 'other_deduction'
-    })) adjustments[key] = r01ParseAdjustment(req.body[field], field);
-    const source = await r01LoadPayrollSource(db.promise(), userId, period.month, period.year);
-    const calculated = r01Calculate(source, adjustments);
-    return res.json({ success: true, calculated, source: {
-      employee: source.full_name, regular_hours: r01Money(source.regularHours),
-      paid_leave_days: source.paidLeaveDays, overtime_hours: r01Money(source.overtimeHours),
-      late_minutes: r01Money(source.lateMinutes)
-    } });
-  } catch (error) { return r01Error(res, error, 'Payroll preview error:'); }
-});
-
-// Existing endpoint, request URL, and successful response keys are preserved.
-// Legacy submitted totals and deduction overrides are not trusted as calculations.
-app.post('/api/payroll/finalize', verifyPayrollAccess, requireAction('payroll:finalize'), async (req, res) => {
-  if (
-  String(req.body?.month_year || '').includes(' | ')
-) {
-  return uvCutoffHandler(req, res, true);
-}
-  
-  if (!['admin','hr_admin'].includes(req.user.role)) return res.status(403).json({ success: false, message: 'Forbidden.' });
-  const userId = Number(req.body.user_id);
-  const period = r01PeriodFromLabel(req.body.month_year);
-  if (!Number.isSafeInteger(userId) || userId <= 0 || !period) {
-    return res.status(400).json({ success: false, message: 'A valid instructor and non-future payroll period are required.' });
-  }
-  try {
-    const adjustmentNames = {
-      transport: 'transport_allowance', meal: 'meal_allowance', housing: 'housing_allowance',
-      bonus: 'bonus', loans: 'loan_deduction', other: 'other_deduction'
-    };
-    const adjustments = {};
-    for (const [key, field] of Object.entries(adjustmentNames)) {
-      adjustments[key] = r01ParseAdjustment(req.body[field], field);
+  } finally {
+    if (connection) {
+      connection.release();
     }
-    const source = await r01LoadPayrollSource(db.promise(), userId, period.month, period.year);
-    const calc = r01Calculate(source, adjustments);
-    // InnoDB UNIQUE(user_id, month_year) guarantees exactly one record under concurrency.
-    const id = await r01InsertPayroll(db.promise(), userId, period.monthYear, calc);
-    logAction(req.user.id, 'FINALIZE_PAYROLL', 'payroll', id, req);
-    return res.json({ success: true, message: 'Payroll finalized and awaiting payment confirmation.', payroll_id: id, calculated: calc });
-  } catch (error) {
-    return r01Error(res, error, 'Payroll finalization error:');
   }
-});
+}
 
-// R02 statutory deductions: employee shares, with effective-date-aware caps.
-// Official references: SSS 2025 contribution schedule, PhilHealth 2026 5%
-// premium, Pag-IBIG Circular 460, BIR Annex E (2023 onward).
+app.post(
+  '/api/payroll/preview',
+  verifyPayrollAccess,
+  requireAction('payroll:finalize'),
+  (req, res) => uvCutoffHandler(req, res, false)
+);
+
+app.post(
+  '/api/payroll/finalize',
+  verifyPayrollAccess,
+  requireAction('payroll:finalize'),
+  (req, res) => uvCutoffHandler(req, res, true)
+);
+
 const calcPHSSS = (salary, year = 2026) => {
   if (salary <= 0) return 0;
   const minMSC = year >= 2025 ? 5000 : 4000;
@@ -19354,33 +20221,202 @@ const calcPHPagIbig = (salary, year = 2026, month = 1) => {
   return r01Money(Math.min(cap, salary) * (salary <= 1500 ? .01 : .02));
 };
 
-// R02: Payroll is prepared/finalized when inserted ('pending'). The employee
-// has NOT necessarily been paid. Only an authorized HR user may confirm
-// disbursement, and the one-way transition is guarded by an atomic UPDATE.
-app.post('/api/payroll/:id/mark-paid', verifyPayrollAccess, requireAction('payroll:finalize'), async (req, res) => {
-  if (req.user.role !== 'hr_admin') {
-    return res.status(403).json({ success: false, message: 'Only HR personnel may confirm payroll payment.' });
+function uvPaymentAmountsValid(row) {
+  const fields = [
+    'tax_deduction',
+    'sss_deduction',
+    'philhealth_deduction',
+    'pagibig_deduction',
+    'mbf_deduction',
+    'loan_deduction',
+    'other_deduction',
+    'late_deduction'
+  ];
+
+  const cents = value =>
+    Math.round(Number(value) * 100);
+
+  if (
+    row.gross_pay == null ||
+    row.net_pay == null ||
+
+    ![
+      row.gross_pay,
+      row.net_pay,
+      ...fields.map(key => row[key] ?? 0)
+    ].every(
+      value =>
+        ['string', 'number'].includes(typeof value) &&
+        String(value).trim() !== '' &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 0
+    )
+  ) {
+    return false;
   }
-  const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) {
-    return res.status(400).json({ success: false, message: 'A valid payroll record is required.' });
-  }
-  if (req.body?.confirm_paid !== true) {
-    return res.status(400).json({ success: false, message: 'Confirm that the payment was actually disbursed before marking it paid.' });
-  }
-  try {
-    const [result] = await db.promise().query(
-      `UPDATE payroll SET status = 'paid' WHERE id = ? AND status = 'pending' AND user_id IS NOT NULL`, [id]);
-    if (result.affectedRows !== 1) {
-      return res.status(409).json({ success: false, message: 'This payroll record is already paid or cannot be confirmed.' });
+
+  const totalDeductions = fields.reduce(
+    (sum, key) => sum + cents(row[key] ?? 0),
+    0
+  );
+
+  return (
+    cents(row.gross_pay) - totalDeductions ===
+    cents(row.net_pay)
+  );
+}
+
+app.post(
+  '/api/payroll/:id/mark-paid',
+  verifyPayrollAccess,
+  requireAction('payroll:finalize'),
+
+  async (req, res) => {
+    if (req.user.role !== 'hr_admin') {
+      return res.status(403).json({
+        success: false,
+        message:
+          'Only HR personnel may confirm payroll payment.'
+      });
     }
-    logAction(req.user.id, 'CONFIRM_PAYROLL_PAID', 'payroll', id, req);
-    return res.json({ success: true, payroll_id: id, status: 'paid', message: 'Payment confirmation saved.' });
-  } catch (error) {
-    console.error('Payroll payment confirmation error:', error);
-    return res.status(500).json({ success: false, message: 'Unable to confirm payment.' });
+
+    const id = Number(req.params.id);
+
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      req.body?.confirm_paid !== true
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Confirm that the payment was actually ' +
+          'disbursed for a valid payroll record.'
+      });
+    }
+
+    let connection;
+
+    try {
+      connection =
+        await db.promise().getConnection();
+
+      await connection.beginTransaction();
+
+      const [[row]] = await connection.query(`
+        SELECT
+          payroll.*,
+
+          DATE_FORMAT(
+            period_start,
+            '%Y-%m-%d'
+          ) AS readiness_period_start,
+
+          DATE_FORMAT(
+            period_end,
+            '%Y-%m-%d'
+          ) AS readiness_period_end
+
+        FROM payroll
+        WHERE id = ?
+        FOR UPDATE
+      `, [id]);
+
+      if (
+        !row ||
+        row.status !== 'pending' ||
+        row.user_id == null
+      ) {
+        throw uvPayrollError(
+          'This payroll record is already paid or cannot be confirmed.',
+          409
+        );
+      }
+
+      // Recheck readiness before confirming payment.
+      const period = uvPayrollStoredPeriod(row);
+
+      const readiness = await uvPayrollReadiness(
+        connection,
+        Number(row.user_id),
+        period
+      );
+
+      const review = uvRequirePayrollReady(
+        readiness,
+        req.body?.readiness_review
+      );
+
+      if (!uvPaymentAmountsValid(row)) {
+        throw uvPayrollError(
+          'Stored payroll amounts do not reconcile. ' +
+          'Review before confirming payment.',
+          409
+        );
+      }
+
+      const [result] = await connection.query(`
+        UPDATE payroll
+        SET status = 'paid'
+        WHERE id = ?
+          AND status = 'pending'
+      `, [id]);
+
+      if (result.affectedRows !== 1) {
+        throw uvPayrollError(
+          'This payroll record is already paid or cannot be confirmed.',
+          409
+        );
+      }
+
+      await uvLogReadinessReview(
+        connection,
+        req,
+        id,
+        review,
+        'PAYROLL_PAYMENT_ATTENDANCE_REVIEW'
+      );
+
+      await connection.commit();
+
+      logAction(
+        req.user.id,
+        'CONFIRM_PAYROLL_PAID',
+        'payroll',
+        id,
+        req
+      );
+
+      return res.json({
+        success: true,
+        payroll_id: id,
+        status: 'paid',
+        message: 'Payment confirmation saved.'
+      });
+
+    } catch (error) {
+      if (connection) {
+        await connection.rollback().catch(
+          err => console.error(
+            'Payment rollback:',
+            err.message
+          )
+        );
+      }
+
+      return r01Error(
+        res,
+        error,
+        'Payroll payment confirmation error:'
+      );
+
+    } finally {
+      if (connection) {
+        connection.release();
+      }
+    }
   }
-});
+);
 
 
 app.post(
@@ -19422,7 +20458,7 @@ app.post(
         );
       }
 
-      if (period.end > uvLocalToday()) {
+      if (period.end >= uvLocalToday()) {
         throw uvPayrollError(
           'Cutoff is still open.',
           400
@@ -19449,16 +20485,40 @@ app.post(
 
       for (const employee of employees) {
         try {
+          await uvCheckCutoffAvailable(
+  connection,
+  employee.id,
+  period
+);
           const source = await uvCutoffSource(
             connection,
             employee.id,
             period
           );
 
+          const readiness = await uvPayrollReadiness(
+  connection,
+  employee.id,
+  period
+);
+
+uvRequirePayrollReady(
+  readiness,
+  null,
+  true
+);
+
           const calculated = uvCutoffCalculate(
             source,
             uvAdjustments({})
           );
+
+          uvVerifyReviewedPayroll(
+  req.body?.reviewed_calculated?.[
+    String(employee.id)
+  ],
+  calculated
+);
 
           const payrollId = await uvInsertCutoff(
             connection,
@@ -19522,41 +20582,19 @@ app.post(
 );
 
 
-app.post('/api/payroll/run-monthly', verifyPayrollAccess, requireAction('payroll:run'), async (req, res) => {
-  if (!['admin','hr_admin'].includes(req.user.role)) return res.status(403).json({ success: false, message: 'Forbidden.' });
-  const period = parseReportPeriod(req.body.month, req.body.year);
-  if (period.error) return res.status(400).json({ success: false, message: period.error });
-  const { month, year } = period;
-  const monthYear = `${R01_MONTHS[month - 1]} ${year}`;
-  try {
-    const [employees] = await db.promise().query(
-      `SELECT id, full_name FROM users WHERE role = 'instructor' AND status = 'active' ORDER BY id`);
-    if (!employees.length) return res.status(400).json({ success: false, message: 'No active instructors found to process.' });
-    const processed = [];
-    const skipped = [];
-    for (const emp of employees) {
-      try {
-        const source = await r01LoadPayrollSource(db.promise(), emp.id, month, year);
-        const values = r01Calculate(source);
-        const id = await r01InsertPayroll(db.promise(), emp.id, monthYear, values);
-        processed.push({ employee: emp.full_name, totalHours: source.regularHours, netPay: values.net_pay.toFixed(2) });
-        logAction(req.user.id, 'FINALIZE_PAYROLL', 'payroll', id, req);
-      } catch (error) {
-        if (error.code === 'ER_DUP_ENTRY') {
-          skipped.push({ employee: emp.full_name, reason: 'Already finalized' });
-          continue;
-        }
-        throw error;
-      }
-    }
-    logAction(req.user.id, 'RUN_MONTHLY_PAYROLL', 'payroll', null, req);
-    return res.json({ success: true,
-      message: `Monthly payroll finalized. Awaiting payment confirmation. (${processed.length} processed, ${skipped.length} skipped)`,
-      processed: processed.length, skipped: skipped.length, details: { processed, skipped } });
-  } catch (error) {
-    return r01Error(res, error, 'Monthly payroll error:');
+app.post(
+  '/api/payroll/run-monthly',
+  verifyPayrollAccess,
+  requireAction('payroll:run'),
+  (req, res) => {
+    return res.status(409).json({
+      success: false,
+      message:
+        'Monthly payroll processing is disabled. ' +
+        'Use a payroll cutoff instead.'
+    });
   }
-});
+);
 
 app.put('/api/payroll/update-employee-salary/:employeeId', authenticateToken, requireAction('payroll:update-salary'), (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'hr_admin') {

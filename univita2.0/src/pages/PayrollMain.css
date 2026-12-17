@@ -153,3 +153,90 @@
   .pw-root .pw-period { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .pw-root .pw-period-text { grid-column: auto; }
 }
+
+/* Payroll input validation — retain the current screen design. */
+.pw-drawer .pw-adjustments input[aria-invalid="true"] { border-color: #a33026; }
+.pw-drawer .pw-field-error { color: #a33026; font-size: 11px; font-weight: 500; line-height: 1.4; }
+:where(html[data-uv-app]) .pw-drawer .pw-field-error { color: var(--uvx-danger, #a33026); }
+:where(html[data-uv-app]) .pw-drawer .pw-adjustments input[aria-invalid="true"] { border-color: var(--uvx-danger, #a33026); }
+
+/* Payroll readiness – accessible status and review controls. */
+.pw-readiness-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+.pw-readiness-heading h3 { margin:0; }
+.pw-readiness-block,.pw-readiness-review { padding:12px; border-radius:6px; margin-top:10px; font-size:13px; line-height:1.5; }
+.pw-readiness-block { background:var(--uvx-danger-soft,#fff1ee); color:var(--uvx-danger,#9f291e); border:1px solid var(--uvx-danger-border,#f0d4cc); }
+.pw-readiness-review { background:var(--uvx-warning-soft,#fff4e4); color:var(--uvx-text,#172b35); border:1px solid var(--uvx-warning-border,#eed9b4); }
+.pw-readiness-block ul,.pw-readiness-review ul { padding-left:20px; margin:8px 0; overflow-wrap:anywhere; }
+.pw-readiness-review label,.pw-readiness-review small { display:block; margin:6px 0; }
+.pw-readiness-review textarea { width:100%; min-height:70px; border:1px solid var(--pw-border); border-radius:6px; padding:8px; background:var(--uvx-surface,#fff); color:var(--uvx-text,#172b35); font:inherit; resize:vertical; box-sizing:border-box; }
+
+/* Calculation issues and results stay visible within the native modal top layer. */
+dialog.pw-drawer[open] {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: clamp(560px, 45vw, 700px);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+dialog.pw-drawer > header, dialog.pw-drawer > footer {
+  flex: 0 0 auto;
+  position: relative;
+  inset: auto;
+  background: var(--uvx-surface, #fff);
+}
+dialog.pw-drawer > .pw-drawer-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 18px 20px;
+}
+.pw-drawer-notice {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  margin: 10px 16px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow-y: auto;
+}
+.pw-drawer-notice .pw-icon { flex: 0 0 auto; min-width: 28px; min-height: 28px; padding: 4px; color: inherit; background: transparent; border-color: transparent; }
+.pw-notice-error { background: var(--uvx-danger-soft,#fff0ef); border-color: var(--uvx-danger-border,#f0c7c7); color: var(--uvx-danger,#a12828); }
+.pw-notice-warning { background: var(--uvx-warning-soft,#fff4e4); border-color: var(--uvx-warning-border,#eed9b4); color: var(--uvx-text,#172b35); }
+.pw-notice-success { background: var(--uvx-accent-soft,#e9f5f1); border-color: var(--uvx-accent-border,#c6e2d8); color: var(--uvx-accent,#086b60); }
+.pw-notice-info { background: #eef3fa; border-color: #dae3ef; color: #253d54; }
+.pw-root .pw-status.pw-review, .pw-drawer .pw-status.pw-review { background: var(--uvx-warning-soft,#fff4e4); color: var(--uvx-warning,#805413); }
+.pw-root .pw-table td small.pw-row-error { max-width: 320px; line-height: 1.45; overflow-wrap: anywhere; }
+.pw-calculation-review { border: 1px solid var(--uvx-danger-border,#efcbc5); background: var(--uvx-danger-soft,#fff5f3); padding: 12px; border-radius: 7px; }
+.pw-calculation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pw-calculation-heading h3 { margin: 0; }
+.pw-calculation-message { margin: 8px 0 12px; color: var(--uvx-danger,#a12828); font-size: 13px; line-height: 1.45; }
+.pw-review-amounts { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.pw-review-amounts .pw-field, .pw-review-deductions .pw-amount-list { background: var(--uvx-surface,#fff); }
+.pw-review-deductions { margin-top: 12px; }
+.pw-review-deductions summary { cursor: pointer; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.pw-readiness-heading { align-items: center; }
+.pw-readiness-heading .pw-btn { flex: 0 0 auto; }
+.pw-readiness-review textarea { max-height: 180px; resize: vertical; }
+@media(max-width: 620px) {
+  dialog.pw-drawer[open] { width: 100vw; }
+  dialog.pw-drawer > .pw-drawer-body { padding: 12px; }
+  .pw-drawer-notice { margin: 8px 12px 0; }
+  .pw-drawer .pw-review-amounts { grid-template-columns: 1fr; }
+}
