@@ -9307,40 +9307,236 @@ const c15RetentionStart = setTimeout(() => {
 }, 60 * 60 * 1000);
 c15RetentionStart.unref?.();
 
-app.get('/api/attendance/notifications', authenticateToken, async (req, res) => {
-  try {
-    // Reconciliation is best-effort. Existing inbox remains readable if
-    // a single legacy record cannot be resolved.
-    try { await c14ReconcileForUser(req.user); }
-    catch (err) { console.warn('C14 reconcile deferred:', err.message); }
-    const [rows] = await db.promise().query(
-      `SELECT id,event_type,title,message,target_type,target_id,created_at,read_at
-       FROM attendance_notifications WHERE recipient_id = ?
-       ORDER BY id DESC LIMIT 100`, [req.user.id]);
-    const [[count]] = await db.promise().query(
-      `SELECT COUNT(*) AS total FROM attendance_notifications
-       WHERE recipient_id = ? AND read_at IS NULL`, [req.user.id]);
-    res.json({ success: true, data: rows, unread: count.total });
-  } catch (err) {
-    console.error('C14 notifications error:', err);
-    res.status(503).json({ success: false, code: 'C14_NOTIFICATIONS_UNAVAILABLE', message: 'Attendance notifications are unavailable. Apply the C14 database migration and retry.' });
-  }
-});
+const UV_INBOX_QUEUE_KINDS = [
+  'calendar',
+  'schedule',
+  'leave',
+  'leave_request',
+  'overtime',
+  'overtime_request',
+  'schedule_request',
+  'request',
+  'requests',
+  'payroll'
+];
 
-app.put('/api/attendance/notifications/:id/read', authenticateToken, async (req, res) => {
-  try {
-    if (!/^\d+$/.test(req.params.id) || Number(req.params.id) < 1)
-      return res.status(400).json({ success: false, message: 'Invalid notification ID.' });
-    const [result] = await db.promise().query(
-      `UPDATE attendance_notifications SET read_at = COALESCE(read_at,CURRENT_TIMESTAMP)
-       WHERE id = ? AND recipient_id = ?`, [req.params.id,req.user.id]);
-    if (!result.affectedRows) return res.status(404).json({ success: false, message: 'Notification not found.' });
-    res.json({ success: true });
-  } catch (err) {
-    console.error('C14 mark read:', err);
-    res.status(503).json({ success: false, message: 'Unable to mark notification as read.' });
+app.get(
+  '/api/attendance/notifications',
+  authenticateToken,
+  async (req, res) => {
+    try {
+      try {
+        await c14ReconcileForUser(req.user);
+      } catch (err) {
+        console.warn(
+          'C14 reconcile deferred:',
+          err.message
+        );
+      }
+
+      const [attendanceRows] =
+        await db.promise().query(
+          `SELECT
+             CAST(id AS CHAR) AS id,
+             event_type,
+             title,
+             message,
+             target_type,
+             target_id,
+             created_at,
+             read_at
+           FROM attendance_notifications
+           WHERE recipient_id = ?
+           ORDER BY
+             (read_at IS NULL) DESC,
+             attendance_notifications.id DESC
+           LIMIT 100`,
+          [req.user.id]
+        );
+
+      let queueRows = [];
+
+      const unified =
+        req.user.role === 'instructor';
+
+      if (unified) {
+        [queueRows] = await db.promise().query(
+          `SELECT
+             CONCAT('push:', id) AS id,
+             'push_outbox' AS source,
+             LOWER(TRIM(kind)) AS kind,
+             title,
+             body AS message,
+             DATE_FORMAT(
+               created_at,
+               '%Y-%m-%dT%H:%i:%sZ'
+             ) AS created_at,
+             DATE_FORMAT(
+               inbox_read_at,
+               '%Y-%m-%dT%H:%i:%sZ'
+             ) AS read_at
+           FROM uv_mobile_push_outbox
+           WHERE user_id = ?
+             AND LOWER(TRIM(kind)) IN (?)
+           ORDER BY
+             (inbox_read_at IS NULL) DESC,
+             uv_mobile_push_outbox.id DESC
+           LIMIT 100`,
+          [
+            req.user.id,
+            UV_INBOX_QUEUE_KINDS
+          ]
+        );
+      }
+
+      const data = [
+        ...attendanceRows,
+        ...queueRows
+      ]
+        .sort((a, b) =>
+          Number(Boolean(a.read_at)) -
+          Number(Boolean(b.read_at)) ||
+          new Date(b.created_at) -
+          new Date(a.created_at)
+        )
+        .slice(0, 100);
+
+      return res.json({
+        success: true,
+        unified,
+        data,
+        unread: data.filter(
+          notification => !notification.read_at
+        ).length
+      });
+
+    } catch (err) {
+      console.error(
+        'Notification inbox:',
+        err.message
+      );
+
+      return res.status(503).json({
+        success: false,
+        message:
+          'Notifications are temporarily unavailable.'
+      });
+    }
   }
-});
+);
+
+app.put(
+  '/api/attendance/notifications/:id/read',
+  authenticateToken,
+  async (req, res) => {
+    try {
+      const id = String(req.params.id);
+
+      const match =
+        /^push:([1-9]\d{0,19})$/.exec(id);
+
+      let result;
+      let existing;
+
+      if (match) {
+        if (req.user.role !== 'instructor') {
+          return res.status(404).json({
+            success: false,
+            message: 'Notification not found.'
+          });
+        }
+
+        [result] = await db.promise().query(
+          `UPDATE uv_mobile_push_outbox
+           SET inbox_read_at = COALESCE(
+             inbox_read_at,
+             UTC_TIMESTAMP()
+           )
+           WHERE id = ?
+             AND user_id = ?
+             AND LOWER(TRIM(kind)) IN (?)`,
+          [
+            match[1],
+            req.user.id,
+            UV_INBOX_QUEUE_KINDS
+          ]
+        );
+
+        if (!result.affectedRows) {
+          [existing] = await db.promise().query(
+            `SELECT id
+             FROM uv_mobile_push_outbox
+             WHERE id = ?
+               AND user_id = ?
+               AND LOWER(TRIM(kind)) IN (?)
+             LIMIT 1`,
+            [
+              match[1],
+              req.user.id,
+              UV_INBOX_QUEUE_KINDS
+            ]
+          );
+        }
+
+      } else {
+        if (!/^[1-9]\d{0,19}$/.test(id)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid notification ID.'
+          });
+        }
+
+        [result] = await db.promise().query(
+          `UPDATE attendance_notifications
+           SET read_at = COALESCE(
+             read_at,
+             CURRENT_TIMESTAMP
+           )
+           WHERE id = ?
+             AND recipient_id = ?`,
+          [id, req.user.id]
+        );
+
+        if (!result.affectedRows) {
+          [existing] = await db.promise().query(
+            `SELECT id
+             FROM attendance_notifications
+             WHERE id = ?
+               AND recipient_id = ?
+             LIMIT 1`,
+            [id, req.user.id]
+          );
+        }
+      }
+
+      if (
+        !result.affectedRows &&
+        !existing?.length
+      ) {
+        return res.status(404).json({
+          success: false,
+          message: 'Notification not found.'
+        });
+      }
+
+      return res.json({
+        success: true
+      });
+
+    } catch (err) {
+      console.error(
+        'Mark notification read:',
+        err.message
+      );
+
+      return res.status(503).json({
+        success: false,
+        message:
+          'Unable to mark notification as read.'
+      });
+    }
+  }
+);
 
 // ===============================================================
 // C12: Attendance recovery / reconciliation (READ ONLY).

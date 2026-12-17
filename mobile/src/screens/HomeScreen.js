@@ -16,7 +16,7 @@ import NetInfo from '@react-native-community/netinfo';
 import * as TaskManager from 'expo-task-manager';
 import axios from 'axios';
 import {
-  clockIn, clockOut, fetchAttendanceHistory, fetchUserSchedule, setTrackingEnabled, sendLocationPing, API_URL, OFFLINE_QUEUE_KEY, fetchC12AttendanceRecovery, getC12LocalAttendanceEvents, fetchC14AttendanceNotifications
+  clockIn, clockOut, fetchAttendanceHistory, fetchUserSchedule, setTrackingEnabled, sendLocationPing, API_URL, OFFLINE_QUEUE_KEY, fetchC12AttendanceRecovery, getC12LocalAttendanceEvents
 } from './api';
 import { ThemeContext, themeColors } from '../context/ThemeContext'; 
 import {
@@ -386,29 +386,95 @@ export default function HomeScreen({ navigation }) {
   const [modalDateFilter, setModalDateFilter] = useState('');
 
   const [notifications, setNotifications] = useState([]);
-  const [c14Unread, setC14Unread] = useState(0);
-  // C15.3: Keep the attendance badge in sync when the inbox marks an item read.
-  // Never reset the last known count because of a temporary network failure.
+  // Count the same unread records shown in Notifications, not request history.
+  const [inboxUnread, setInboxUnread] = useState(0);
+  const [announcementUnread, setAnnouncementUnread] = useState(0);
+  const unreadNotificationCount = inboxUnread + announcementUnread;
   useEffect(() => {
     let active = true;
     let pending = false;
+    let refreshAgain = false;
+    let accountKey = null;
     const refresh = async () => {
-      if (!active || pending) return;
+      if (!active || AppState.currentState !== 'active') return;
+      if (pending) { refreshAgain = true; return; }
       pending = true;
       try {
-        const result = await fetchC14AttendanceNotifications();
-        if (active && result?.success) setC14Unread(Math.max(0, Number(result.unread || 0)));
-      } catch { /* Preserve last known count on transient failures. */ }
-      finally { pending = false; }
+        const token = await AsyncStorage.getItem('auth_token');
+        let employeeId = await AsyncStorage.getItem('employee_id');
+        if (!employeeId) {
+          try {
+            const stored = JSON.parse(await AsyncStorage.getItem('user') || '{}');
+            employeeId = stored.employee_id || stored.employeeId || stored.id;
+          } catch {}
+        }
+        if (!token || !employeeId) {
+          if (active) { setInboxUnread(0); setAnnouncementUnread(0); }
+          accountKey = null;
+          return;
+        }
+        const key = String(employeeId);
+        if (accountKey !== key) {
+          accountKey = key;
+          if (active) { setInboxUnread(0); setAnnouncementUnread(0); }
+        }
+        const [inbox, announcements] = await Promise.allSettled([
+          axios.get(`${API_URL}/attendance/notifications`, {
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 15000
+          }).then(response => response.data),
+          axios.get(`${API_URL}/emergency-alerts/history`, {
+            headers: { Authorization: `Bearer ${token}` },
+            timeout: 15000
+          })
+        ]);
+        // The notification screen treats queued offline read IDs as read.
+        let pendingReads = new Set();
+        try {
+          const ids = JSON.parse(await AsyncStorage.getItem(
+            `@c15_pending_notification_reads:${key}`
+          ) || '[]');
+          pendingReads = new Set(Array.isArray(ids) ? ids.map(String) : []);
+        } catch {}
+        // A late response from a previous login must not change the badge.
+        if (!active || token !== await AsyncStorage.getItem('auth_token') || !active) return;
+        if (inbox.status === 'fulfilled' && inbox.value?.success &&
+            Array.isArray(inbox.value.data)) {
+          const unread = new Set(inbox.value.data.filter(n =>
+            !n.read_at && !pendingReads.has(String(n.id))
+          ).map(n => String(n.id)));
+          setInboxUnread(unread.size);
+        }
+        if (announcements.status === 'fulfilled' &&
+            Array.isArray(announcements.value?.data)) {
+          const unread = new Set(announcements.value.data.filter(n =>
+            !n.read_at
+          ).map(n => String(n.id)));
+          setAnnouncementUnread(unread.size);
+        }
+      } catch (error) {
+        // Retain the previous successful value on a temporary connection failure.
+        console.warn('Unread notification refresh unavailable:', error?.message);
+      } finally {
+        pending = false;
+        if (active && refreshAgain) { refreshAgain = false; void refresh(); }
+      }
     };
-    refresh();
-    const timer = setInterval(refresh, 45000);
+    void refresh();
+    const timer = setInterval(refresh, 30000);
     const changed = DeviceEventEmitter.addListener('c15:attendance-notifications-changed', refresh);
     const foreground = AppState.addEventListener('change', state => {
-      if (state === 'active') refresh();
+      if (state === 'active') void refresh();
     });
-    return () => { active = false; clearInterval(timer); changed.remove(); foreground.remove(); };
-  }, []);
+    const unsubscribeFocus = navigation.addListener('focus', refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      changed.remove();
+      foreground.remove();
+      unsubscribeFocus();
+    };
+  }, [navigation]);
 
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [loadingNotifications, setLoadingNotifications] = useState(false);
@@ -1602,9 +1668,9 @@ const canClockOutNow =
               activeOpacity={0.7}
             >
               <Bell size={22} color={isLight ? colors.textPrimary : colors.textPrimary} strokeWidth={1.8} />
-              {Math.max(notifications.length, c14Unread) > 0 && (
+              {unreadNotificationCount > 0 && (
                 <View style={styles.notificationBadge}>
-                  <Text style={styles.notificationBadgeText}>{Math.max(notifications.length, c14Unread) > 9 ? '9+' : Math.max(notifications.length, c14Unread)}</Text>
+                  <Text style={styles.notificationBadgeText}>{unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}</Text>
                 </View>
               )}
             </TouchableOpacity>

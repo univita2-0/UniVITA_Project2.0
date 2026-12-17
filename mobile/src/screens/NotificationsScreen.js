@@ -15,13 +15,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import axios from 'axios';
 import { ThemeContext, themeColors } from '../context/ThemeContext';
-import { API_URL, fetchC14AttendanceNotifications, markC14AttendanceNotificationRead } from './api';
+import { API_URL } from './api';
 
 // C15.4: Store only pending read IDs, scoped to the signed-in employee.
 // The server remains authoritative; no attendance records are changed here.
 const c15ReadQueueKey = employeeId => `@c15_pending_notification_reads:${String(employeeId)}`;
 const c15ValidIds = values => [...new Set((Array.isArray(values) ? values : [])
-  .map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 200);
+  .map(String).filter(id => /^(?:push:)?[1-9]\d{0,19}$/.test(id)))].slice(0, 200);
 const c15GetQueuedReads = async employeeId => {
   if (!employeeId) return [];
   try { return c15ValidIds(JSON.parse(await AsyncStorage.getItem(c15ReadQueueKey(employeeId)) || '[]')); }
@@ -40,17 +40,29 @@ const c15ResolveEmployeeId = async () => {
   }
   return id ? String(id) : null;
 };
+// Queue-backed notifications have a namespaced ID, separate from attendance IDs.
+const c15MarkRead = async id => {
+  const value = String(id);
+  const token = await AsyncStorage.getItem('auth_token');
+  if (!token) throw new Error('Please sign in again.');
+  const { data } = await axios.put(
+    `${API_URL}/attendance/notifications/${encodeURIComponent(value)}/read`, {},
+    { headers: { Authorization: `Bearer ${token}` }, timeout: 15000 }
+  );
+  if (!data?.success) throw new Error(data?.message || 'Unable to mark notification as read.');
+};
 // Sequential, idempotent PUTs; keep unsuccessful IDs to retry on next refresh.
 const c15FlushQueuedReads = async employeeId => {
   const queued = await c15GetQueuedReads(employeeId);
   if (!queued.length) return [];
   const failed = [];
   for (const id of queued) {
-    try { await markC14AttendanceNotificationRead(id); }
+    try { await c15MarkRead(id); }
     catch (error) {
+      if (error?.response?.status === 404) continue;
       // Session expiry is handled in api.js. Don't send more requests with stale auth.
       failed.push(id);
-      if (/log in|session|unauthorized/i.test(String(error?.message || ''))) {
+      if ([401,403].includes(error?.response?.status) || /log in|session|unauthorized/i.test(String(error?.message || ''))) {
         failed.push(...queued.slice(queued.indexOf(id) + 1));
         break;
       }
@@ -113,7 +125,7 @@ const formatPHTDateTime = (dateInput) => {
 // History is loaded from authenticated, server-filtered recipient records.
 const fetchEmergencyAlertHistory = async token => {
   const response = await axios.get(`${API_URL}/emergency-alerts/history`, {
-    headers: { Authorization: `Bearer ${token}` }
+    headers: { Authorization: `Bearer ${token}` }, timeout: 15000
   });
   if (!Array.isArray(response.data)) throw new Error('Invalid emergency alert history response.');
   return response.data;
@@ -133,6 +145,22 @@ const acknowledgeEmergencyAlert = async (id, token) => {
 const describeNotification = notification => {
   const event = String(notification?.event_type || '').trim().toUpperCase();
   const target = String(notification?.target_type || '').trim().toLowerCase();
+  if (notification?.source === 'push_outbox') {
+    const kind = String(notification.kind || '').toLowerCase();
+    const title = String(notification.title || 'Notification');
+    const status = /\breject(?:ed|ion)?\b|\bdeclined\b/i.test(title) ? 'rejected'
+      : /\bapprov(?:ed|al)?\b/i.test(title) ? 'approved' : 'info';
+    if (kind === 'calendar') return { type: 'Calendar', category: 'Calendar', title, status: 'info' };
+    if (kind === 'schedule' && /\brequest\b/i.test(title) && status !== 'info') {
+      return { type: 'Request', category: 'Requests', title, status };
+    }
+    if (kind === 'schedule') return { type: 'Schedule', category: 'Schedule', title, status: 'info' };
+    if (kind === 'payroll') return { type: 'Payroll', category: 'Payroll', title, status: 'info' };
+    const type = kind.startsWith('leave') || /\bleave\b/i.test(title) ? 'Leave'
+      : kind.startsWith('overtime') || /\bovertime\b/i.test(title) ? 'Overtime'
+      : 'Request';
+    return { type, category: 'Requests', title, status };
+  }
   const calendarEvents = {
     EVENT_CREATED: 'New Event',
     EVENT_ADDED: 'New Event',
@@ -225,7 +253,7 @@ export default function NotificationsScreen({ navigation }) {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const categoryOptions = ['All', 'Requests', 'Attendance', 'Schedule', 'Calendar', 'Announcements']
+  const categoryOptions = ['All', 'Requests', 'Attendance', 'Schedule', 'Calendar', 'Payroll', 'Announcements']
     .map(value => ({ value, label: value === 'All' ? 'All notifications' : value }));
   const filteredNotifications = notifications.filter(item => (!unreadOnly || item.unread) && (
     categoryFilter === 'All' || item.category === categoryFilter));
@@ -238,8 +266,10 @@ export default function NotificationsScreen({ navigation }) {
     useCallback(() => {
       let active = true;
       let pending = false;
+      let refreshAgain = false;
       const fetchNotifications = async () => {
-        if (!active || pending || AppState.currentState !== 'active') return;
+        if (!active || AppState.currentState !== 'active') return;
+        if (pending) { refreshAgain = true; return; }
         pending = true;
         if (!notifications.length) setLoading(true);
         try {
@@ -253,73 +283,74 @@ export default function NotificationsScreen({ navigation }) {
 
           const failedReadIds = await c15FlushQueuedReads(employeeId).catch(err => {
             console.warn('Pending notification read sync unavailable:', err?.message || err);
-            return [];
+            return c15GetQueuedReads(employeeId);
           });
           if (active) setC15ReadError(failedReadIds.length ? 'Some read updates will retry when connected.' : '');
           const pendingReadIds = new Set(failedReadIds);
           const config = { headers: { Authorization: `Bearer ${token}` } };
 
-          // Fetch all request modules in parallel
-          const [leavesRes, overtimeRes, correctionsRes, appealsRes] = await Promise.allSettled([
-            axios.get(`${API_URL}/leave-requests/history/${employeeId}`, config),
-            axios.get(`${API_URL}/overtime-requests`, config),
-            axios.get(`${API_URL}/attendance/corrections/user/${employeeId}`, config),
-            axios.get(`${API_URL}/attendance-appeals/user/${employeeId}`, config)
-          ]);
-
           let aggregated = [];
-          if (active) setRequestLoadError([leavesRes,overtimeRes,correctionsRes,appealsRes].some(r=>r.status!=='fulfilled'||!Array.isArray(r.value?.data))?'Some request updates could not be retrieved. Refresh to retry.':'');
-
-          const processItems = (res, type, dateField) => {
-            if (res.status === 'fulfilled' && Array.isArray(res.value.data)) {
-              res.value.data.forEach(item => {
-                const status = String(item.status || '').toLowerCase();
-                if (status === 'approved' || status === 'rejected') {
-                  aggregated.push({
-                    id: `${type}_${item.id}`, targetId: item.id,
-                    type, category: 'Requests',
-                    title: `${type === 'Correction' ? 'Attendance correction' : type === 'Appeal' ? 'Attendance appeal' : type + ' request'} ${status}`,
-                    status: status,
-                    date: item.reviewed_at || item[dateField] || item.updated_at || item.created_at,
-                    remarks: item.admin_remarks || (status === 'approved' ? 'Your request has been approved.' : 'Your request was not approved.')
-                  });
-                }
-              });
-            }
-          };
-
-          processItems(leavesRes, 'Leave', 'request_date');
-          processItems(overtimeRes, 'Overtime', 'created_at');
-          processItems(correctionsRes, 'Correction', 'attendance_date');
-          processItems(appealsRes, 'Appeal', 'submitted_at');
-
-          // C14: server-side durable inbox; do not show duplicate legacy
-          // correction/appeal decision entries when C14 has those decisions.
+          let inbox = null;
           try {
-            const inbox = await fetchC14AttendanceNotifications();
-            if (!inbox?.success) throw new Error(inbox?.message || 'Attendance inbox unavailable.');
-            if (inbox.success) {
-              const c14 = (inbox.data || []).map(n => {
-                const description = describeNotification(n);
-                return {
-                  id: `c14_${n.id}`, notificationId: n.id,
-                  ...description,
-                  targetType: n.target_type, targetId: n.target_id, eventType: n.event_type,
-                  remarks: n.message, date: n.created_at,
-                  unread: !n.read_at && !pendingReadIds.has(Number(n.id))
-                };
-              });
-              // Prefer the durable notification (with read state) over a duplicate
-              // request-history entry. Attendance and Schedule IDs are independent.
-              const decided = new Set(c14.filter(n =>
-                n.category === 'Requests' && (n.status === 'approved' || n.status === 'rejected')
-              ).map(n => `${n.type}_${n.targetId}`));
-              aggregated = aggregated.filter(item => !decided.has(item.id));
-              aggregated.push(...c14);
+            const response = await axios.get(`${API_URL}/attendance/notifications`, {
+              ...config, timeout: 15000
+            });
+            if (!response.data?.success || !Array.isArray(response.data.data)) {
+              throw new Error(response.data?.message || 'Notification inbox unavailable.');
             }
+            inbox = response.data;
             if (active) setC14Error('');
-          } catch (err) {
-            if (active) setC14Error('Some notifications are temporarily unavailable. Other request updates remain visible.');
+          } catch (error) {
+            if (active) setC14Error('Some notifications are temporarily unavailable. Refresh to retry.');
+          }
+
+          // Older servers do not expose all queue-backed decisions. Keep the
+          // historical fallback only until the unified endpoint is deployed.
+          if (inbox?.unified !== true) {
+            const requests = await Promise.allSettled([
+              axios.get(`${API_URL}/leave-requests/history/${employeeId}`, { ...config, timeout: 15000 }),
+              axios.get(`${API_URL}/overtime-requests`, { ...config, timeout: 15000 }),
+              axios.get(`${API_URL}/attendance/corrections/user/${employeeId}`, { ...config, timeout: 15000 }),
+              axios.get(`${API_URL}/attendance-appeals/user/${employeeId}`, { ...config, timeout: 15000 })
+            ]);
+            const types = ['Leave', 'Overtime', 'Correction', 'Appeal'];
+            const dateFields = ['request_date', 'created_at', 'attendance_date', 'submitted_at'];
+            if (active) setRequestLoadError(requests.some(r => r.status !== 'fulfilled' ||
+              !Array.isArray(r.value?.data)) ? 'Some request updates could not be retrieved. Refresh to retry.' : '');
+            requests.forEach((result, index) => {
+              if (result.status !== 'fulfilled' || !Array.isArray(result.value?.data)) return;
+              const type = types[index];
+              result.value.data.forEach(item => {
+                const status = String(item.status || '').toLowerCase();
+                if (status !== 'approved' && status !== 'rejected') return;
+                aggregated.push({
+                  id: `${type}_${item.id}`, targetId: item.id,
+                  type, category: 'Requests',
+                  title: `${type === 'Correction' ? 'Attendance correction' : type === 'Appeal' ? 'Attendance appeal' : type + ' request'} ${status}`,
+                  status, date: item.reviewed_at || item[dateFields[index]] || item.updated_at || item.created_at,
+                  remarks: item.admin_remarks || (status === 'approved' ? 'Your request has been approved.' : 'Your request was not approved.'),
+                  unread: false
+                });
+              });
+            });
+          } else if (active) {
+            setRequestLoadError('');
+          }
+
+          if (inbox) {
+            const records = inbox.data.map(n => ({
+              id: `c14_${n.id}`, notificationId: String(n.id),
+              ...describeNotification(n),
+              targetType: n.target_type, targetId: n.target_id, eventType: n.event_type,
+              remarks: n.message, date: n.created_at,
+              unread: !n.read_at && !pendingReadIds.has(String(n.id))
+            }));
+            const decided = new Set(records.filter(n =>
+              n.category === 'Requests' && n.targetId &&
+              (n.status === 'approved' || n.status === 'rejected')
+            ).map(n => `${n.type}_${n.targetId}`));
+            aggregated = aggregated.filter(item => !decided.has(item.id));
+            aggregated.push(...records);
           }
           // Emergency alert history remains visible after acknowledgment or expiry.
           // Unlike the active-only endpoint, the history endpoint reads durable receipts.
@@ -350,6 +381,7 @@ export default function NotificationsScreen({ navigation }) {
         } finally {
           pending = false;
           if (active) setLoading(false);
+          if (active && refreshAgain) { refreshAgain = false; void fetchNotifications(); }
         }
       };
 
@@ -381,6 +413,7 @@ export default function NotificationsScreen({ navigation }) {
         await acknowledgeEmergencyAlert(item.notificationId, token);
         setNotifications(old => old.map(n => n.id === item.id ? { ...n, unread: false } : n));
         setEmergencyError('');
+        DeviceEventEmitter.emit('c15:attendance-notifications-changed');
       } catch (error) {
         setEmergencyError('Unable to acknowledge the announcement. Check your connection and retry.');
       }
@@ -388,25 +421,38 @@ export default function NotificationsScreen({ navigation }) {
     }
     if (item.notificationId && item.unread) {
       const employeeId = await c15ResolveEmployeeId();
+      let locallyRead = false;
       try {
-        await markC14AttendanceNotificationRead(item.notificationId);
+        await c15MarkRead(item.notificationId);
+        locallyRead = true;
         if (employeeId) {
           const pending = await c15GetQueuedReads(employeeId);
-          await c15SaveQueuedReads(employeeId, pending.filter(id => id !== Number(item.notificationId)));
+          await c15SaveQueuedReads(employeeId, pending.filter(id => id !== String(item.notificationId)));
         }
         setC15ReadError('');
       } catch (err) {
-        // Preserve user intent when temporarily offline, without duplicating events.
-        if (employeeId && !/log in|session|unauthorized/i.test(String(err?.message || ''))) {
-          const pending = await c15GetQueuedReads(employeeId);
-          await c15SaveQueuedReads(employeeId, [...pending, Number(item.notificationId)]);
-          setC15ReadError('Read status will sync when the connection returns.');
+        const status = err?.response?.status;
+        if (status === 404) {
+          // A retained notification may have expired or been removed.
+          locallyRead = true;
+        } else if (employeeId && ![400, 401, 403].includes(status) &&
+                   !/log in|session|unauthorized/i.test(String(err?.message || ''))) {
+          try {
+            const pending = await c15GetQueuedReads(employeeId);
+            await c15SaveQueuedReads(employeeId, [...pending, String(item.notificationId)]);
+            locallyRead = true;
+            setC15ReadError('Read status will sync when the connection returns.');
+          } catch {
+            setC15ReadError('Unable to save read status. Please retry.');
+          }
         } else {
           setC15ReadError('Unable to update read status. Please sign in again if needed.');
         }
       }
-      setNotifications(old => old.map(n => n.id === item.id ? { ...n, unread: false } : n));
-      DeviceEventEmitter.emit('c15:attendance-notifications-changed');
+      if (locallyRead) {
+        setNotifications(old => old.map(n => n.id === item.id ? { ...n, unread: false } : n));
+        DeviceEventEmitter.emit('c15:attendance-notifications-changed');
+      }
     }
     if (item.category === 'Schedule') {
       navigation.navigate('Main', { screen: 'Schedule' });
@@ -414,6 +460,14 @@ export default function NotificationsScreen({ navigation }) {
     }
     if (item.category === 'Calendar') {
       navigation.navigate('Main', { screen: 'Calendar' });
+      return;
+    }
+    if (item.category === 'Payroll') {
+      navigation.navigate('MyPayroll');
+      return;
+    }
+    if (item.type === 'Request') {
+      navigation.navigate('Requests');
       return;
     }
     const kind = String(item.type || '').toLowerCase();
