@@ -12972,7 +12972,33 @@ const decision = uvBleRoomDecision(
 );
 
 if (!decision.accept) {
-  // Paste the complete validation block from Step 2.
+  if (old?.isDetected && !wasDisconnected) {
+    const updatedVisitor = {
+      ...old,
+      destination,
+      lastSeen: now,
+      locationConfirmationPending: decision.pending
+    };
+
+    liveVisitors[bleId] = updatedVisitor;
+    visitorDestinations[bleId] = destination;
+
+    broadcastToTrackingClients({
+      type: 'location_update',
+      visitor: updatedVisitor
+    });
+  }
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      currentRoom: old?.currentRoom || null,
+      destination,
+      trackingStatus: old?.trackingStatus || 'awaiting_detection',
+      pendingLocationConfirmation: decision.pending
+    }
+  };
 }
 
 const changed = locationChanged;
@@ -13014,7 +13040,7 @@ const changed = locationChanged;
     disconnectedAt: null,
     trackingStatus: 'active',
 
-    rscannerId: String(scanners[0].scanner_id),
+    scannerId: String(scanners[0].scanner_id),
 locationConfirmationPending: false,
 rssi: scan.rssi
   };
