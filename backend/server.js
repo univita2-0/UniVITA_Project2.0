@@ -12636,10 +12636,123 @@ app.put('/api/user/tracking-enabled', authenticateToken, async (req, res) => {
 
 const BLE_ROOM_CONFIRMATIONS = 2;
 const BLE_ROOM_CONFIRM_WINDOW_MS = 12000;
+const BLE_ROOM_SIGNAL_MARGIN_DB = 5;
 
 const bleRoomCandidates = new Map();
 const bleTagScanQueues = new Map();
 
+function uvBleRoomDecision(
+  bleId, visitId, scannerId,
+  floor, room, rssi, old, now
+) {
+  const zoneKey = (f, r) =>
+    JSON.stringify([String(f), String(r)]);
+
+  const incomingZone = zoneKey(floor, room);
+
+  const oldZone = old?.isDetected
+    ? zoneKey(old.floor, old.currentRoom)
+    : null;
+
+  let state = bleRoomCandidates.get(bleId);
+
+  if (!state || String(state.visitId) !== String(visitId)) {
+    state = {
+      visitId,
+      readings: new Map(),
+      candidate: null
+    };
+
+    bleRoomCandidates.set(bleId, state);
+  }
+
+  for (const [id, reading] of state.readings) {
+    if (now - reading.at > BLE_ROOM_CONFIRM_WINDOW_MS) {
+      state.readings.delete(id);
+    }
+  }
+
+  state.readings.set(scannerId, {
+    zone: incomingZone,
+    rssi: Number.isFinite(rssi) && rssi > -127 && rssi < 0
+      ? rssi
+      : null,
+    at: now
+  });
+
+  if (!oldZone) {
+    state.candidate = null;
+    return { accept: true, pending: false };
+  }
+
+  const zones = new Map();
+
+  for (const reading of state.readings.values()) {
+    if (!zones.has(reading.zone)) {
+      zones.set(reading.zone, null);
+    }
+
+    const current = zones.get(reading.zone);
+
+    if (
+      reading.rssi !== null &&
+      (current === null || reading.rssi > current)
+    ) {
+      zones.set(reading.zone, reading.rssi);
+    }
+  }
+
+  let winner = null;
+
+  if (zones.size === 1) {
+    winner = zones.keys().next().value;
+  } else if ([...zones.values()].every(v => v !== null)) {
+    const ranked = [...zones.entries()]
+      .sort((a, b) => b[1] - a[1]);
+
+    if (
+      ranked[0][1] - ranked[1][1] >=
+      BLE_ROOM_SIGNAL_MARGIN_DB
+    ) {
+      winner = ranked[0][0];
+    }
+  }
+
+  if (winner === oldZone) {
+    state.candidate = null;
+
+    return {
+      accept: incomingZone === oldZone,
+      pending: false
+    };
+  }
+
+  if (winner === null) {
+    state.candidate = null;
+    return { accept: false, pending: true };
+  }
+
+  if (winner !== incomingZone) {
+    return { accept: false, pending: true };
+  }
+
+  const candidate = state.candidate;
+
+  state.candidate =
+    candidate &&
+    candidate.zone === winner &&
+    now - candidate.firstAt <= BLE_ROOM_CONFIRM_WINDOW_MS
+      ? { ...candidate, count: candidate.count + 1 }
+      : { zone: winner, count: 1, firstAt: now };
+
+  if (state.candidate.count < BLE_ROOM_CONFIRMATIONS) {
+    return { accept: false, pending: true };
+  }
+
+  state.candidate = null;
+
+  return { accept: true, pending: false };
+}
 
 // 1. VALIDATE INCOMING SCANNER PAYLOAD
 const normalizeBleScanInput = (body, legacy = false) => {
@@ -12834,127 +12947,37 @@ async function processValidatedBleScan(scan) {
 
   const isFirstDetection = !old || !old.isDetected;
 
+
+
+
   const locationChanged = Boolean(
-    old &&
-    old.isDetected &&
-    (
-      old.floor !== floor ||
-      old.currentRoom !== room
-    )
-  );
+  old &&
+  old.isDetected &&
+  (
+    old.floor !== floor ||
+    old.currentRoom !== room
+  )
+);
 
+// 4. Confirm room using recent scanner readings.
+const decision = uvBleRoomDecision(
+  bleId,
+  visit.id,
+  String(scanners[0].scanner_id),
+  floor,
+  room,
+  scan.rssi,
+  old,
+  now
+);
 
-  // 4. V01: CONFIRM ROOM CHANGES
+if (!decision.accept) {
+  // Paste the complete validation block from Step 2.
+}
 
-  const candidateKey = bleId;
+const changed = locationChanged;
 
-  if (locationChanged) {
-    const candidate = bleRoomCandidates.get(candidateKey);
-
-    const matches = Boolean(
-      candidate &&
-      Number(candidate.visitId) === Number(visit.id) &&
-      candidate.floor === floor &&
-      candidate.room === room &&
-      now - candidate.firstAt <=
-        BLE_ROOM_CONFIRM_WINDOW_MS
-    );
-
-    const next = matches
-      ? {
-          ...candidate,
-          count: candidate.count + 1
-        }
-      : {
-          visitId: visit.id,
-          floor,
-          room,
-          count: 1,
-          firstAt: now
-        };
-
-    if (next.count < BLE_ROOM_CONFIRMATIONS) {
-
-      await db.promise().query(
-        `UPDATE visitor_live_positions
-         SET last_seen = NOW()
-         WHERE ble_id = ?`,
-        [bleId]
-      );
-
-      bleRoomCandidates.set(candidateKey, next);
-
-      const updatedVisitor = {
-        ...old,
-
-        // Keep last confirmed room and coordinates.
-        floor: old.floor,
-        currentRoom: old.currentRoom,
-        x: old.x,
-        y: old.y,
-
-        destination,
-        lastSeen: now,
-        rssi: scan.rssi,
-
-        isDetected: true,
-        isDisconnected: false,
-        isPendingDetection: false,
-
-        disconnectedAt: null,
-        trackingStatus: 'active',
-
-        // Reset loitering timing after a signal recovery.
-        roomEnteredAt: wasDisconnected
-          ? now
-          : (old.roomEnteredAt || now),
-
-        loiterAlertSent: wasDisconnected
-          ? false
-          : (old.loiterAlertSent || false)
-      };
-
-      liveVisitors[bleId] = updatedVisitor;
-      visitorDestinations[bleId] = destination;
-
-   
-      if (wasDisconnected) {
-        logVisitorHistory(
-          bleId,
-          name,
-          bleId,
-          old.floor,
-          old.currentRoom,
-          'signal_restored',
-          old.x,
-          old.y
-        );
-      }
-
-      broadcastToTrackingClients({
-        type: 'location_update',
-        visitor: updatedVisitor
-      });
-
-      return {
-        status: 200,
-        body: {
-          success: true,
-          pendingLocationConfirmation: true,
-          currentRoom: old.currentRoom,
-          destination,
-          trackingStatus: 'active',
-          signalRestored: wasDisconnected,
-          message:
-            'Detection accepted; waiting for room confirmation.'
-        }
-      };
-    }
-  }
-
-  bleRoomCandidates.delete(candidateKey);
-
-  const changed = locationChanged;
+// 5. PREPARE CONFIRMED POSITION
 
   // 5. PREPARE CONFIRMED POSITION
   
@@ -12991,7 +13014,9 @@ async function processValidatedBleScan(scan) {
     disconnectedAt: null,
     trackingStatus: 'active',
 
-    rssi: scan.rssi
+    rscannerId: String(scanners[0].scanner_id),
+locationConfirmationPending: false,
+rssi: scan.rssi
   };
 
   // 6. SAVE CONFIRMED POSITION
