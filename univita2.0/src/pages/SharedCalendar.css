@@ -424,7 +424,7 @@
 }
 
 :where(html[data-uv-app]) .calendar-layout .tooltip-time, :where(html[data-uv-app]) .calendar-layout .tooltip-place {
-  color: var(--uvx-muted);
+  color: #FFFFFF;
 }
 
 /* Modal Form Styles */
